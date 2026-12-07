@@ -38,12 +38,23 @@ pub(crate) async fn write<T: Serialize>(
     out: &mut (impl AsyncWrite + Unpin),
     frame: &T,
 ) -> io::Result<()> {
+    write_encoded(out, &encode(frame)?).await
+}
+
+/// A frame as it goes on the wire, or an `InvalidInput` error when it is too large to send.
+pub(crate) fn encode<T: Serialize>(frame: &T) -> io::Result<Vec<u8>> {
     let body = serde_json::to_vec(frame)?;
     if body.len() > MAX_FRAME {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame too large"));
     }
-    out.write_all(&(body.len() as u32).to_be_bytes()).await?;
-    out.write_all(&body).await
+    let mut encoded = Vec::with_capacity(4 + body.len());
+    encoded.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    encoded.extend_from_slice(&body);
+    Ok(encoded)
+}
+
+pub(crate) async fn write_encoded(out: &mut (impl AsyncWrite + Unpin), encoded: &[u8]) -> io::Result<()> {
+    out.write_all(encoded).await
 }
 
 pub(crate) async fn read<T: DeserializeOwned>(

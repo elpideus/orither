@@ -604,6 +604,58 @@ mod tests {
         two.shutdown().await;
     }
 
+    /// Two offline nodes linked by an in-memory stream, and the first's session to the second.
+    async fn linked(dir: &tempfile::TempDir) -> (Node, Node, Session, mpsc::UnboundedReceiver<Event>) {
+        let (one, mut one_events) = offline_node("one", dir).await;
+        let (two, mut two_events) = offline_node("two", dir).await;
+        introduce(&one, &two);
+        introduce(&two, &one);
+        let (near, far) = duplex(1 << 16);
+        let (joined_one, joined_two) = tokio::join!(one.add_nearby(near), two.add_nearby(far));
+        joined_one.unwrap();
+        joined_two.unwrap();
+        let (session, _) = timeout(Duration::from_secs(30), async {
+            tokio::join!(next_session(&one, &mut one_events), next_session(&two, &mut two_events))
+        })
+        .await
+        .expect("sessions over the stream");
+        (one, two, session, two_events)
+    }
+
+    #[tokio::test]
+    async fn an_answer_too_large_to_send_fails_alone_and_the_link_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, two, session, mut two_events) = linked(&dir).await;
+        tokio::spawn(async move {
+            while let Some(event) = two_events.recv().await {
+                if let Event::Call(call) = event {
+                    // A folder listing with a hundred thousand entries comes to this.
+                    let answer = if call.method == "huge" { json!("x".repeat(17 * 1024 * 1024)) } else { call.body };
+                    call.responder.ok(answer);
+                }
+            }
+        });
+        let huge = timeout(Duration::from_secs(30), session.call("files", "huge", json!({}))).await.unwrap();
+        assert!(huge.unwrap_err().to_string().contains("too large"));
+        let answer = timeout(Duration::from_secs(10), session.call("echo", "ping", json!("still here"))).await;
+        assert_eq!(answer.unwrap().unwrap(), json!("still here"));
+        assert!(session.is_alive());
+        one.shutdown().await;
+        two.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_call_given_up_on_leaves_no_waiter_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        // Nobody on the other side answers.
+        let (one, two, session, _unanswered) = linked(&dir).await;
+        let gave_up = timeout(Duration::from_millis(200), session.call("echo", "ping", json!({}))).await;
+        assert!(gave_up.is_err());
+        assert_eq!(session.waiting(), 0);
+        one.shutdown().await;
+        two.shutdown().await;
+    }
+
     #[tokio::test]
     async fn strangers_cannot_add_a_link() {
         let dir = tempfile::tempdir().unwrap();

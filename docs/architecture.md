@@ -40,7 +40,11 @@ It offers three operations, all addressed by `feature` and `method`:
 | `Session::open` | Open a raw byte stream, for files, video or audio. |
 
 Calls and notices are JSON frames: a 32-bit big-endian length, then JSON, at most
-16 MiB. A stream starts with a `StreamHeader`, and then belongs to the feature.
+16 MiB. A frame too large to send never ends the link: an answer goes as an error in
+its place, a call fails on the caller's side, and a notice is dropped. Up to 0.4.0 one
+such frame, such as a folder of a hundred thousand files listed, stopped everything
+that side wrote while the link still showed as connected. A call waits at most 150
+seconds for its answer, longer than the slowest, which wait on the person. A stream starts with a `StreamHeader`, and then belongs to the feature.
 
 ### Staying connected
 

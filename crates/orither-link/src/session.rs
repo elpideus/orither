@@ -4,9 +4,10 @@ use std::{
     collections::HashMap,
     fmt,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use anyhow::{Context, Result, anyhow};
@@ -16,6 +17,7 @@ use serde_json::Value;
 use tokio::{
     io::{AsyncRead, AsyncWrite, AsyncWriteExt, copy},
     sync::{mpsc, oneshot},
+    time::timeout,
 };
 
 use crate::{
@@ -24,6 +26,10 @@ use crate::{
     route::Route,
     store::PeerId,
 };
+
+/// How long a call waits for its answer. The slowest wait on the person, as `helper/open`
+/// does for a minute and more; past this, the other device has stopped answering.
+const ANSWER_WITHIN: Duration = Duration::from_secs(150);
 
 /// The other device answered a call with an error.
 #[derive(Debug)]
@@ -106,10 +112,13 @@ impl Session {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.inner.waiters.lock().unwrap().insert(id, tx);
+        // A call that times out, or whose caller gives up, takes its place in the list with it.
+        let _waiting = Waiting { inner: &self.inner, id };
         self.post(request(id))?;
-        match rx.await {
-            Ok(result) => Ok(result?),
-            Err(_) => Err(anyhow!("connection lost")),
+        match timeout(ANSWER_WITHIN, rx).await {
+            Ok(Ok(result)) => Ok(result?),
+            Ok(Err(_)) => Err(anyhow!("connection lost")),
+            Err(_) => Err(anyhow!("the other device did not answer")),
         }
     }
 
@@ -124,6 +133,12 @@ impl Session {
         let header = StreamHeader { f: feature.into(), m: method.into(), b: body };
         frame::write(&mut send, &header).await.context("writing stream header")?;
         Ok(Duplex { send, recv })
+    }
+
+    /// How many calls wait for their answers.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.inner.waiters.lock().unwrap().len()
     }
 
     pub fn is_alive(&self) -> bool {
@@ -200,9 +215,24 @@ impl Session {
             }),
         };
 
+        // Weak, so that the writer never keeps a session alive that everyone else let go of.
+        let writer = Arc::downgrade(&session.inner);
         tokio::spawn(async move {
             while let Some(frame) = outgoing.recv().await {
-                if frame::write(&mut send, &frame).await.is_err() {
+                let encoded = match frame::encode(&frame) {
+                    Ok(encoded) => encoded,
+                    // One frame too large to send must not end the link for everything else.
+                    Err(err) => match in_place_of_too_large(&writer, frame, &err) {
+                        Some(encoded) => encoded,
+                        None => continue,
+                    },
+                };
+                if let Err(err) = frame::write_encoded(&mut send, &encoded).await {
+                    // The stream is gone. Closing lets the link notice, and dial again.
+                    tracing::debug!("writing to the other device: {err}");
+                    if let Some(inner) = writer.upgrade() {
+                        inner.conn.close(0u32.into(), b"control stream failed");
+                    }
                     break;
                 }
             }
@@ -263,8 +293,47 @@ impl Session {
     }
 
     fn settle(&self, id: u64, result: Result<Value, RemoteError>) {
-        if let Some(waiter) = self.inner.waiters.lock().unwrap().remove(&id) {
-            let _ = waiter.send(result);
+        settle(&self.inner, id, result);
+    }
+}
+
+fn settle(inner: &Inner, id: u64, result: Result<Value, RemoteError>) {
+    if let Some(waiter) = inner.waiters.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) {
+        let _ = waiter.send(result);
+    }
+}
+
+/// What goes in place of a frame too large to send: an answer says it could not be
+/// sent, a call of ours fails here, and a notice is dropped.
+fn in_place_of_too_large(inner: &Weak<Inner>, frame: Frame, err: &std::io::Error) -> Option<Vec<u8>> {
+    match frame {
+        Frame::Res { id, .. } => {
+            let e = "the answer was too large to send".to_owned();
+            frame::encode(&Frame::Err { id, e }).ok()
         }
+        Frame::Req { id, f, m, .. } => {
+            tracing::warn!("not sending {f}/{m}: {err}");
+            if let Some(inner) = inner.upgrade() {
+                settle(&inner, id, Err(RemoteError(format!("{f}/{m} was too large to send"))));
+            }
+            None
+        }
+        Frame::Evt { f, m, .. } => {
+            tracing::warn!("not sending {f}/{m}: {err}");
+            None
+        }
+        _ => None,
+    }
+}
+
+/// A call still waiting for its answer, which leaves the list of waiters as it goes.
+struct Waiting<'a> {
+    inner: &'a Inner,
+    id: u64,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.inner.waiters.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.id);
     }
 }
