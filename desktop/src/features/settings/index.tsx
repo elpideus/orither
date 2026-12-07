@@ -7,6 +7,7 @@ import type { Feature } from "../../core/feature";
 import { call, select, unpair, useNotice, usePeers, usePhone, type PeerStatus } from "../../core/link";
 import { ease, timing } from "../../core/motion";
 import { Button, PhoneMark, Toggle, when } from "../../ui/kit";
+import { AiSettings } from "../ai";
 import { routeWords } from "../../ui/Orrery";
 import { Pair } from "../../ui/Pair";
 import { UsbSetup } from "../setup";
@@ -131,6 +132,7 @@ function Page() {
           <Autostart />
         </div>
       </section>
+      <AiSettings />
       <UpdatesPane />
       <p className="settings-about dim">{version ? `Orither ${version}, free` : "Free"} software under the GNU General Public License, version 3 or later.</p>
       <AnimatePresence>

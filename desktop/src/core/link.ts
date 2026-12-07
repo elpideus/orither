@@ -53,6 +53,8 @@ function watch() {
     peers.set(event.payload);
   });
   void invoke<string | null>("selected").then((id) => chosen.get() === undefined && chosen.set(id ?? null));
+  // The computer says when a phone was put in focus elsewhere, as an AI tool can.
+  void listen<string | null>("selected", (event) => chosen.get() !== event.payload && chosen.set(event.payload));
 }
 
 /**
