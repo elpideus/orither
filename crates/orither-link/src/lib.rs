@@ -15,6 +15,7 @@ mod frame;
 mod nearby;
 mod node;
 mod pairing;
+pub mod rate;
 mod route;
 mod session;
 mod store;

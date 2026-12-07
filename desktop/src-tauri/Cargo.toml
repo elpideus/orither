@@ -12,6 +12,10 @@ path = "src/main.rs"
 name = "orither_desktop"
 path = "src/lib.rs"
 
+[features]
+# The Wireless Monitor (docs/wireless-monitor.md), off until phase 1 is done.
+monitor = ["dep:orither-monitor"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -43,6 +47,7 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+orither-monitor = { path = "../../crates/orither-monitor", optional = true }
 bluer = { version = "0.17", features = ["l2cap", "rfcomm"] }
 dbus = "0.9"
 gtk = "0.18"

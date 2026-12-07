@@ -273,6 +273,16 @@ pub extern "system" fn Java_dev_orither_link_Native_pumpVideo<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_orither_link_Native_receiveVideo<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: Local<'local>,
+    handle: jlong,
+    socket: jint,
+) {
+    guarded(&mut env, |_| Bridge::get()?.receive_video(handle as u64, owned(socket)));
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_orither_link_Native_addNearby<'local>(
     mut env: EnvUnowned<'local>,
     _this: Local<'local>,

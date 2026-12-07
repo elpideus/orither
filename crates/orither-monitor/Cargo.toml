@@ -1,0 +1,23 @@
+[package]
+name = "orither-monitor"
+description = "Makes a phone or tablet an extra monitor: a virtual output on the desktop, captured, encoded and driven by touch."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = { version = "0.9", features = ["stdfd"] }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+libc = "0.2"
+orither-link.workspace = true
+reis = "0.7"
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

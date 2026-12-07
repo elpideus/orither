@@ -1,10 +1,14 @@
-//! Fits the phone's video to the link while it plays. The phone's scrcpy server takes a
-//! new bit rate on the fly (Orither's patch, android/scrcpy), so the window lowers it when
-//! the phone had to drop pictures or pictures keep coming late, and raises it again, a step
-//! at a time, while they come on time. A link that carries less then gets a softer picture
-//! instead of a stuttering one.
+//! Fits live video to the link while it plays: the bit rate comes down when pictures had
+//! to be dropped or keep coming late, and goes back up, a step at a time, while they come
+//! on time. A link that carries less then gets a softer picture instead of a stuttering one.
+//!
+//! Both directions use it. The window does for the phone's screen (scrcpy takes a new bit
+//! rate on the fly, Orither's patch in android/scrcpy), and the computer does for the
+//! Wireless Monitor, where it encodes and paces itself ([`crate::video::Sending`]).
 
 use std::time::{Duration, Instant};
+
+use crate::Route;
 
 /// What a drop leaves of the bit rate.
 const AFTER_DROP: f64 = 0.6;
@@ -41,12 +45,12 @@ impl BitRate {
         (top > 0).then(|| Self { now: top, top, floor: FLOOR.min(top), changed: now, dropped: None, late_since: None })
     }
 
-    #[cfg(test)]
+    /// The bit rate now, in bits a second.
     pub fn current(&self) -> u32 {
         self.now
     }
 
-    /// The phone dropped pictures to keep up. Returns the bit rate to set, if it changes.
+    /// The sender dropped pictures to keep up. Returns the bit rate to set, if it changes.
     pub fn dropped(&mut self, now: Instant) -> Option<u32> {
         self.dropped = Some(now);
         if now.duration_since(self.changed) < CUTS_APART {
@@ -83,7 +87,18 @@ impl BitRate {
     }
 }
 
-/// How much later than the best one so far a picture arrives, by the phone's clock.
+/// The most the Wireless Monitor sends on each route, in bits a second. None where it
+/// should not run at all: a Bluetooth link carries a fraction of one picture a second.
+pub fn monitor_top(route: Route) -> Option<u32> {
+    match route {
+        Route::Local => Some(20_000_000),
+        Route::Internet => Some(8_000_000),
+        Route::Relay => Some(4_000_000),
+        Route::Nearby => None,
+    }
+}
+
+/// How much later than the best one so far a picture arrives, by the sender's clock.
 #[derive(Default)]
 pub struct Lateness {
     first: Option<(Instant, u64)>,
@@ -161,6 +176,13 @@ mod tests {
             rate.arrived(Duration::ZERO, now);
         }
         assert_eq!(rate.current(), 6_000_000);
+    }
+
+    #[test]
+    fn the_monitor_stays_off_bluetooth() {
+        assert_eq!(monitor_top(Route::Nearby), None);
+        assert!(monitor_top(Route::Local) > monitor_top(Route::Internet));
+        assert!(monitor_top(Route::Internet) > monitor_top(Route::Relay));
     }
 
     #[test]

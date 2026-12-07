@@ -26,6 +26,17 @@ class LinkStream internal constructor(private val handle: Long) {
      */
     fun attachVideo(socket: ParcelFileDescriptor) = Native.pumpVideo(handle, socket.detachFd())
 
+    /**
+     * Takes the computer's paced video (the Wireless Monitor): the returned socket gives
+     * the codec id, then scrcpy's packets, and the link confirms every read so that the
+     * computer keeps the video live.
+     */
+    fun receiveVideo(): ParcelFileDescriptor {
+        val (mine, theirs) = ParcelFileDescriptor.createSocketPair()
+        Native.receiveVideo(handle, theirs.detachFd())
+        return mine
+    }
+
     /** Sends the rest of [file], then ends the stream. Takes ownership of [file]. */
     fun send(file: ParcelFileDescriptor) = Native.sendFile(handle, file.detachFd())
 

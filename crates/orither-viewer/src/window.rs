@@ -14,6 +14,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use orither_link::rate::{BitRate, Lateness};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
@@ -27,7 +28,6 @@ use crate::{
     decode::{Frame, H264},
     input::Input,
     render::{Renderer, Viewport},
-    rate::{BitRate, Lateness},
     stats::{Drawing, Stats},
     stream::{Packet, Reader},
 };
