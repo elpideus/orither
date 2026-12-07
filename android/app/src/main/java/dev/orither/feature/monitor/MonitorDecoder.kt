@@ -110,6 +110,8 @@ class MonitorDecoder(
 
             override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
                 Log.w(TAG, "decoder error", e)
+                // A decoder that cannot go on (its surface went away, say) ends the monitor.
+                if (!e.isTransient && !e.isRecoverable) stop()
             }
 
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}

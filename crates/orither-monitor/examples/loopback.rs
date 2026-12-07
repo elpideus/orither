@@ -8,7 +8,10 @@
 //! `ORITHER_TEST_VIDEO_KBPS` makes the receiver take no more than that (the link's own
 //! test knob), so the pacer drops, the encoder makes key frames when told and the bit rate
 //! comes down. Options: --size WxH, --seconds N, --kbps K (the route's top), --encoder NAME,
-//! --dump FILE (what the phone would decode, for decode_probe), --touch (sends a tap).
+//! --dump FILE (what the phone would decode, for decode_probe), --touch (sends a tap), and
+//! --serve PORT: hands what the phone gets (the codec id and the packets, after video::receive
+//! confirmed them) to one TCP client on 127.0.0.1:PORT, such as the app's MonitorDecoder on
+//! an emulator through `adb reverse`.
 
 use std::{
     path::PathBuf,
@@ -28,7 +31,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
     let (mut width, mut height, mut seconds, mut kbps) = (1920u32, 1200u32, 10u64, 20_000u32);
-    let (mut encoder, mut dump, mut touch) = (None, None::<PathBuf>, false);
+    let (mut encoder, mut dump, mut touch, mut serve) = (None, None::<PathBuf>, false, None::<u16>);
     let mut given = std::env::args().skip(1);
     while let Some(flag) = given.next() {
         let mut value = || given.next().with_context(|| format!("{flag} needs a value"));
@@ -43,6 +46,7 @@ async fn main() -> Result<()> {
             "--encoder" => encoder = Some(Encoder::by_name(&value()?).context("no such encoder")?),
             "--dump" => dump = Some(value()?.into()),
             "--touch" => touch = true,
+            "--serve" => serve = Some(value()?.parse()?),
             other => bail!("unknown option {other}"),
         }
     }
@@ -60,6 +64,24 @@ async fn main() -> Result<()> {
 
     // The phone: video::start and video::receive, as LinkStream.receiveVideo runs them.
     let (paced, codec) = video::start(&mut from_computer).await?;
+    if let Some(port) = serve {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+        println!("{{\"serving\":{port}}}");
+        let (mut client, _) = listener.accept().await?;
+        client.set_nodelay(true)?;
+        client.write_all(&codec).await?;
+        let began = Instant::now();
+        let received = tokio::time::timeout(
+            Duration::from_secs(seconds),
+            video::receive(&mut from_computer, Some(&mut confirm), &mut client),
+        )
+        .await;
+        println!("{{\"served_for_s\":{:.1},\"ended\":{}}}", began.elapsed().as_secs_f64(), received.is_ok());
+        sending.abort();
+        drop(monitor);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        return Ok(());
+    }
     let (mut decoder_in, mut decoder_out) = tokio::io::duplex(1 << 20);
     let receiving = tokio::spawn(async move { video::receive(&mut from_computer, Some(&mut confirm), &mut decoder_in).await });
 
