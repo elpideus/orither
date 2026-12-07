@@ -4818,7 +4818,7 @@ dependencies = [
 
 [[package]]
 name = "orither-desktop"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4861,7 +4861,7 @@ dependencies = [
 
 [[package]]
 name = "orither-ffi"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "jni 0.22.4",
@@ -4876,7 +4876,7 @@ dependencies = [
 
 [[package]]
 name = "orither-link"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4898,7 +4898,7 @@ dependencies = [
 
 [[package]]
 name = "orither-monitor"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "dbus",
@@ -4914,7 +4914,7 @@ dependencies = [
 
 [[package]]
 name = "orither-viewer"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "openh264",
