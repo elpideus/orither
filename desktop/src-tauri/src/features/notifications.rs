@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use orither_link::{PeerId, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,6 +25,7 @@ use tauri::async_runtime;
 use tokio::{
     io::AsyncReadExt,
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    time::timeout,
 };
 
 use super::{
@@ -43,6 +44,23 @@ const CLOSED_WITHIN: Duration = Duration::from_secs(1);
 /// comes back with many at once, are listed without popping up, as quiet ones are.
 const POPUPS: usize = 3;
 const BURST: Duration = Duration::from_secs(10);
+/// How long an app's icon or a notification's picture may take before the notification
+/// shows without it. The phone's later changes wait behind it, removals too.
+const FETCH_WITHIN: Duration = Duration::from_secs(5);
+/// How long a phone that connects has to list its notifications.
+const LIST_WITHIN: Duration = Duration::from_secs(15);
+
+/// A notification's key on this computer: the phone's own key after the phone's id,
+/// as two phones give the same key to the same app's notification.
+fn scoped(peer: &PeerId, key: &str) -> String {
+    format!("{peer}/{key}")
+}
+
+/// The phone, and its own key for the notification, from a key on this computer.
+fn unscoped(key: &str) -> Option<(PeerId, &str)> {
+    let (peer, key) = key.split_once('/')?;
+    Some((peer.parse().ok()?, key))
+}
 
 /// A notification as the phone describes it.
 #[derive(Deserialize)]
@@ -136,8 +154,8 @@ fn toast(logo: Option<(&std::path::Path, bool)>, attribution: &str, silent: bool
 enum Order {
     Show(Note),
     Close(String),
-    /// Closes all but these.
-    Keep(HashSet<String>),
+    /// Closes all of one phone's but these. `phone` starts each of its keys.
+    Keep { phone: String, keys: HashSet<String> },
     CloseAll,
     /// Closes all and says when that is done, as Orither quits.
     Stop(mpsc::Sender<()>),
@@ -153,8 +171,8 @@ enum Answer {
 /// What the phone said, kept in order.
 enum Change {
     Posted(PeerId, Shown),
-    Removed(String),
-    Connected,
+    Removed(PeerId, String),
+    Connected(PeerId),
 }
 
 /// What a notification says, as this computer shows it.
@@ -216,10 +234,10 @@ impl Memory {
         Heed::Show
     }
 
-    /// Takes in what the phone has as it connects: what shows here already, and what came
-    /// meanwhile, which it is late to call attention to.
-    fn connected(&mut self, keys: &HashSet<String>, listed: &[Shown]) {
-        self.said.retain(|key, _| keys.contains(key));
+    /// Takes in what a phone has as it connects: what shows here already, and what came
+    /// meanwhile, which it is late to call attention to. Other phones' stay as they are.
+    fn connected(&mut self, phone: &str, keys: &HashSet<String>, listed: &[Shown]) {
+        self.said.retain(|key, _| !key.starts_with(phone) || keys.contains(key));
         self.said.extend(listed.iter().map(|shown| (shown.key.clone(), Words::of(shown))));
     }
 
@@ -245,6 +263,8 @@ impl Shared {
             return Ok(());
         }
         let session = self.phone.node.session(&peer).context("your phone is not connected")?;
+        let own = std::mem::take(&mut shown.key);
+        shown.key = scoped(&peer, &own);
         // Before fetching anything, as the same one can come many times a second.
         let heed = self.memory().heed(&shown, Instant::now());
         match heed {
@@ -254,11 +274,19 @@ impl Shared {
         }
         let phone = self.phone.node.peers().into_iter().find(|status| status.peer.id == peer);
         let origin = phone.map_or_else(|| "Your phone".into(), |status| status.peer.device.name);
-        let icon = screen::app_icon(&self.phone, &session, &shown.app).await;
+        let icon = timeout(FETCH_WITHIN, screen::app_icon(&self.phone, &session, &shown.app)).await;
+        let icon = icon.unwrap_or_else(|_| Err(anyhow!("the phone took too long")));
         if let Err(err) = &icon {
             tracing::debug!("fetching {}'s icon: {err:#}", shown.app);
         }
-        let picture = if shown.picture { self.picture(&session, &shown.key).await } else { None };
+        let picture = if shown.picture {
+            timeout(FETCH_WITHIN, self.picture(&session, &own)).await.unwrap_or_else(|_| {
+                tracing::debug!("fetching a notification's picture: the phone took too long");
+                None
+            })
+        } else {
+            None
+        };
         self.shade.order(Order::Show(Note { shown, origin, icon: icon.ok(), picture }));
         Ok(())
     }
@@ -282,18 +310,27 @@ impl Shared {
     /// Closes those that went from the phone while it was away. Any that came
     /// meanwhile stay on the phone, as it is late to call attention to them, and
     /// so do they when their apps post them again as the phone comes back online.
-    async fn connected(&self) -> Result<()> {
-        let listed = self.phone.session()?.call("notifications", "list", Value::Null).await?;
+    /// Only this phone's are touched.
+    async fn connected(&self, peer: PeerId) -> Result<()> {
+        let session = self.phone.session_of(&peer)?;
+        let listed = timeout(LIST_WITHIN, session.call("notifications", "list", Value::Null))
+            .await
+            .context("the phone took too long to list its notifications")??;
         let listed = listed.as_array().map(Vec::as_slice).unwrap_or_default();
-        let keys: HashSet<String> = listed.iter().filter_map(|shown| shown["key"].as_str()).map(str::to_owned).collect();
-        let known: Vec<Shown> = listed.iter().filter_map(|shown| Shown::deserialize(shown).ok()).collect();
-        self.memory().connected(&keys, &known);
-        self.shade.order(Order::Keep(keys));
+        let keys: HashSet<String> =
+            listed.iter().filter_map(|shown| shown["key"].as_str()).map(|key| scoped(&peer, key)).collect();
+        let mut known: Vec<Shown> = listed.iter().filter_map(|shown| Shown::deserialize(shown).ok()).collect();
+        known.iter_mut().for_each(|shown| shown.key = scoped(&peer, &shown.key));
+        let phone = scoped(&peer, "");
+        self.memory().connected(&phone, &keys, &known);
+        self.shade.order(Order::Keep { phone, keys });
         Ok(())
     }
 
-    async fn dismiss(&self, key: String) -> Result<()> {
-        self.phone.session()?.call("notifications", "dismiss", json!({ "key": key })).await?;
+    /// Takes a notification off the phone it came from.
+    async fn dismiss(&self, key: &str) -> Result<()> {
+        let (peer, own) = unscoped(key).context("a notification from no phone")?;
+        self.phone.session_of(&peer)?.call("notifications", "dismiss", json!({ "key": own })).await?;
         Ok(())
     }
 }
@@ -303,12 +340,13 @@ async fn follow(shared: Arc<Shared>, mut changes: UnboundedReceiver<Change>) {
     while let Some(change) = changes.recv().await {
         let done = match change {
             Change::Posted(peer, shown) => shared.posted(peer, shown).await,
-            Change::Removed(key) => {
+            Change::Removed(peer, key) => {
+                let key = scoped(&peer, &key);
                 shared.memory().removed(&key);
                 shared.shade.order(Order::Close(key));
                 Ok(())
             }
-            Change::Connected => shared.connected().await,
+            Change::Connected(peer) => shared.connected(peer).await,
         };
         if let Err(err) = done {
             tracing::warn!("following the phone's notifications: {err:#}");
@@ -319,10 +357,15 @@ async fn follow(shared: Arc<Shared>, mut changes: UnboundedReceiver<Change>) {
 async fn answer(shared: Arc<Shared>, screen: Screen, mut answers: UnboundedReceiver<Answer>) {
     while let Some(answer) = answers.recv().await {
         match answer {
-            Answer::Clicked { lead, title, conversation } if whatsapp::owns(&lead.app) => {
-                whatsapp::open(&shared.phone, Chat { title, id: conversation });
-            }
-            Answer::Clicked { lead, .. } => {
+            Answer::Clicked { mut lead, title, conversation } => {
+                // The phone knows its notification by its own key.
+                if let Some((_, own)) = unscoped(&lead.key) {
+                    lead.key = own.to_owned();
+                }
+                if whatsapp::owns(&lead.app) {
+                    whatsapp::open(&shared.phone, Chat { title, id: conversation });
+                    continue;
+                }
                 let (screen, phone) = (screen.clone(), shared.phone.clone());
                 async_runtime::spawn(async move {
                     if let Err(err) = screen.notification(lead).await {
@@ -333,7 +376,7 @@ async fn answer(shared: Arc<Shared>, screen: Screen, mut answers: UnboundedRecei
                 });
             }
             Answer::Dismissed(key) => {
-                if let Err(err) = shared.dismiss(key).await {
+                if let Err(err) = shared.dismiss(&key).await {
                     tracing::debug!("dismissing a notification on the phone: {err:#}");
                 }
             }
@@ -412,8 +455,8 @@ impl Feature for Notifications {
         })
     }
 
-    fn connected(&self, _session: &Session) {
-        let _ = self.changes.send(Change::Connected);
+    fn connected(&self, session: &Session) {
+        let _ = self.changes.send(Change::Connected(session.peer()));
     }
 
     /// Nothing that a notification here leads to works without Orither.
@@ -433,7 +476,7 @@ impl Feature for Notifications {
                 }
             },
             "removed" => match body["key"].as_str() {
-                Some(key) => Change::Removed(key.into()),
+                Some(key) => Change::Removed(*peer, key.into()),
                 None => return true,
             },
             _ => return false,
@@ -572,8 +615,9 @@ mod shade {
             let done = match order {
                 Order::Show(note) => self.show(note),
                 Order::Close(key) => self.close(&key),
-                Order::Keep(keys) => {
-                    let gone: Vec<String> = self.shown.keys().filter(|key| !keys.contains(*key)).cloned().collect();
+                Order::Keep { phone, keys } => {
+                    let gone: Vec<String> =
+                        self.shown.keys().filter(|key| key.starts_with(&phone) && !keys.contains(*key)).cloned().collect();
                     gone.iter().try_for_each(|key| self.close(key))
                 }
                 Order::CloseAll | Order::Stop(_) => {
@@ -825,8 +869,9 @@ mod shade {
                     self.close(&key);
                     Ok(())
                 }
-                Order::Keep(keys) => {
-                    let gone: Vec<String> = self.shown.keys().filter(|key| !keys.contains(*key)).cloned().collect();
+                Order::Keep { phone, keys } => {
+                    let gone: Vec<String> =
+                        self.shown.keys().filter(|key| key.starts_with(&phone) && !keys.contains(*key)).cloned().collect();
                     gone.iter().for_each(|key| self.close(key));
                     Ok(())
                 }
@@ -1145,18 +1190,50 @@ mod tests {
         assert_eq!(memory.heed(&shown("loud", "Hi"), now), Heed::Show);
     }
 
+    /// The public keys of RFC 8032's first two Ed25519 test vectors.
+    fn phones() -> (PeerId, PeerId) {
+        let first = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a".parse().unwrap();
+        let second = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c".parse().unwrap();
+        (first, second)
+    }
+
     #[test]
     fn what_the_phone_has_as_it_reconnects_does_not_pop_up_again() {
         let (mut memory, now) = (Memory::default(), Instant::now());
-        memory.heed(&shown("shown", "Hi"), now);
-        memory.heed(&shown("gone", "Hi"), now);
-        let listed = [shown("shown", "Hi"), shown("came meanwhile", "Hello")];
-        let keys = listed.iter().map(|shown| shown.key.clone()).chain(["odd".into()]).collect();
-        memory.connected(&keys, &listed);
+        let (phone, _) = phones();
+        let on = |key: &str, text: &str| shown(&scoped(&phone, key), text);
+        memory.heed(&on("shown", "Hi"), now);
+        memory.heed(&on("gone", "Hi"), now);
+        let listed = [on("shown", "Hi"), on("came meanwhile", "Hello")];
+        let keys = listed.iter().map(|shown| shown.key.clone()).chain([scoped(&phone, "odd")]).collect();
+        memory.connected(&scoped(&phone, ""), &keys, &listed);
         let later = now + BURST;
-        assert_eq!(memory.heed(&shown("shown", "Hi"), later), Heed::Skip);
-        assert_eq!(memory.heed(&shown("came meanwhile", "Hello"), later), Heed::Skip);
-        assert_eq!(memory.heed(&shown("came meanwhile", "Hello\nAnyone?"), later), Heed::Show);
-        assert_eq!(memory.heed(&shown("gone", "Hi"), later), Heed::Show);
+        assert_eq!(memory.heed(&on("shown", "Hi"), later), Heed::Skip);
+        assert_eq!(memory.heed(&on("came meanwhile", "Hello"), later), Heed::Skip);
+        assert_eq!(memory.heed(&on("came meanwhile", "Hello\nAnyone?"), later), Heed::Show);
+        assert_eq!(memory.heed(&on("gone", "Hi"), later), Heed::Show);
+    }
+
+    #[test]
+    fn a_phone_that_reconnects_leaves_the_other_phones_notifications_alone() {
+        let (mut memory, now) = (Memory::default(), Instant::now());
+        let (work, personal) = phones();
+        // The same app gives the same key on both phones.
+        memory.heed(&shown(&scoped(&work, "0|com.whatsapp|1|null|10123"), "Hi"), now);
+        memory.heed(&shown(&scoped(&personal, "0|com.whatsapp|1|null|10123"), "Hi"), now);
+        memory.connected(&scoped(&work, ""), &HashSet::new(), &[]);
+        let later = now + BURST;
+        assert_eq!(memory.heed(&shown(&scoped(&personal, "0|com.whatsapp|1|null|10123"), "Hi"), later), Heed::Skip);
+        assert_eq!(memory.heed(&shown(&scoped(&work, "0|com.whatsapp|1|null|10123"), "Hi"), later), Heed::Show);
+    }
+
+    #[test]
+    fn a_key_here_names_its_phone_and_the_phones_own_key() {
+        let (phone, other) = phones();
+        let key = scoped(&phone, "0|com.example|7|a/b tag|10234");
+        assert_eq!(unscoped(&key), Some((phone, "0|com.example|7|a/b tag|10234")));
+        assert!(key.starts_with(&scoped(&phone, "")));
+        assert!(!key.starts_with(&scoped(&other, "")));
+        assert_eq!(unscoped("0|com.example|7|null|10234"), None);
     }
 }

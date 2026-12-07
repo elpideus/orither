@@ -486,9 +486,16 @@ pop up in ten seconds.
   instead, see above.
 - **Dismissing** one on the computer dismisses it on the phone, and one removed on
   the phone closes on the computer. A click closes the computer's copy first, so
-  the server's own close after a click is not taken for a dismissal.
-- **On reconnecting**, the computer closes those the phone no longer has, and stays
-  quiet about those that came in meanwhile.
+  the server's own close after a click is not taken for a dismissal. Android can
+  unbind the listener and bind it again while the app runs, as HyperOS does, and
+  says nothing of what went meanwhile, so the phone then reports as removed those it
+  had and Android no longer lists. The computer keeps each notification by its phone
+  and key, since two phones give the same key to the same app's notification, and
+  waits at most 5 seconds for an icon or a picture before it shows one without it:
+  the phone's changes are taken in order, so one stuck fetch held back every later
+  removal.
+- **On reconnecting**, the computer closes those that phone no longer has, and stays
+  quiet about those that came in meanwhile. Other phones' stay as they are.
 
 ## Calls
 

@@ -135,10 +135,16 @@ internal object Shade {
         return runCatching { icon.loadDrawable(context)?.toBitmap(PICTURE_SIZE, PICTURE_SIZE) }.getOrNull()
     }
 
-    /** Takes in what is on the phone already, which computers have no need to hear about again. */
+    /**
+     * Takes in what is on the phone already, which computers have no need to hear about
+     * again. Android can unbind the listener and bind it again while the app runs, as
+     * HyperOS does, and says nothing of what went meanwhile, so whatever was kept and is
+     * gone now is told as removed.
+     */
     fun connected(listener: NotificationListenerService, active: List<StatusBarNotification>) {
         this.listener = listener
-        kept.clear()
+        val gone = kept.keys - active.map { it.key }.toSet()
+        gone.forEach { removed(it) }
         active.forEach { take(listener, it, announce = false) }
     }
 
