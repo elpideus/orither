@@ -103,3 +103,81 @@ https://lucide.dev
   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
+
+
+Kadb 2.1.5, and what it brings with it
+Inside the Android app, as the phone's own adb client: it pairs with the phone's
+own Wireless debugging and starts Orither's helper (feature/helper/OwnAdb.kt).
+https://github.com/flyfishxu/Kadb
+
+  Copyright (c) 2024 Flyfish-Xu
+  Copyright (c) 2021 mobile.dev inc.
+
+  Licensed under the Apache License, Version 2.0, see licenses/Apache-2.0.txt.
+
+  SPAKE2-Java 1.1.1, which pairs with the code Wireless debugging shows:
+  https://github.com/Flyfish233/spake2-java
+
+  Copyright (C) 2021 Muntashir Al-Islam
+  Modified 2025 Flyfish233
+
+  Licensed under the GNU General Public License, version 3, as Orither is; see
+  LICENSE.
+
+  AndroidHiddenApiBypass 6.1, through which Kadb reaches Android's own TLS
+  library for pairing: https://github.com/LSPosed/AndroidHiddenApiBypass
+
+  Copyright (C) 2021 LSPosed
+
+  Licensed under the Apache License, Version 2.0, see licenses/Apache-2.0.txt.
+
+  Okio 3.18.2: https://github.com/square/okio
+
+  Copyright (C) 2013 Square, Inc.
+
+  Licensed under the Apache License, Version 2.0, see licenses/Apache-2.0.txt.
+
+  curve25519-elisabeth 0.1.0 and ed25519-elisabeth 0.1.0:
+  https://github.com/cryptography-cafe
+
+  Copyright (c) 2019 Jack Grigg
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+  Bouncy Castle 1.86 (bcprov, bcpkix and bcutil): https://www.bouncycastle.org
+
+  Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.
+  (https://www.bouncycastle.org).
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sub license, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions: The above copyright
+  notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

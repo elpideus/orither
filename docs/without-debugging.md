@@ -15,8 +15,12 @@ here is built yet unless it says so.
   with no limit on tries, Orither keeps USB debugging on and turns off Android's
   7-day limit on computers, after telling the person once, and it only ever undoes
   its own change to Wireless debugging.
+- **Prototype**: Tier 2, below, on Android 11 and later (architecture.md, "The phone's
+  own adb"). Set up once on the phone, it starts the engine itself after a restart and
+  whenever it dies, with no computer. Tried on the Android 16 emulator only.
 - **Still true**: only adb starts the engine; the engine dies with adbd, whose cgroup
-  the shell may not leave; a computer has to be connected to start it again.
+  the shell may not leave; without Tier 2, a computer has to be connected to start it
+  again.
 
 ## Tier 2: the phone starts its own engine (Android 11 and later, on Wi-Fi)
 
@@ -53,6 +57,15 @@ computer. The computer's tunnel (architecture.md, "After a phone restart") stays
 the way for phones without Tier 2.
 
 ### Building it
+
+What the prototype chose, where it differs from the plan below: **Kadb**, for it is on
+Maven Central (only its SPAKE2 comes from JitPack, and Gradle takes nothing else from
+there), pairs in pure Java with no native code, uses Android's own TLS rather than a
+second Conscrypt, and its TLS connect works (tried on Android 16). Its cost is Bouncy
+Castle, about 8 MB more app, and a hidden-API bypass to reach the platform's TLS
+exporter for pairing. No boot receiver change was needed: the receiver starts the app,
+whose watch finds no engine and starts one. The accessibility service is not turned on,
+since Tier 1 does not exist yet.
 
 - **Library.** [libadb-android](https://github.com/MuntashirAkon/libadb-android),
   licensed "GPL-3.0-or-later OR Apache-2.0", fits Orither's GPL-3.0; it pairs and

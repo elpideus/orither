@@ -140,6 +140,11 @@
             android:name=".feature.helper.KeepLimitReceiver"
             android:exported="false" />
 
+        <!-- The pairing code typed into Orither's notice, and the notice's tap that starts the helper. -->
+        <receiver
+            android:name=".feature.helper.OwnAdbReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".link.BootReceiver"
             android:exported="false">

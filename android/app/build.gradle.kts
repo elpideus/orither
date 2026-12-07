@@ -52,6 +52,9 @@ android {
 
     buildFeatures { compose = true }
 
+    // Each of Bouncy Castle's jars, which Kadb uses, carries the same licence. NOTICE has it too.
+    packaging { resources { pickFirsts += setOf("META-INF/LICENSE.md") } }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -92,5 +95,6 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.zxing.core)
+    implementation(libs.kadb)
     testImplementation(libs.kotlin.test)
 }

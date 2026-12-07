@@ -175,7 +175,9 @@ So the app watches the engine (`feature/helper/Watch.kt`). It holds one connecti
 with the engine's `watch` operation, which the engine never answers again; the phone
 closes it the moment the engine's process goes, so noticing costs nothing while it
 waits. Two seconds later, unless a computer has already started a new engine in its
-place, the app says why, as far as an app can tell, and sends `helper/lost` to every
+place, the app says why, as far as an app can tell. A phone set up with **Start by
+itself** then starts the engine again itself ("The phone's own adb", below), and the
+computers need not hear of it. Otherwise the app sends `helper/lost` to every
 connected computer. The computer starts the engine again at once, and keeps trying
 for as long as the phone stays connected (`helper.rs` `supervise`): after a failure
 worth waiting out, such as no Wi-Fi yet, it waits 10 seconds, then twice as long each
@@ -350,6 +352,70 @@ seconds after the engine was killed, after `adb tcpip` and `adb usb`, after USB
 debugging was turned off, and after Developer options came back on; Android's question
 answered late, after a revoke, led to the refusal and its words. A real restart, and
 HyperOS, are not tested yet.
+
+### The phone's own adb
+
+A phone on Android 11 or later can start the engine with no computer at all
+(`feature/helper/OwnAdb.kt`), once the person pairs Orither with the phone's own
+Wireless debugging. It is the plan's Tier 2 ([without-debugging.md](without-debugging.md)),
+built as a prototype. The adb client is [Kadb](https://github.com/flyfishxu/Kadb)
+(Apache-2.0), whose SPAKE2 for pairing is pure Java (GPL-3.0); it reaches the phone's
+own TLS library through LSPosed's hidden-API bypass, and brings Bouncy Castle, about
+8 MB of the app's size.
+
+**Setting it up**, from the Home screen's **Start by itself** row:
+
+1. With Developer options off, the row says how to turn them on and opens About phone.
+2. Otherwise a tap posts Orither's pairing notice and opens Developer options with
+   Wireless debugging's row highlighted (`:settings:fragment_args_key`). The person turns
+   Wireless debugging on, with **Always allow on this network** if Android asks, and
+   taps **Pair device with pairing code**.
+3. Meanwhile the app listens for `_adb-tls-pairing._tcp` (`AdbServices`, the same NSD
+   search the computer's tunnel uses), which adbd announces only while Settings shows a
+   code. Then the notice alerts again, with a reply field. Settings closes its dialog
+   once it leaves the screen, so the code cannot go into Orither's own screen; the
+   notification shade or a heads-up keeps Settings in front.
+4. The app pairs with `127.0.0.1` at that port, under the name "Orither", which
+   Wireless debugging then lists among its paired devices. Its RSA key is made once and
+   kept in the app's files (`files/adb/key.pem`): it is a full adb login to the phone.
+5. It connects at `_adb-tls-connect._tcp` and runs `pm grant … WRITE_SECURE_SETTINGS`,
+   then, through the open below, `appops set … PROJECT_MEDIA allow` and the engine's
+   launch command. The notice says it is done, and that Wireless debugging may be
+   turned off again.
+
+**Starting the engine.** The watch tries the phone's own adb when the engine dies, and
+when the app finds no engine at all, as after a restart (the boot receiver starts the
+app, which starts the watch). It opens Wireless debugging through `Helper.withWireless`,
+as a computer's open does: USB debugging on, Wireless debugging on only while it is
+needed and only if the setting is still Orither's doing, and quiet, so only on a
+network where Orither has seen Android allow it. Then it connects with its key, runs
+the launch command, waits for the engine, and puts Wireless debugging back.
+
+| What stops it | What the phone does |
+| --- | --- |
+| No Wi-Fi yet, adbd slow to announce itself, a computer's open under way | tries again in 15 seconds, then twice as long each time, up to 5 minutes |
+| A network Orither has not seen Wireless debugging allowed on | tells the computers, and posts "Tap to start it again on this Wi-Fi network": the tap opens Wireless debugging even so, and Android may ask the person about the network |
+| Its key refused (Revoke debugging authorizations, or Forget in Wireless debugging) | forgets that it was paired, says so in a notice and on the Home row, and tells the computers |
+| Developer options off | nothing until the person turns debugging back on, which wakes the watch |
+
+**A refused key** shows itself, with TLS 1.3, only on the first read after the
+handshake, as the alert `SSLV3_ALERT_CERTIFICATE_UNKNOWN`. Kadb maps refusals to
+`AdbPairAuthException` only during the handshake, so `OwnAdb.refused` reads the alert
+itself. Before, the phone took the refusal for a passing failure and toggled Wireless
+debugging every few minutes for ever.
+
+**Kicks are dropped once an engine is watched.** A kick left from the moment the phone
+started an engine cut the next wait short, so a failed try was tried again 3 ms later,
+which turned Wireless debugging back on right after Orither had turned it off.
+
+Tried on the Android 16 emulator, with no computer connected and the linked test
+computer's adb cut off: pairing from the phone alone (twice, the second time after
+Forget), then the engine back in about 4 seconds after it was killed, with Wireless
+debugging on and with it off (turned on for 2 seconds, then off again), after USB
+debugging was turned off, and about 7 seconds after a restart's `sys.boot_completed`.
+On an unfamiliar network the notice's tap started it. Not tried: real phones, HyperOS's
+Autostart, Xiaomi's "USB debugging (Security settings)", a network Android asks about
+(this emulator's network was trusted before), and Revoke itself (Forget was tried).
 
 ## Screen and Integrated Mode
 

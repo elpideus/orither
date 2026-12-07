@@ -149,6 +149,36 @@ Things to know:
   on the wrong one, which stops any engine there. Keep each test computer's adb to one
   emulator, as above.
 
+### Start by itself
+
+The phone's own adb (architecture.md, "The phone's own adb") is tried with no computer
+at all, but the Home screen shows only once a computer is linked. So link a test
+computer whose adb is cut off, then stop it: point `ANDROID_HOME` at a folder whose
+`platform-tools/adb` only exits 1, which Orither finds first, and give it a state
+folder of its own:
+
+```bash
+ORITHER_TESTBED=<folder> ANDROID_HOME=<fake sdk> tools/testbed/desktop.sh start <release orither>
+```
+
+A debug build of the desktop app wants Vite's dev server; a release build carries its
+page. Type the code it shows into the phone, stop it, then on the phone tap **Start by
+itself**, turn on Wireless debugging, tap **Pair device with pairing code**, and read the
+code with `android.sh texts`. `adb shell cmd statusbar expand-notifications`, then
+`android.sh tap "Type the code"`, `input text <code>` and `android.sh tap Send` type it
+into the notice. Then:
+
+| To try | Do |
+| --- | --- |
+| The engine dies | `pkill` it as above, with Wireless debugging on, then off |
+| A restart | `android.sh adb -s emulator-5580 reboot` |
+| A refused key | Wireless debugging › Paired devices › Orither › Forget, then kill the engine |
+| A network Orither does not know | `am force-stop dev.orither`, remove `familiar` from `shared_prefs/helper.xml` with `run-as`, open the app, kill the engine, then tap the notice |
+
+`adb logcat -s Orither` says what the phone did ("the phone's own adb started the
+engine"), and adbd's own lines (`adbd_wifi_secure_connect`, `Pairing succeeded` from
+`AdbDebuggingManager`) show the connection.
+
 ## What these found
 
 - Play Protect blocked Orither 0.1.1 as harmful because of its SMS permissions.
@@ -164,3 +194,7 @@ Things to know:
   the phone stopped without a word until a feature that needs the helper started it. A computer whose key adbd refused
   over TLS kept being told "wireless debugging did not answer", since adb 37 says only
   "failed to connect".
+- The phone's own adb took a refused key for a passing failure, and turned Wireless
+  debugging on and off every few minutes for ever; and a kick left over from its last
+  start made it try again 3 ms after a failure, turning Wireless debugging back on just
+  after it had turned it off.
