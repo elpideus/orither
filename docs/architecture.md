@@ -673,6 +673,7 @@ The phone calls these on the computer:
 | Feature | Calls | Notices to the computer |
 | --- | --- | --- |
 | `input` | `open {ask?}` | `move {dx,dy}`, `button {button,down}`, `click {button}`, `scroll {dx,dy,end?}`, `text {text}`, `key {key,down?}` |
+| `monitor` (built with the `monitor` feature, Linux) | `start {width,height,density}` → `{session,width,height,scale}`, `stop {session}` | `stop {session}`; streams `video {session}` (paced H.264 from the computer) and `input {session}` (16-byte records), see [Wireless Monitor](wireless-monitor.md) |
 
 The computer answers these calls from the UI itself:
 

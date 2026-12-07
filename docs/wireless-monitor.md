@@ -210,43 +210,63 @@ carry `mapping_id`.
 
 What exists now, in this branch:
 
-- `orither-link`: `rate` (`BitRate`, `Lateness`, and `monitor_top`: 20 Mbit/s locally,
-  8 over the internet, 4 through a relay, none over Bluetooth), moved from the viewer,
-  which now uses it from there. `video::send_paced_with` and the `Sending` trait: the
-  pacer tells the sender's encoder when to make a key frame (the moment it skips, no
-  round trip), when it dropped pictures and how late confirmations come; `packet` and
-  `session` frame encoder output as scrcpy does. Tests cover the hooks and a slow
-  receiver that never asks for a key frame and still gets pictures.
-- `orither-monitor`: the portal session, the capture with encoder probing, live bit
-  rate, key frames on demand and the SPS fix, libei input, and the input record format
-  with its translation (fingers as touch, pen and mouse as the absolute pointer, a pen's
-  contact as the left button).
-- `orither-ffi` and `LinkStream.receiveVideo()`: the phone takes paced video and
-  confirms it.
+- **The link** (`orither-link`): `rate` (`BitRate`, `Lateness`, and `monitor_top`: 20 Mbit/s
+  locally, 8 over the internet, 4 through a relay, none over Bluetooth), moved from the
+  viewer, which now uses it from there. `video::send_paced_with` and the `Sending` trait:
+  the pacer tells the sender's encoder to make a key frame the moment it skips (no round
+  trip), when it dropped pictures and how late confirmations come; `packet` and `session`
+  frame encoder output as scrcpy does; `pace_over` paces over any pair of streams.
+- **The computer** (`orither-monitor`): the portal session, the capture with encoder
+  probing (NVENC, VA-LP, VA, x264), live bit rate, key frames on demand and the SPS fix,
+  libei input, the input records and their translation (fingers as touch, pen and mouse as
+  the absolute pointer, a pen's contact as the left button), and `session`, which ties them
+  to the link. `desktop/src-tauri/src/features/monitor.rs` answers `monitor.start`, takes
+  `monitor.video` and `monitor.input`, fits the size to the route and keeps a monitor 30 s
+  after its link drops; behind the `monitor` cargo feature, off by default.
+- **The phone**: `MonitorActivity` (full screen, immersive, kept on, cutout used, 60 Hz,
+  low-latency Wi-Fi lock), `MonitorDecoder` (MediaCodec asynchronous, each picture shown
+  when ready, `KEY_LOW_LATENCY` where offered, vendor keys otherwise), `MonitorInput`
+  (touch, pen with batched samples, pressure and tilt, mouse, hover, wheel), and
+  `LinkStream.receiveVideo()` with `receiveVideo` in `orither-ffi`.
 
-The rest of phase 1 and its plan are at the end of this page, in
-[Plan](#plan), kept current as it moves.
+Tried end to end, without a real phone:
+
+- `examples/loopback.rs` runs the computer's side with a stand-in for the phone that
+  receives and confirms as the phone's link does. On a fast pipe: 47 fps, nothing behind.
+  Limited to 3 Mbit/s (`ORITHER_TEST_VIDEO_KBPS`): the bit rate came down from 20 to 12,
+  7.2, 4.3 and 2.6 Mbit/s within seconds and settled around 2–3; the pacer skipped 8
+  times and each time the encoder made a key frame at once without being asked; 51 fps
+  went on arriving, 75 ms behind on average; all 1277 pictures received decoded on Android.
+- With `--serve`, the same stream went through `adb reverse` to the app's own
+  `MonitorDecoder` on the tablet emulator (`decode_probe/MonitorProbe.java`, run with
+  `app_process` on the installed debug app): 981 pictures shown in 20 s, never more than
+  60 ms apart, the bit rate following what the tunnel carried (4.3 up to 7.5 Mbit/s).
+
+Not tried yet: `MonitorActivity` itself with a paired computer (pairing the emulator with
+a test copy of Orither in the nested session), the input stream from the phone to libei
+in one piece (each part is tested: the record bytes on both sides, the translation, and
+libei on the monitor), and anything on a real device.
 
 ## Plan
 
-Estimates for one developer who knows the codebase, as in the design; the spike's part
-is done.
+Estimates for one developer who knows the codebase, as in the design.
 
-| Piece | Estimate | State |
-|---|---|---|
-| Spike | 3–4 days | done, KDE; GNOME needs the container |
-| Portal session, lifetime (30 s grace after a link drop), restore tokens | 3–4 days | session works; lifetime and tokens to do |
-| GStreamer pipeline, encoder probing | 4–6 days | 3 left: probe by trying, GPU choice, resize on rotation |
-| Link plumbing, pacer hooks, BitRate move | 2–3 days | done |
-| Desktop `monitor` feature (start, video, input, resize, stop) | 3–4 days | see below |
-| libei input | 3–5 days | 1–2 left: drive from the record stream, re-find after layout changes in a live session |
-| Android activity, decoder, input, sizing | 6–8 days | see below |
-| UI (tray, main window, phone card, Quick Settings tile) and docs | 3–4 days | not started |
-| Device and network testing | 4–5 days | not started |
+| Piece | Design's estimate | State | Left |
+|---|---|---|---|
+| Spike | 3–4 days | done on KDE; GNOME needs the container | 1 day for GNOME |
+| Portal session, lifetime, restore tokens | 3–4 days | session, token, 30 s grace done | 2 days: notice `monitor.ended` when the desktop closes it, set the scale once from the phone's density (by UUID), remember per phone |
+| GStreamer pipeline, encoder probing | 4–6 days | probing by trying, live fixes done | 2–3 days: which render node VA uses on multi-GPU machines, rotation (renegotiate), dmabuf later |
+| Link plumbing, pacer hooks, BitRate move | 2–3 days | done | – |
+| libei input | 3–5 days | done in pieces | 1 day: one live run from the phone's records |
+| Desktop feature | (in the above) | done behind the flag | – |
+| Android activity, decoder, input, sizing | 6–8 days | activity, decoder and input written; decoder proved on a live stream | 4–5 days: run with a paired computer, rotation, pen on a real tablet, the decoder restarting with a key frame after an error |
+| UI (tray and main window "Extend to …", phone card, Quick Settings tile) and docs | 3–4 days | not started | 3–4 days |
+| Device and network testing | 4–5 days | not started | 4–5 days (hotspot, not the home Wi-Fi) |
 
-Phase 2 and 3 are as the design gives them: pen pressure through uinput 1–2 weeks;
-dmabuf, cursor metadata, HEVC, 90/120 Hz, the scale tag 2–3 weeks; a USB route 1–2
-weeks; Windows 4–6 weeks once a driver can be signed; wlroots 1–2 weeks.
+About 17–21 working days of phase 1 are left, 3½ to 4 weeks, against the design's 5–7
+weeks for all of it. Phase 2 and 3 are as the design gives them: pen pressure through
+uinput 1–2 weeks; dmabuf, cursor metadata, HEVC, 90/120 Hz, the scale tag 2–3 weeks; a
+USB route 1–2 weeks; Windows 4–6 weeks once a driver can be signed; wlroots 1–2 weeks.
 
 ## For the owner to decide
 
