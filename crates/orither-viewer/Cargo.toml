@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+orither-link.workspace = true
 openh264 = "0.9"
 png = "0.18"
 pollster = "0.4"

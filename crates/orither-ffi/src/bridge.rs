@@ -171,6 +171,30 @@ impl Bridge {
         Ok(())
     }
 
+    /// Takes the computer's paced video (the Wireless Monitor) and writes it to a socket:
+    /// the codec id, then scrcpy's packets, confirming every read so that the computer
+    /// keeps it live, see [`orither_link::video`]. The socket's other end decodes.
+    pub fn receive_video(&'static self, handle: u64, socket: OwnedFd) -> Result<()> {
+        let Duplex { mut send, mut recv } = self.take_stream(handle)?;
+        let socket = StdUnixStream::from(socket);
+        socket.set_nonblocking(true)?;
+        self.runtime.spawn(async move {
+            let socket = UnixStream::from_std(socket)?;
+            let (_unused, mut writer) = socket.into_split();
+            let received = async {
+                let (paced, codec) = orither_link::video::start(&mut recv).await?;
+                writer.write_all(&codec).await?;
+                orither_link::video::receive(&mut recv, paced.then_some(&mut send), &mut writer).await
+            }
+            .await;
+            if let Err(err) = &received {
+                tracing::debug!("monitor video: {err:#}");
+            }
+            received
+        });
+        Ok(())
+    }
+
     /// Offers a connected socket, such as a Bluetooth link, as a way to reach a
     /// paired device. The reply holds that device's id.
     pub fn add_nearby(&'static self, socket: OwnedFd, reply: Global<JObject<'static>>) -> Result<()> {

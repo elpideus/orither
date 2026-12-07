@@ -18,6 +18,12 @@
 //! the newest key frame. When no key frame waits, the sender sends [`SKIPPED`]
 //! and drops every picture until a key frame comes, which the receiver should
 //! ask for.
+//!
+//! The phone paces its screen this way, and the computer paces the Wireless Monitor
+//! the same way in the other direction. There the encoder is the sender's own, so
+//! [`send_paced_with`] tells it what the pacer saw, through [`Sending`]: a key frame
+//! is wanted the moment pictures are skipped, with no round trip, and drops and late
+//! confirmations drive the bit rate ([`crate::rate::BitRate`]).
 
 use std::{
     collections::VecDeque,
@@ -40,10 +46,58 @@ pub const PACED: [u8; 4] = *b"pace";
 /// and the next one is a key frame.
 pub const SKIPPED: [u8; HEADER] = [0xE0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+/// scrcpy's codec id for H.264, the first four bytes of a video stream.
+pub const H264: [u8; 4] = *b"h264";
+
 const HEADER: usize = 12;
 const SESSION: u8 = 0x80;
 const CONFIG: u8 = 0x40;
 const KEY: u8 = 0x20;
+/// The flags take the top bits of a packet's first eight bytes, the time the rest.
+const PTS: u64 = (1 << 61) - 1;
+
+/// One packet as scrcpy frames it: flags and the picture's time in microseconds, the
+/// data's length, then the data. Configuration (SPS/PPS) goes in a packet of its own.
+pub fn packet(config: bool, key: bool, pts: u64, data: &[u8]) -> Vec<u8> {
+    let flags = if config { CONFIG } else { 0 } | if key { KEY } else { 0 };
+    let mut bytes = Vec::with_capacity(HEADER + data.len());
+    bytes.extend_from_slice(&((u64::from(flags) << 56) | (pts & PTS)).to_be_bytes());
+    bytes.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(data);
+    bytes
+}
+
+/// A session packet: the pictures have this size from here on.
+pub fn session(width: u32, height: u32) -> [u8; HEADER] {
+    let mut bytes = [0; HEADER];
+    bytes[0] = SESSION;
+    bytes[4..8].copy_from_slice(&width.to_be_bytes());
+    bytes[8..12].copy_from_slice(&height.to_be_bytes());
+    bytes
+}
+
+/// What a sender that encodes the video itself hears while it paces, so that it can
+/// change the encoder at once rather than wait for the receiver to ask.
+pub trait Sending: Send {
+    /// Pictures were dropped and none that waited was a key frame: make the next one a
+    /// key frame. Asked again while it does not come.
+    fn key_frame(&mut self) {}
+    /// Pictures were dropped because the link could not take them in time.
+    fn dropped(&mut self) {}
+    /// The receiver confirmed what was sent, `late` after the quickest lately.
+    fn confirmed(&mut self, _late: Duration) {}
+}
+
+/// A sender with nobody to tell, such as the phone, whose encoder is scrcpy's.
+impl Sending for () {}
+
+/// What the pacer saw, for [`Sending`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Heard {
+    KeyFrame,
+    Dropped,
+    Confirmed(Duration),
+}
 
 /// How much longer than the quickest confirmation lately the oldest unconfirmed
 /// bytes may take before the sender holds back: at least this, and at least that
@@ -103,6 +157,8 @@ struct Pacer {
     /// When the receiver last heard that pictures were dropped.
     skipped_at: Option<Instant>,
     ended: bool,
+    /// For the sender's encoder, oldest first.
+    heard: Vec<Heard>,
 }
 
 impl Pacer {
@@ -125,6 +181,7 @@ impl Pacer {
     fn skipped(&mut self, now: Instant) {
         self.skipping = true;
         self.skipped_at = Some(now);
+        self.heard.push(Heard::KeyFrame);
         if self.waiting.front().is_none_or(|first| first.bytes != SKIPPED) {
             self.waiting.push_front(Waiting { bytes: SKIPPED.to_vec(), flags: SKIPPED[0], since: now });
         }
@@ -141,6 +198,8 @@ impl Pacer {
         }
         if let Some((at, then)) = handed {
             let took = now.duration_since(at);
+            let quickest = self.delays.iter().map(|&(_, delay)| delay).min().unwrap_or(took);
+            self.heard.push(Heard::Confirmed(took.saturating_sub(quickest)));
             self.delays.push_back((now, took));
             if !took.is_zero() {
                 self.rates.push_back((now, (total - then) as f64 / took.as_secs_f64()));
@@ -180,6 +239,7 @@ impl Pacer {
         if oldest.is_none_or(|oldest| now.duration_since(oldest.since) < STALE) {
             return;
         }
+        self.heard.push(Heard::Dropped);
         match self.waiting.iter().rposition(Waiting::key) {
             Some(key) => {
                 let mut index = 0;
@@ -232,17 +292,23 @@ impl Shared {
 /// Sends the video that `source` produces over `stream`, paced, until the video ends
 /// or the receiver goes away.
 pub async fn send_paced(source: impl AsyncRead + Unpin, stream: Duplex) -> Result<()> {
+    send_paced_with(source, stream, ()).await
+}
+
+/// [`send_paced`] for a sender whose encoder follows what the pacer sees.
+pub async fn send_paced_with(source: impl AsyncRead + Unpin, stream: Duplex, sending: impl Sending) -> Result<()> {
     let Duplex { mut send, recv } = stream;
-    pace(source, &mut send, recv).await?;
+    pace(source, &mut send, recv, sending).await?;
     send.finish()?;
     Ok(())
 }
 
-/// Everything [`send_paced`] does but ending the stream, with any streams.
+/// Everything [`send_paced_with`] does but ending the stream, with any streams.
 async fn pace(
     mut source: impl AsyncRead + Unpin,
     send: &mut (impl AsyncWrite + Unpin),
     mut confirmations: impl AsyncRead + Unpin,
+    mut sending: impl Sending,
 ) -> Result<()> {
     let shared = Shared { pacer: Mutex::new(Pacer::default()), news: Notify::new() };
     send.write_all(&PACED).await?;
@@ -266,10 +332,19 @@ async fn pace(
     let writing = async {
         loop {
             let news = shared.news.notified();
-            let (next, deadline, done) = {
+            let (next, deadline, done, heard) = {
                 let mut pacer = shared.pacer.lock().unwrap();
-                (pacer.next(Instant::now()), pacer.deadline(), pacer.done())
+                let next = pacer.next(Instant::now());
+                (next, pacer.deadline(), pacer.done(), std::mem::take(&mut pacer.heard))
             };
+            // Outside the lock: the encoder may take a moment.
+            for heard in heard {
+                match heard {
+                    Heard::KeyFrame => sending.key_frame(),
+                    Heard::Dropped => sending.dropped(),
+                    Heard::Confirmed(late) => sending.confirmed(late),
+                }
+            }
             if let Some(bytes) = next {
                 send.write_all(&bytes).await?;
                 send.flush().await?;
@@ -584,7 +659,7 @@ mod tests {
         tokio::spawn(async move {
             phone.write_all(&sent).await.unwrap();
         });
-        let sending = tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations).await });
+        let sending = tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations, ()).await });
         let (paced, codec) = start(&mut from_phone).await.unwrap();
         assert!(paced);
         let mut out = codec.to_vec();
@@ -606,7 +681,7 @@ mod tests {
                 tokio::time::sleep(16 * MS).await;
             }
         });
-        tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations).await });
+        tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations, ()).await });
         assert!(start(&mut from_phone).await.unwrap().0);
 
         let (mut flags, mut total) = (Vec::new(), 0u64);
@@ -650,7 +725,7 @@ mod tests {
                 tokio::time::sleep(16 * MS).await;
             }
         });
-        tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations).await });
+        tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations, ()).await });
         assert!(start(&mut from_phone).await.unwrap().0);
 
         let (mut pictures, mut asked_at, mut last) = (0, None::<Instant>, Instant::now());
@@ -678,6 +753,92 @@ mod tests {
         }
         // Two and a half seconds of pictures at a sixth of their pace: a picture now
         // and then all the way through, rather than none after the first drop.
+        assert!(pictures >= 8, "only {pictures} pictures");
+        assert!(last.elapsed() < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn the_encoder_hears_of_skips_drops_and_lateness() {
+        let (mut pacer, start) = (Pacer::default(), Instant::now());
+        arrive(&mut pacer, picture(true, 100), start);
+        assert!(pacer.next(start).is_some());
+        pacer.confirm(pacer.sent, start + 10 * MS);
+        assert_eq!(pacer.heard, [Heard::Confirmed(Duration::ZERO)]);
+        pacer.heard.clear();
+        arrive(&mut pacer, picture(false, 100), start + 20 * MS);
+        assert!(pacer.next(start + 20 * MS).is_some());
+        arrive(&mut pacer, picture(false, 100), start + 36 * MS);
+        // Nothing confirms; the waiting picture goes stale with no key frame behind it.
+        let stale = start + 36 * MS + STALE + MS;
+        assert!(pacer.next(stale).is_none());
+        assert_eq!(pacer.heard, [Heard::Dropped, Heard::KeyFrame]);
+        pacer.heard.clear();
+        // The confirmation finally comes, 400 ms later than the quickest.
+        pacer.confirm(pacer.sent, start + 20 * MS + 410 * MS);
+        assert_eq!(pacer.heard, [Heard::Confirmed(400 * MS)]);
+    }
+
+    #[test]
+    fn packets_are_framed_as_scrcpy_frames_them() {
+        let config = packet(true, false, 0, &[0, 0, 0, 1, 0x67]);
+        assert_eq!(config[0], CONFIG);
+        assert_eq!(&config[8..12], &5u32.to_be_bytes());
+        let key = packet(false, true, 16_667, &[7; 3]);
+        assert_eq!(key[0], KEY);
+        assert_eq!(u64::from_be_bytes(key[..8].try_into().unwrap()) & PTS, 16_667);
+        assert_eq!(key.len(), HEADER + 3);
+        let size = session(2560, 1600);
+        assert_eq!(size[0], SESSION);
+        assert_eq!(&size[4..8], &2560u32.to_be_bytes());
+        assert_eq!(&size[8..12], &1600u32.to_be_bytes());
+    }
+
+    /// The Wireless Monitor's way round: the computer encodes, and makes a key frame the
+    /// moment the pacer skips, so a slow phone gets pictures again without asking.
+    #[tokio::test]
+    async fn a_sender_that_encodes_makes_key_frames_when_the_pacer_skips() {
+        struct Encoder(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+        impl Sending for Encoder {
+            fn key_frame(&mut self) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let wanted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (mut encoder, encoded) = tokio::io::duplex(1 << 20);
+        let (mut to_phone, mut from_computer) = tokio::io::duplex(1 << 20);
+        let (mut confirm, confirmations) = tokio::io::duplex(1 << 10);
+        let asks = wanted.clone();
+        tokio::spawn(async move {
+            encoder.write_all(&H264).await.unwrap();
+            let mut answered = 0;
+            for frame in 0..150 {
+                let asked = asks.load(std::sync::atomic::Ordering::Relaxed);
+                let key = frame == 0 || asked > answered;
+                answered = asked;
+                encoder.write_all(&packet(false, key, frame * 16_667, &vec![1; if key { 6000 } else { 2000 }])).await.unwrap();
+                tokio::time::sleep(16 * MS).await;
+            }
+        });
+        tokio::spawn(async move { pace(encoded, &mut to_phone, confirmations, Encoder(wanted.clone())).await });
+        assert!(start(&mut from_computer).await.unwrap().0);
+        let (mut pictures, mut last, mut total) = (0, Instant::now(), 0u64);
+        loop {
+            let mut header = [0; HEADER];
+            if from_computer.read_exact(&mut header).await.is_err() {
+                break;
+            }
+            if header != SKIPPED {
+                let length = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
+                from_computer.read_exact(&mut vec![0; length]).await.unwrap();
+                total += length as u64;
+                pictures += 1;
+                last = Instant::now();
+            }
+            total += HEADER as u64;
+            let _ = confirm.write_all(&total.to_be_bytes()).await;
+            // A phone six times slower than the pictures, which never asks for anything.
+            tokio::time::sleep(100 * MS).await;
+        }
         assert!(pictures >= 8, "only {pictures} pictures");
         assert!(last.elapsed() < Duration::from_millis(500));
     }
