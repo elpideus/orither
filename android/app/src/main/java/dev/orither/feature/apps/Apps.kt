@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import androidx.core.graphics.drawable.toBitmap
 import dev.orither.engine.EngineClient
 import dev.orither.feature.Feature
+import dev.orither.feature.Features
+import dev.orither.feature.onScreen
 import dev.orither.feature.body
 import dev.orither.feature.text
 import dev.orither.link.LinkStream
@@ -55,13 +57,17 @@ internal class Apps(private val context: Context, private val engine: EngineClie
             .distinctBy { it.`package` }
             .sortedBy { it.label.lowercase() }
 
-    /** Android blocks apps from opening others in the background, but not the engine. */
+    /**
+     * Android blocks apps from opening others in the background, but not the engine. Without it,
+     * the app opens it itself only while it is on the screen, as anything else would be dropped
+     * with no error to show for it.
+     */
     private suspend fun open(name: String) {
         val intent = checkNotNull(packages.getLaunchIntentForPackage(name)) { "This app can't be opened" }
         val component = checkNotNull(intent.component) { "This app can't be opened" }
-        if (!runCatching { engine.startActivity(arguments(component)) }.getOrDefault(false)) {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        if (runCatching { engine.startActivity(arguments(component)) }.getOrDefault(false)) return
+        check(onScreen(context)) { Features.helper.missing("open apps from your computer") }
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun arguments(component: ComponentName) = listOf(

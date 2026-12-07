@@ -39,6 +39,17 @@
     <string name="engine_ready">Ready. Screen, apps, messages, clipboard and more work from your computer.</string>
     <string name="engine_needed">Connect this phone to your computer with a USB cable once, then choose Set up in Orither\'s settings on the computer, to unlock these.</string>
     <string name="engine_waiting">Your computer starts this again over Wi-Fi when it next connects.</string>
+    <string name="why_developer_options">It stopped when Developer options were turned off. Turn them on again, with USB debugging, so that it can start.</string>
+    <string name="why_usb_debugging">It stopped when USB debugging was turned off.</string>
+    <string name="why_tcpip">It stopped when a computer switched USB debugging to Wi-Fi (adb tcpip), which restarts it.</string>
+    <string name="why_usb">It stopped when a computer switched USB debugging back to USB (adb usb), which restarts it.</string>
+    <string name="why_usb_mode">It stopped when the USB mode changed, which restarts USB debugging on this phone.</string>
+    <string name="why_restarted">It stopped, most likely because USB debugging restarted, as it does when another computer switches it to Wi-Fi, when its authorizations are revoked, or when it is turned off and on.</string>
+    <string name="why_stopped">It stopped by itself.</string>
+    <string name="helper_channel">Orither\'s helper</string>
+    <string name="limit_title">Your computers stay allowed</string>
+    <string name="limit_about">So that your computer can start Orither again after your phone restarts, Orither keeps USB debugging on and turns off Android\'s 7-day limit on computers you allowed. Turning off Developer options stops this.</string>
+    <string name="limit_keep">Keep the 7-day limit</string>
     <string name="handoff_tile">Send to computer</string>
     <string name="handoff_offline">Your computer isn\'t connected</string>
     <string name="handoff_offline_short">Not connected</string>
@@ -63,7 +74,7 @@
     <string name="access_battery">Background</string>
     <string name="access_battery_about">Stay connected all day</string>
     <string name="access_restarts">After restarts</string>
-    <string name="access_restarts_about">Start again without the cable</string>
+    <string name="access_restarts_about">Start again without the cable, with USB debugging kept on</string>
     <string name="access_calls">Calls</string>
     <string name="access_calls_about">Answer and make calls on your computer</string>
     <string name="remote_title">Trackpad and keyboard</string>

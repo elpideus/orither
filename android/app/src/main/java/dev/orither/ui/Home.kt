@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,11 +64,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.orither.R
 import dev.orither.feature.Access
 import dev.orither.feature.Features
+import dev.orither.feature.helper.Why
 import dev.orither.feature.screen.HandoffTile
 import dev.orither.link.Link
 import dev.orither.link.Peer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val ENGINE_CHECK_MS = 4_000L
 private const val UNLINK_ARMED_MS = 4_000L
@@ -137,6 +141,7 @@ internal fun Home(peers: List<Peer>, addComputer: () -> Unit, openRemote: (Peer)
             Column(Modifier.padding(vertical = 6.dp).animateContentSize(Springs.page())) {
                 Engine(visits, running, stillOff, grant)
                 AccessList(visits, running, grant)
+                Limit(visits)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Handoff(visits)
                 if (Build.MANUFACTURER.equals(XIAOMI, ignoreCase = true)) Autostart()
             }
@@ -277,10 +282,16 @@ private fun Engine(visits: Int, running: Boolean, stillOff: List<Access>, grant:
     val context = LocalContext.current
     val missing = remember(visits) { Features.access.filterNot { it.isGranted(context) } }
     val waiting = if (remember(visits) { Features.recovers(context) }) R.string.engine_waiting else R.string.engine_needed
+    val stopped by Features.helper.watch.stopped.collectAsState()
+    val why = stopped?.why?.takeIf { !running }
     Item(
         if (running) R.drawable.ic_screen else R.drawable.ic_usb,
         stringResource(R.string.engine_title),
-        stringResource(if (running) R.string.engine_ready else waiting),
+        if (running) {
+            stringResource(R.string.engine_ready)
+        } else {
+            listOfNotNull(why?.let { stringResource(words(it)) }, stringResource(waiting)).joinToString(" ")
+        },
         tint = if (running) Palette.AccentInk else Palette.Dim,
     )
     if (running && missing.isNotEmpty()) {
@@ -294,6 +305,36 @@ private fun Engine(visits: Int, running: Boolean, stillOff: List<Access>, grant:
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+    }
+}
+
+@StringRes
+private fun words(why: Why): Int = when (why) {
+    Why.DEVELOPER_OPTIONS -> R.string.why_developer_options
+    Why.USB_DEBUGGING -> R.string.why_usb_debugging
+    Why.TO_NETWORK -> R.string.why_tcpip
+    Why.TO_USB -> R.string.why_usb
+    Why.USB_MODE -> R.string.why_usb_mode
+    Why.RESTARTED -> R.string.why_restarted
+    Why.STOPPED -> R.string.why_stopped
+}
+
+/**
+ * Says that Orither keeps Android's 7-day limit on computers off, for as long as it does, with the
+ * way to keep the limit. For a phone that shows no notifications from Orither, this is the notice
+ * Orither gives before it turns the limit off.
+ */
+@Composable
+private fun Limit(visits: Int) {
+    val limit = Features.helper.limit
+    val scope = rememberCoroutineScope()
+    var shown by remember(visits) { mutableStateOf(limit.isOff || limit.owesNotice) }
+    if (!shown) return
+    LaunchedEffect(Unit) { if (limit.owesNotice) withContext(Dispatchers.IO) { limit.toldOnScreen() } }
+    Item(R.drawable.ic_shield, stringResource(R.string.limit_title), stringResource(R.string.limit_about))
+    Quiet(stringResource(R.string.limit_keep), Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 8.dp)) {
+        shown = false
+        scope.launch(Dispatchers.IO) { limit.keep() }
     }
 }
 

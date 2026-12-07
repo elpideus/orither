@@ -93,9 +93,13 @@ private class Engine(private val secret: ByteArray) {
     private val calls = shell.map(::CallAudio)
     private val texts = runCatching { Texts() }
 
+    /** How debugging stood as this engine started, for the app to compare with after it dies. */
+    private lateinit var debugging: Debugging
+
     fun serve() {
         WORK_DIR.mkdirs()
         LOG.delete()
+        debugging = Debugging.read()
         ServerSocket(Protocol.PORT, 16, InetAddress.getLoopbackAddress()).use { server ->
             while (true) {
                 // Running out of descriptors or threads costs one connection, never the engine.
@@ -136,6 +140,14 @@ private class Engine(private val secret: ByteArray) {
         runCatching {
             when (val op = request.getString("op")) {
                 "hello" -> reply.put("version", Protocol.VERSION)
+                "debugging" -> reply.put("debugging", debugging.toJson())
+                "watch" -> {
+                    // The app holds this open, and learns of the engine's death the moment the
+                    // phone closes it, with no polling.
+                    Protocol.write(output, reply.put("debugging", debugging.toJson()))
+                    runCatching { while (client.getInputStream().read() >= 0) { /* the app sends nothing */ } }
+                    return
+                }
                 "exit" -> {
                     Protocol.write(output, reply)
                     Runtime.getRuntime().exit(0)
