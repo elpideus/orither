@@ -1,0 +1,30 @@
+# orither-whatsapp: WhatsApp as a linked device, for Orither's own WhatsApp client (docs/architecture.md, "WhatsApp").
+# A copy of Demido Studio's `demido-whatsapp` (core/helpers/whatsapp, at Demido's commit 7e55877), with Orither's name
+# and without calls; README.md says what differs. A workspace of its own: whatsapp-rust's store links an SQLite that
+# has no place in Orither's own program, and an unofficial protocol stays out of Orither's process.
+[package]
+name = "orither-whatsapp"
+version = "0.4.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+# whatsapp-rust 0.7.0, MIT, read from crates.io on 2026-11-26: a Rust port of whatsmeow. Its defaults: the SQLite
+# store, Tokio's WebSocket, ureq for media, Tokio itself; not its `simd`, which needs a nightly compiler, and not
+# `voip-mlow`, calls, which Orither's client does not have yet.
+whatsapp-rust = { version = "0.7", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "tokio-native", "ureq-client"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "time"] }
+serde_json = "1"
+# The library's own log, written to the helper's log file (standard error). log 0.4, MIT OR Apache-2.0.
+log = "0.4"
+# A message kept by Orither, encoded, as it comes back to fetch its file or answer it: base64 0.22 (MIT OR
+# Apache-2.0) and buffa 0.9 (Apache-2.0), the protocol buffers the library itself is built on.
+base64 = "0.22"
+buffa = "0.9"
+
+[profile.release]
+lto = "thin"
+strip = true
