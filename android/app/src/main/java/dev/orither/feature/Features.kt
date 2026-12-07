@@ -9,6 +9,7 @@ import dev.orither.feature.files.Files
 import dev.orither.feature.gallery.Gallery
 import dev.orither.feature.hardware.Speaker
 import dev.orither.feature.helper.Helper
+import dev.orither.feature.monitor.Monitor
 import dev.orither.feature.nearby.Nearby
 import dev.orither.feature.notifications.Notifications
 import dev.orither.feature.screen.Screen
@@ -46,6 +47,7 @@ object Features {
             Speaker(),
             Screen(context, engine),
             Helper(context, engine),
+            Monitor(),
         ).associateBy { it.id }
     }
 
