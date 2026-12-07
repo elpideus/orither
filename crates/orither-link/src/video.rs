@@ -208,8 +208,17 @@ impl Pacer {
     }
 
     /// When pictures waiting now would go stale, the one change that needs no news.
+    /// With a key frame waiting, only the pictures before the newest one can be
+    /// dropped. When there are none, as when that key frame is the oldest picture,
+    /// nothing changes until news comes, and a deadline already past would have the
+    /// writer spin a core until it did.
     fn deadline(&self) -> Option<Instant> {
-        self.waiting.iter().find(|waiting| waiting.picture()).map(|oldest| oldest.since + STALE)
+        let oldest = self.waiting.iter().find(|waiting| waiting.picture())?;
+        let droppable = match self.waiting.iter().rposition(Waiting::key) {
+            Some(key) => self.waiting.iter().take(key).any(Waiting::picture),
+            None => true,
+        };
+        droppable.then_some(oldest.since + STALE)
     }
 
     fn done(&self) -> bool {
@@ -490,6 +499,24 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_key_frame_that_cannot_go_yet_sets_no_deadline() {
+        let (mut pacer, start) = (Pacer::default(), Instant::now());
+        // One piece on its way and long unconfirmed, so nothing more may go.
+        arrive(&mut pacer, picture(true, 100), start);
+        assert!(pacer.next(start).is_some());
+        arrive(&mut pacer, picture(true, 100), start + 10 * MS);
+        arrive(&mut pacer, picture(false, 100), start + 20 * MS);
+        let late = start + 10 * MS + STALE * 2;
+        assert!(pacer.next(late).is_none());
+        // The oldest waiting picture is the newest key frame: nothing can be dropped,
+        // so a deadline, long past, would only have the writer spin.
+        assert_eq!(pacer.deadline(), None);
+        // A picture before a newer key frame can be dropped, so it sets one.
+        arrive(&mut pacer, picture(true, 100), late);
+        assert_eq!(pacer.deadline(), Some(start + 10 * MS + STALE));
+    }
+
+    #[test]
     fn a_waiting_key_frame_saves_asking_for_one() {
         let (mut pacer, start) = (Pacer::default(), Instant::now());
         arrive(&mut pacer, picture(true, 100), start);
@@ -593,7 +620,9 @@ mod tests {
         sending.await.unwrap().unwrap();
     }
 
-    #[tokio::test]
+    // On a paused clock, so that it does not hang on the system timer: Windows' ticks of
+    // about 15.6 ms stretched the 16 ms between pictures, and the test failed there.
+    #[tokio::test(start_paused = true)]
     async fn a_slow_receiver_gets_fewer_pictures_and_no_delay() {
         let (mut phone, scrcpy_out) = tokio::io::duplex(1 << 20);
         let (mut to_computer, mut from_phone) = tokio::io::duplex(1 << 20);
