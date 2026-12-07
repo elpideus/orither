@@ -592,7 +592,8 @@ async fn rehearse(phone: Phone) {
     let reached = async { through_link(&session, open(&session).await?, None).await }.await;
     match reached {
         Ok(()) => phone.tell_ui("helper", "rehearsed", json!({})),
-        Err(err) => phone.tell_ui("helper", "failed", json!({ "error": format!("{err:#}") })),
+        // The helper may well run now: this is only about the way back after a restart.
+        Err(err) => phone.tell_ui("helper", "unrehearsed", json!({ "error": format!("{err:#}") })),
     }
 }
 
@@ -623,6 +624,14 @@ impl Helper {
 impl Feature for Helper {
     fn id(&self) -> &'static str {
         "helper"
+    }
+
+    /// `rehearse` asks the phone about its network again, as when Android's question went unseen.
+    async fn command(&self, method: &str, _body: &Value) -> Option<Result<Value>> {
+        (method == "rehearse").then(|| {
+            async_runtime::spawn(rehearse(self.phone.clone()));
+            Ok(Value::Null)
+        })
     }
 
     /// Other features lean on the helper, so it should not wait to be needed.

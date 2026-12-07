@@ -1,7 +1,12 @@
 package dev.orither.feature.helper
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -66,6 +71,14 @@ private const val STILL_OPEN_MS = OPEN_FOR_MS + 30_000L
 
 /** Android's question can outlast the wait. The computer is told of an answer that comes this late. */
 private const val LATE_ANSWER_MS = 300_000L
+/**
+ * How long after the person allowed something the phone waits before Android asks about the
+ * network. They may still be tapping, and a tap that lands as Android's question appears goes to
+ * the screen under it, which moves to the front and hides the question for good.
+ */
+private const val QUIET_BEFORE_ASKING_MS = 3_000L
+private const val ASKING_CHANNEL = "asking"
+private const val ASKING_NOTIFICATION = 9
 
 /** Why the engine last stopped, for the computer to word: see [Why]. */
 @Serializable
@@ -115,6 +128,7 @@ internal class Helper(private val context: Context, private val engine: EngineCl
     private var ending: Job? = null
     private var owning: Job? = null
     private var waitingLate: Job? = null
+    private var asked: Job? = null
 
     /** Android's 7-day limit on computers' keys, which Orither turns off once it has told the person. */
     val limit = KeyLimit(context)
@@ -224,7 +238,11 @@ internal class Helper(private val context: Context, private val engine: EngineCl
 
     /** The user is looking at the phone, which is the moment for Android to ask about this network. */
     override fun allowed() {
-        if (access.isGranted(context) && wifi() !in familiar()) Link.broadcast(id, "ready")
+        if (!access.isGranted(context) || wifi() in familiar()) return
+        scope.launch {
+            delay(QUIET_BEFORE_ASKING_MS)
+            Link.broadcast(id, "ready")
+        }
     }
 
     private suspend fun open(quiet: Boolean, peer: String): Opened {
@@ -319,7 +337,38 @@ internal class Helper(private val context: Context, private val engine: EngineCl
         if (wireless() == 1) return true
         if (quiet) return false
         owner?.takeIf { it != OWN }?.let { Link.notify(it, id, "asking") }
+        showAsking()
         return withTimeoutOrNull(ANSWER_WITHIN_MS) { changes().first { wireless() == 1 } } != null
+    }
+
+    /**
+     * Android's question about the network can vanish before anyone sees it, as when a tap lands on
+     * the screen under it the moment it appears, and Android does not ask again by itself. So the
+     * phone says so in a notice of its own, which opens Wireless debugging: turning it on there asks
+     * again. It goes once the person allows, or when the answer would come too late to matter.
+     */
+    private fun showAsking() {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        if (!notifications.areNotificationsEnabled()) return
+        val channel = NotificationChannel(ASKING_CHANNEL, context.getString(R.string.asking_channel), NotificationManager.IMPORTANCE_HIGH)
+        notifications.createNotificationChannel(channel)
+        val settings = own.wirelessDebugging().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val open = PendingIntent.getActivity(context, ASKING_NOTIFICATION, settings, PendingIntent.FLAG_IMMUTABLE)
+        val text = context.getString(R.string.asking_text)
+        val notice = Notification.Builder(context, ASKING_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.asking_title))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        if (runCatching { notifications.notify(ASKING_NOTIFICATION, notice) }.isFailure) return
+        asked?.cancel()
+        asked = scope.launch {
+            withTimeoutOrNull(ANSWER_WITHIN_MS + LATE_ANSWER_MS) { changes().first { wireless() == 1 } }
+            notifications.cancel(ASKING_NOTIFICATION)
+        }
     }
 
     /** Puts wireless debugging back the way it was before Orither turned it on, if it is still Orither's doing. */

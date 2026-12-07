@@ -3,7 +3,7 @@ import { RotateCcw, Smartphone, TriangleAlert } from "lucide-react";
 
 import type { Feature } from "../../core/feature";
 import { announce, dismiss } from "../../core/island";
-import { useNotice } from "../../core/link";
+import { call, useNotice } from "../../core/link";
 
 const ID = "helper";
 const SETTLED_LASTS = 8_000;
@@ -40,12 +40,24 @@ function Ambient() {
   useNotice(ID, "rehearsing", () =>
     announce({ id: ID, icon: RotateCcw, title: "Setting up restarts", detail: "So your phone needs no cable after one" }),
   );
+  const askAgain = { label: "Ask again", run: () => void call(ID, "rehearse").catch(() => {}) };
   useNotice(ID, "asking", () =>
     announce({
       id: ID,
       icon: Smartphone,
       title: "Check your phone",
-      detail: "Tap Allow, with Always allow on this network ticked",
+      detail: "Tap Allow, with Always allow on this network ticked. Nothing there? Tap Orither's notification on the phone.",
+      action: askAgain,
+    }),
+  );
+  useNotice<{ error: string }>(ID, "unrehearsed", ({ error }) =>
+    announce({
+      id: ID,
+      icon: Smartphone,
+      title: "Restarts are not covered yet",
+      detail: `${error} Orither works on your phone now; this is only for after it restarts.`,
+      action: askAgain,
+      lasts: EXPLAINED_LASTS,
     }),
   );
   useNotice(ID, "woke", () => dismiss(ID));

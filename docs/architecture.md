@@ -359,6 +359,17 @@ hash of the gateways, interface, domains and DHCP server.
 after a restart, the phone sends `helper/ready` when the user allows something on a
 new network. The computer then runs the steps without a command.
 
+Android's question can vanish before anyone sees it. At the end of USB setup on a
+POCO F7, it appeared just as a tap landed on Orither's screen under it; Android gave
+that tap to Orither, moved Orither's task to the front, and the question went behind
+it and closed, while the computer said "Check your phone". So the phone waits 3
+seconds after the person allowed something before it sends `helper/ready`, and
+while Android asks it posts a notice of its own that opens Wireless debugging in
+Developer options, where turning it on asks again. The notice goes once the person
+allows, or after the late answer stops counting. The computer's "Check your phone"
+offers **Ask again** (`helper/rehearse`), and a rehearsal that ends unanswered says
+that only restarts are not covered yet, not that the helper failed.
+
 Tried on a POCO F7 with Android 16, far from its computer: a stopped helper came
 back in about 6 seconds, with wireless debugging off before and after. On the
 Android 16 emulator, with the computer's adb unable to see it: back within 2 to 5
