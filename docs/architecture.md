@@ -672,3 +672,7 @@ The computer answers these calls from the UI itself:
 
 The UI loads media through the `orither://localhost/<feature>/<method>?b=<json>&p=<phone>`
 URI scheme, which turns a stream from that phone into something an `<img>` tag can show.
+Gallery thumbnails and app icons are kept on disk (`media.rs`), up to 200 MB, oldest
+out first. Nothing else is: a call's or a notification's picture goes by an id the
+phone gives again to another caller or message, so those are cached for a minute in
+the webview only. An empty answer or an error is never cached.
