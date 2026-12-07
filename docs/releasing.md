@@ -46,7 +46,9 @@ The Android version code follows from the version: 1.2.3 is 1002003.
    beside each, made by the Tauri CLI and bound to the version), and the APK is
    signed again with Orither's Android key.
 4. **Publish**: the release notes (the commit subjects since the previous
-   release, then how to install), `latest.json`
+   release, then how to install; what people must know before they update goes
+   first, from `docs/release-notes/<version>.md`, one point per line, and is also
+   the first of the changes that the replaced version's Updates settings show), `latest.json`
    ([scripts/updater-manifest.mjs](../scripts/updater-manifest.mjs)) and
    `SHA256SUMS`, in a GitHub release named "Orither 0.2.0".
 

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { noticeFor } from './release-notes.mjs';
 import { UPDATES, manifest } from './updater-manifest.mjs';
 import { SEMVER } from './version.mjs';
 
@@ -83,4 +84,19 @@ test('the Windows installer stops Orither’s own adb before it replaces or remo
     assert.match(body, /ORITHER_STOP_OWN_ADB/, `${hook} does not stop adb`);
   }
   assert.ok(hooks.includes(String.raw`'$INSTDIR\adb\adb.exe'`), 'the hook stops some other adb than Orither’s');
+});
+
+test('what to read before updating comes from the version\'s own notes, a pre-release using its stable version\'s', () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'orither-notes-'));
+  writeFileSync(path.join(folder, '0.5.0.md'), '**Updating unlinks your phones once.** Link them again.\n\n- Install the new APK too.\n');
+  const notice = ['- **Updating unlinks your phones once.** Link them again.', '- Install the new APK too.'];
+  assert.deepEqual(noticeFor('0.5.0', folder), notice);
+  assert.deepEqual(noticeFor('0.5.0-beta.1', folder), notice);
+  assert.deepEqual(noticeFor('0.4.1', folder), []);
+});
+
+test('0.5.0 tells people, before they update, that it unlinks their phones', () => {
+  const notice = noticeFor('0.5.0').join('\n');
+  assert.match(notice, /unlinks your phones/);
+  assert.match(notice, /Android app/);
 });

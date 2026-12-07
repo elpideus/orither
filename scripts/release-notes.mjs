@@ -11,10 +11,16 @@
 // A pre-release counts from the previous v* tag of any kind. A stable release counts from the
 // previous stable one, so it also lists what its pre-releases already shipped: installed apps only
 // follow stable releases and never saw those.
+//
+// What people must know before they update goes in docs/release-notes/<version>.md, one point per
+// line. It comes first, under "Before you update", and first among the changes too, which is what
+// the Updates settings of the version being replaced show before it installs. A pre-release uses
+// its stable version's file.
 
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { SEMVER } from './version.mjs';
 
@@ -30,6 +36,17 @@ function fail(message) {
   process.exit(1);
 }
 
+/** The points to read before updating to `version`, each as a Markdown list item. */
+export function noticeFor(version, folder = path.join(root, 'docs', 'release-notes')) {
+  const file = [version, version.split('-')[0]].map((name) => path.join(folder, `${name}.md`)).find(existsSync);
+  if (!file) return [];
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => (line.startsWith('- ') ? line : `- ${line}`));
+}
+
 /** The release before `tag`: the previous v* tag for a pre-release, the previous stable one otherwise. */
 function previousTag(tag) {
   const exclude = tag.includes('-') ? [] : ['--exclude', 'v*-*'];
@@ -41,6 +58,9 @@ function previousTag(tag) {
   }
 }
 
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();
+
+function main() {
 const tag = process.argv[2];
 if (!tag || !tag.startsWith('v') || !SEMVER.test(tag.slice(1))) {
   fail('Usage: node scripts/release-notes.mjs v<version> [--changes]');
@@ -59,9 +79,11 @@ const subjects = git('log', '--format=%s', previous ? `${previous}..${tag}` : ta
   .map((subject) => subject.trim())
   .filter((subject) => subject && !subject.startsWith('Release v'));
 const changes = subjects.length ? subjects.map((subject) => `- ${subject}`) : ['- No changes besides the version.'];
+const notice = noticeFor(tag.slice(1));
+const before = notice.length ? ['## Before you update', '', ...notice, ''] : [];
 
 if (onlyChanges) {
-  process.stdout.write(`${changes.join('\n')}\n`);
+  process.stdout.write(`${[...notice, ...changes].join('\n')}\n`);
   process.exit(0);
 }
 
@@ -81,4 +103,5 @@ const install = [
   '`SHA256SUMS` lists every file\'s checksum.',
 ];
 
-process.stdout.write(["## What's changed", '', ...changes, '', ...compare, '## Install', '', ...install, ''].join('\n'));
+process.stdout.write([...before, "## What's changed", '', ...changes, '', ...compare, '## Install', '', ...install, ''].join('\n'));
+}

@@ -125,6 +125,15 @@ at once, so one tap on a crafted link linked the phone to a stranger's computer.
 typed or scanned in Orither's own screen needs no question. A link is followed once:
 not again when the screen turns, nor when the app is opened from Recents.
 
+Since any phone linked before then might have been linked that way, the computer's
+first start of 0.5.0 unlinks every phone once (`link.rs` `unlink_once`, marked done in
+`unlinked-after-pairing-fix`, and retried at the next start if a phone could not be
+unlinked). A phone forgets the computer when it next reaches it, since the computer
+refuses it, whether it dials or rings. The window opens on the pairing screen, which
+names the phones and says why until one is linked again, and a desktop notification
+says the same for someone away from the window. The release notes say it first, so
+that 0.4.0's Updates settings show it before it installs.
+
 The joiner dials from its own endpoint, which is up already. Up to 0.3.0 it bound a
 throwaway endpoint for that too, and on a phone a second `bind` sometimes never
 returned: a pairing link that started the app, as USB setup's does, then failed
