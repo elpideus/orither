@@ -1,5 +1,6 @@
 //! One clipboard across both devices. A thread owns the computer's clipboard
-//! and looks at it every moment, because few desktops can announce a change.
+//! and looks at it every moment while a phone shares it, because few desktops can
+//! announce a change. With sharing off or no phone connected it leaves it alone.
 
 use std::{
     collections::VecDeque,
@@ -24,6 +25,8 @@ use super::{Feature, Phone, transfer};
 use crate::preferences;
 
 const LOOK_EVERY: Duration = Duration::from_millis(500);
+/// How often a thread with no phone to share with checks whether one came.
+const WAKE_EVERY: Duration = Duration::from_secs(1);
 /// Pictures are slow to read, so they get every fourth look.
 const LOOKS_PER_PICTURE: u32 = 4;
 const HISTORY: usize = 50;
@@ -113,24 +116,32 @@ impl System {
         self.clipboard.get_image().map_or(Content::Nothing, |picture| Content::Picture(blake3::hash(&picture.bytes)))
     }
 
-    /// Follows the clipboard, reporting what the user copies but not what the
-    /// phone puts there, and not what was already there when this started.
-    fn watch(mut self, writes: Receiver<Write>, changes: UnboundedSender<Content>) {
-        let mut seen = self.read();
+    /// Follows the clipboard while `sharing`, reporting what the user copies but not
+    /// what the phone puts there, and not what was already there when sharing began.
+    fn watch(mut self, writes: Receiver<Write>, changes: UnboundedSender<Content>, sharing: Arc<AtomicBool>) {
+        let mut seen = None;
         loop {
-            match writes.recv_timeout(LOOK_EVERY) {
+            let shares = sharing.load(Ordering::Relaxed);
+            if shares && seen.is_none() {
+                seen = Some(self.read());
+            } else if !shares {
+                seen = None;
+            }
+            match writes.recv_timeout(if shares { LOOK_EVERY } else { WAKE_EVERY }) {
                 Ok(write) => {
                     if let Err(err) = self.apply(write) {
                         tracing::warn!("writing the clipboard: {err}");
                     }
-                    seen = self.read();
+                    seen = None;
                 }
+                Err(RecvTimeoutError::Timeout) if !shares => {}
                 Err(RecvTimeoutError::Timeout) => {
+                    let seen = seen.get_or_insert(Content::Nothing);
                     let now = self.read();
-                    if now == Content::Nothing || now == seen {
+                    if now == Content::Nothing || now == *seen {
                         continue;
                     }
-                    seen = now.clone();
+                    *seen = now.clone();
                     let change = match now {
                         Content::Picture(_) => self.picture_file(),
                         change => Some(change),
@@ -160,11 +171,18 @@ struct Shared {
     phone: Phone,
     system: Option<Sender<Write>>,
     enabled: AtomicBool,
+    /// Whether the clipboard thread follows the clipboard: sharing is on and a phone is connected.
+    sharing: Arc<AtomicBool>,
     history: Mutex<VecDeque<Clip>>,
     next: AtomicU64,
 }
 
 impl Shared {
+    fn follow(&self) {
+        let on = self.enabled.load(Ordering::Relaxed) && self.phone.node.any_session().is_some();
+        self.sharing.store(on, Ordering::Relaxed);
+    }
+
     fn write(&self, write: Write) -> Result<()> {
         let system = self.system.as_ref().ok_or_else(|| anyhow!("this computer's clipboard is out of reach"))?;
         system.send(write).map_err(|_| anyhow!("this computer's clipboard stopped"))
@@ -272,10 +290,12 @@ impl Clipboard {
         let (writes, written) = mpsc::channel();
         let (changed, changes) = unbounded_channel();
         let pictures = phone.app.path().app_cache_dir().map(|cache| cache.join("clipboard")).unwrap_or_default();
+        let sharing = Arc::new(AtomicBool::new(false));
         let system = match arboard::Clipboard::new() {
             Ok(clipboard) => {
                 let system = System { clipboard, pictures, looks: 0 };
-                std::thread::spawn(move || system.watch(written, changed));
+                let sharing = sharing.clone();
+                std::thread::spawn(move || system.watch(written, changed, sharing));
                 Some(writes)
             }
             Err(err) => {
@@ -288,6 +308,7 @@ impl Clipboard {
             phone,
             system,
             enabled: AtomicBool::new(enabled),
+            sharing,
             history: Mutex::default(),
             next: AtomicU64::new(1),
         });
@@ -297,6 +318,7 @@ impl Clipboard {
 
     fn enable(&self, on: bool) -> Result<Value> {
         self.shared.enabled.store(on, Ordering::Relaxed);
+        self.shared.follow();
         preferences::write(&self.shared.phone.app, ENABLED, &on);
         if let Ok(session) = self.shared.phone.session() {
             session.notify("clipboard", "follow", json!({ "on": on }))?;
@@ -330,6 +352,11 @@ impl Feature for Clipboard {
     fn connected(&self, session: &Session) {
         let on = self.shared.enabled.load(Ordering::Relaxed);
         let _ = session.notify("clipboard", "follow", json!({ "on": on }));
+        self.shared.follow();
+    }
+
+    fn disconnected(&self, _peer: &PeerId) {
+        self.shared.follow();
     }
 
     fn notice(&self, _peer: &PeerId, method: &str, body: &Value) -> bool {

@@ -360,7 +360,9 @@ explains the setting.
 The engine watches the phone's clipboard through a `ShellContext`, and the app writes
 it. The phone only reports changes while the computer asks (`follow {on}`). Files go
 from the computer into `Download/Orither`, and reach the clipboard as a `FileProvider`
-URI. A guard on each side stops a clip from echoing back.
+URI. A guard on each side stops a clip from echoing back. The computer looks at its
+own clipboard twice a second, but only while sharing is on and a phone is connected;
+otherwise it leaves the clipboard alone.
 
 ## Hardware
 
