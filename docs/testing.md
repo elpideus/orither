@@ -144,10 +144,14 @@ Things to know:
   back without trusting the revoked key again, start a server with another `HOME`
   (`HOME=<empty folder> adb -P 5043 start-server`: adb ignores `ANDROID_USER_HOME` for
   its key) and allow that key.
-- **Two emulators of one image have the same model**, and Orither finds a phone on USB
-  by its model. A test computer whose adb sees both can run the helper's launch command
-  on the wrong one, which stops any engine there. Keep each test computer's adb to one
-  emulator, as above.
+- **Two emulators of one image have the same model**, as two phones of one model do.
+  Orither tells them apart by its own install: the launch command names the APK's path,
+  which Android picks at random for each install, and the computer checks it with
+  `pm path dev.orither` before running anything on a phone. Twins started from one disk
+  image share that path until Orither is installed again on one of them. All instances
+  of one AVD need `-read-only`. Until this check, Orither once ran the helper's launch
+  command on another session's emulator, so still keep each test computer's adb to the
+  emulators it is meant for.
 
 ## What these found
 

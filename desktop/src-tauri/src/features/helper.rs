@@ -149,7 +149,7 @@ async fn start(phone: &Phone, session: &Session, status: &Status) -> Result<()> 
     if status.running {
         return Ok(());
     }
-    let found = usb(&status.model).await;
+    let found = usb(&status.model, &status.launch).await;
     match found {
         Ok(Usb::Ready(serial)) => {
             shell(&serial, &status.launch).await?;
@@ -201,16 +201,38 @@ enum Usb {
     Absent,
 }
 
-async fn usb(model: &str) -> Result<Usb> {
+/// Finds this phone on USB: a device of its model that has this very install of Orither,
+/// since phones of one model look alike to adb (two emulators of one image do too), and
+/// the launch command must not reach another phone, where it would stop that phone's
+/// engine. `launch` names the install by its APK's path, which Android picks at random.
+async fn usb(model: &str, launch: &str) -> Result<Usb> {
     let listed = adb(&["devices", "-l"]).await?;
-    Ok(find(&String::from_utf8_lossy(&listed.stdout), model))
+    let (candidates, asking) = find(&String::from_utf8_lossy(&listed.stdout), model);
+    let apk = apk_of(launch);
+    for serial in &candidates {
+        let installed = match apk {
+            Some(apk) => {
+                let said = adb(&["-s", serial, "shell", "pm", "path", PACKAGE]).await?;
+                has_install(&String::from_utf8_lossy(&said.stdout), apk)
+            }
+            // A launch command without a path is not one this computer knows: only trust a lone phone.
+            None => candidates.len() == 1,
+        };
+        if installed {
+            return Ok(Usb::Ready(serial.clone()));
+        }
+    }
+    Ok(if asking { Usb::Unauthorized } else { Usb::Absent })
 }
 
-/// Finds the phone among the devices on USB by its model, which adb lists only
-/// once the phone has allowed this computer.
-fn find(listed: &str, model: &str) -> Usb {
+const PACKAGE: &str = "dev.orither";
+
+/// The devices on USB of `model`, which adb lists only once a phone has allowed this
+/// computer, and whether some phone still waits for its user to allow it, likely this one.
+fn find(listed: &str, model: &str) -> (Vec<String>, bool) {
     let model = format!("model:{}", model.replace(' ', "_"));
-    let mut found = Usb::Absent;
+    let mut found = Vec::new();
+    let mut asking = false;
     for line in listed.lines().skip(1) {
         let mut words = line.split_whitespace();
         let (Some(serial), Some(state)) = (words.next(), words.next()) else { continue };
@@ -219,12 +241,22 @@ fn find(listed: &str, model: &str) -> Usb {
             continue;
         }
         match state {
-            "device" if words.any(|word| word == model) => return Usb::Ready(serial.to_owned()),
-            "unauthorized" => found = Usb::Unauthorized,
+            "device" if words.any(|word| word == model) => found.push(serial.to_owned()),
+            "unauthorized" => asking = true,
             _ => {}
         }
     }
-    found
+    (found, asking)
+}
+
+/// The APK the launch command runs the engine from.
+fn apk_of(launch: &str) -> Option<&str> {
+    launch.split_whitespace().find_map(|word| word.strip_prefix("CLASSPATH=")).filter(|apk| apk.ends_with(".apk"))
+}
+
+/// Whether `pm path` lists `apk`, so that the phone it ran on has that install.
+fn has_install(said: &str, apk: &str) -> bool {
+    said.lines().any(|line| line.trim().strip_prefix("package:") == Some(apk))
 }
 
 /// Has the phone open its wireless debugging, and returns the port it is on.
@@ -452,7 +484,8 @@ async fn supervise(phone: Phone, session: Session, mut heard: UnboundedReceiver<
     let mine = own_key();
     let mut failures = 0;
     let mut next = Next::Retry(Duration::ZERO);
-    let mut model: Option<String> = None;
+    // The phone's model and launch command, to look for it on USB without asking it.
+    let mut known: Option<(String, String)> = None;
     let mut watches = false;
     // The newest death the phone told of, which explains a refusal, and the last one explained.
     let mut stopped: Option<Stopped> = None;
@@ -474,8 +507,8 @@ async fn supervise(phone: Phone, session: Session, mut heard: UnboundedReceiver<
         };
         // Waiting on the person: only the cable can change that, and looking costs the phone nothing.
         if next == Next::Person && !kicked {
-            let on_usb = match &model {
-                Some(model) => matches!(usb(model).await, Ok(Usb::Ready(_) | Usb::Unauthorized)),
+            let on_usb = match &known {
+                Some((model, launch)) => matches!(usb(model, launch).await, Ok(Usb::Ready(_) | Usb::Unauthorized)),
                 None => false,
             };
             if !on_usb {
@@ -499,7 +532,7 @@ async fn supervise(phone: Phone, session: Session, mut heard: UnboundedReceiver<
                 continue;
             }
         };
-        model = Some(status.model.clone());
+        known = Some((status.model.clone(), status.launch.clone()));
         watches = status.watches;
         if let Some(latest) = status.stopped.clone()
             && stopped.as_ref().is_none_or(|known| known.at <= latest.at)
@@ -635,16 +668,35 @@ mod tests {
         8f1c2d3e device usb:1-1 product:pirates model:POCO_F7 device:pirates transport_id:3\n";
 
     #[test]
-    fn the_phone_is_found_on_usb_by_its_model() {
-        assert_eq!(find(LISTED, "POCO F7"), Usb::Ready("8f1c2d3e".into()));
-        assert_eq!(find(LISTED, "SM-A556B"), Usb::Absent);
+    fn phones_on_usb_are_found_by_their_model() {
+        assert_eq!(find(LISTED, "POCO F7"), (vec!["8f1c2d3e".to_owned()], false));
+        assert_eq!(find(LISTED, "SM-A556B"), (vec![], false));
+        // Two of one model: both are candidates, told apart by their install.
+        let twins = "List of devices attached\n\
+            emulator-5580 device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86_64 transport_id:1\n\
+            emulator-5582 device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86_64 transport_id:2\n";
+        assert_eq!(find(twins, "sdk_gphone64_x86_64").0, ["emulator-5580", "emulator-5582"]);
     }
 
     #[test]
     fn a_phone_still_asking_is_told_apart_from_none() {
         let asking = "List of devices attached\n8f1c2d3e unauthorized usb:1-1 transport_id:5\n";
-        assert_eq!(find(asking, "POCO F7"), Usb::Unauthorized);
-        assert_eq!(find("List of devices attached\n\n", "POCO F7"), Usb::Absent);
+        assert_eq!(find(asking, "POCO F7"), (vec![], true));
+        assert_eq!(find("List of devices attached\n\n", "POCO F7"), (vec![], false));
+    }
+
+    #[test]
+    fn a_phone_is_told_from_its_twin_by_its_install() {
+        let apk = "/data/app/~~v9AoNKWVxIZdY72oBm7EqQ==/dev.orither--YUyTmXVJb8Sz7fZjUeUww==/base.apk";
+        let launch = format!(
+            "E=dev.orither.engine; pkill -f \"$E[.]Main\"; mkdir -p /data/local/tmp/orither; CLASSPATH={apk} setsid nohup app_process / $E.Main 5d43 >/data/local/tmp/orither/engine.log 2>&1 &"
+        );
+        assert_eq!(apk_of(&launch), Some(apk));
+        assert_eq!(apk_of("something else"), None);
+        assert!(has_install(&format!("package:{apk}\r\n"), apk));
+        // The twin's own install, or none at all.
+        assert!(!has_install("package:/data/app/~~Qq1==/dev.orither--Zz2==/base.apk\n", apk));
+        assert!(!has_install("", apk));
     }
 
     #[test]
