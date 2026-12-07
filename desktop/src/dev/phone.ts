@@ -445,6 +445,17 @@ mockIPC(
         if (feature === "setup" && method === "devices") {
           const wanted = params.get("usb");
           if (wanted === null) return { adb: true, devices: [] };
+          if (wanted === "held")
+            return {
+              adb: true,
+              devices: [],
+              held: [{ path: "1-9", name: "Xiaomi POCO F7" }],
+              others: [
+                { pid: 142854, port: 5040, program: "/home/ada/Android/Sdk/platform-tools/adb", parent: "systemd", age_secs: 18_600, stoppable: true },
+                { pid: 3166, port: 5038, program: "adb", parent: "greenlit-android", age_secs: 21_000, stoppable: false },
+              ],
+            };
+          if (wanted === "stuck") return { adb: true, devices: [], held: [{ path: "1-9", name: "Xiaomi POCO F7" }], others: [] };
           const state = wanted === "unauthorized" ? "unauthorized" : "ready";
           return { adb: true, devices: [{ serial: "R5CT1234", model: "Galaxy S24", state, app: wanted === "installed" ? "0.1.1" : null }] };
         }

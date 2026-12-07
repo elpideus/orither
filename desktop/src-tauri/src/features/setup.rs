@@ -51,6 +51,9 @@ struct Device {
     state: &'static str,
     /// The version of Orither on it, if any.
     app: Option<String>,
+    /// Where it is plugged in, as adb names it (`usb:1-9`), for telling which phones it lists.
+    #[serde(skip)]
+    usb: Option<String>,
 }
 
 pub struct Setup {
@@ -258,7 +261,15 @@ impl Feature for Handle {
 
     async fn command(&self, method: &str, body: &Value) -> Option<Result<Value>> {
         Some(match method {
-            "devices" => devices().await.map(|devices| json!({ "adb": adb::available(), "devices": devices })),
+            "devices" => devices().await.map(|devices| {
+                let (held, others) = held(&devices);
+                json!({ "adb": adb::available(), "devices": devices, "held": held, "others": others })
+            }),
+            "stop-adb" => match body["pid"].as_u64() {
+                Some(pid) => adb::stop(pid as u32).await.map(|()| Value::Null),
+                None => Err(anyhow::anyhow!("stop-adb needs a pid")),
+            },
+            "restart-adb" => adb::restart().await.map(|()| Value::Null),
             "start" => {
                 let Some(serial) = body["serial"].as_str().map(str::to_owned) else { return Some(Err(anyhow::anyhow!("start needs a serial"))) };
                 let invite = body["invite"].as_str().map(str::to_owned);
@@ -283,16 +294,28 @@ async fn devices() -> Result<Vec<Device>> {
         if serial.starts_with("127.0.0.1:") {
             continue;
         }
-        let model = words.find_map(|word| word.strip_prefix("model:")).unwrap_or(serial).replace('_', " ");
+        let rest: Vec<&str> = words.collect();
+        let field = |name: &str| rest.iter().find_map(|word| word.strip_prefix(name));
+        let model = field("model:").unwrap_or(serial).replace('_', " ");
+        let usb = field("usb:").map(str::to_owned);
         let state = match state {
             "device" => "ready",
             "unauthorized" => "unauthorized",
             _ => "offline",
         };
         let app = if state == "ready" { installed_version(serial).await } else { None };
-        devices.push(Device { serial: serial.to_owned(), model, state, app });
+        devices.push(Device { serial: serial.to_owned(), model, state, app, usb });
     }
     Ok(devices)
+}
+
+/// Phones plugged in with USB debugging on that Orither's adb does not list, and while there are
+/// any, the other adb servers, since only one server can hold a phone.
+fn held(devices: &[Device]) -> (Vec<adb::UsbPhone>, Vec<adb::Server>) {
+    let listed: HashSet<&str> = devices.iter().filter_map(|device| device.usb.as_deref()).collect();
+    let held: Vec<adb::UsbPhone> = adb::usb_phones().into_iter().filter(|phone| !listed.contains(phone.path.as_str())).collect();
+    let others = if held.is_empty() { Vec::new() } else { adb::servers().into_iter().filter(|server| !server.orithers).collect() };
+    (held, others)
 }
 
 async fn installed_version(serial: &str) -> Option<String> {

@@ -296,6 +296,20 @@ Nothing is installed from a file on the phone, so Android's restricted settings
 don't apply. For an app that was, its grants first set the `ACCESS_RESTRICTED_SETTINGS`
 app-op, as Android's own "Allow restricted settings" does.
 
+Only one adb server can hold a phone, and every server claims the USB phones it can:
+one left running by Android Studio, scrcpy or a test hides the phone from Orither's
+adb, and setup used to show nothing at all. On Linux, `setup/devices` also reports
+`held`: the phones on USB with an adb interface (class ff, subclass 42, protocol 01
+in `/sys/bus/usb/devices`) whose USB path Orither's adb does not list, and, while
+there are any, `others`: every other adb server, read from `/proc` (its port from
+`-P` or `-L tcp:…`, the program that started it, a script by its own name, and how
+long it has run). The UI says which phone is held, after two looks in a row so a
+phone just plugged in does not flash it, with **Stop** for each server of the
+person's own (`setup/stop-adb {pid}`, checked again just before, then SIGTERM, then
+SIGKILL after two seconds) or **Restart adb** when no other server is found
+(`setup/restart-adb`), since a server that started while another held the phone may
+not take it up when it comes free. Other systems report nothing yet.
+
 ### After a phone restart
 
 The link comes back by itself after a restart, but the engine does not, and only

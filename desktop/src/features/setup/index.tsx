@@ -1,5 +1,5 @@
 import { CircleCheck, MousePointerClick, Smartphone, TriangleAlert, Usb } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Feature } from "../../core/feature";
 import { announce, dismiss } from "../../core/island";
@@ -16,6 +16,29 @@ interface Device {
   model: string;
   state: "ready" | "unauthorized" | "offline";
   app: string | null;
+}
+
+/** A phone plugged in with USB debugging on that Orither's adb does not list. */
+interface UsbPhone {
+  path: string;
+  name: string;
+}
+
+/** Another adb server, which may be the one holding such a phone. */
+interface Server {
+  pid: number;
+  port: number;
+  program: string;
+  parent: string;
+  age_secs: number;
+  stoppable: boolean;
+}
+
+interface Found {
+  adb: boolean;
+  devices: Device[];
+  held?: UsbPhone[];
+  others?: Server[];
 }
 
 type Step = "download" | "install" | "confirm" | "link" | "helper" | "allow";
@@ -68,15 +91,25 @@ function useRecording() {
   useNotice<{ serial: string; error: string }>(ID, "failed", ({ serial, error }) => record(serial, { error }));
 }
 
-function useDevices(): { adb: boolean; devices: Device[] } | null {
-  const [found, setFound] = useState<{ adb: boolean; devices: Device[] } | null>(null);
+/**
+ * What adb sees, polled. A phone counts as held by another adb only once two looks in a row find
+ * it so: just plugged in, it shows on USB a moment before any adb lists it.
+ */
+function useDevices(): Found | null {
+  const [found, setFound] = useState<Found | null>(null);
+  const before = useRef<Set<string>>(new Set());
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const look = async () => {
-      const next = await call<{ adb: boolean; devices: Device[] }>(ID, "devices").catch(() => null);
+      const next = await call<Found>(ID, "devices").catch(() => null);
       if (!live) return;
-      if (next) setFound(next);
+      if (next) {
+        const held = next.held ?? [];
+        const steady = held.filter(({ path }) => before.current.has(path));
+        before.current = new Set(held.map(({ path }) => path));
+        setFound({ ...next, held: steady });
+      }
       timer = setTimeout(look, POLL_MS);
     };
     void look();
@@ -134,11 +167,101 @@ function DeviceRow({ device, invite }: { device: Device; invite?: string }) {
  * it is linked already, and turns everything on. `linked` words it for phones that are, such
  * as one linked with a code, which needs the cable once for its screen, apps and the rest.
  */
+/** How long ago, in a few words. */
+function ago(seconds: number): string {
+  const [amount, unit] =
+    seconds < 120 ? [1, "minute"] : seconds < 7200 ? [Math.round(seconds / 60), "minute"] : seconds < 172_800 ? [Math.round(seconds / 3600), "hour"] : [Math.round(seconds / 86_400), "day"];
+  return amount === 1 ? `a ${unit}` : `${amount} ${unit}s`;
+}
+
+/** Who started a server, and when. One that runs on its own was started by whatever asked adb first. */
+function startedBy({ parent, age_secs }: Server): string {
+  const own = !parent || parent === "systemd" || parent === "init";
+  return own ? `Running for ${ago(age_secs)}` : `Started by ${parent} ${ago(age_secs)} ago`;
+}
+
+/** Where a program lives, with the home folder as ~. */
+function folderOf(program: string): string {
+  return program.replace(/\/[^/]*$/, "").replace(/^\/home\/[^/]+/, "~") || program;
+}
+
+/**
+ * A phone that is plugged in with USB debugging on, but that another adb server holds: only one
+ * server can hold a phone, and Android Studio, scrcpy or a test may have left one running. Orither
+ * says so, and stops the ones the person picks.
+ */
+function Held({ held, others }: { held: UsbPhone[]; others: Server[] }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    void work()
+      .catch((failed: unknown) => setError(String(failed)))
+      .finally(() => setBusy(false));
+  };
+  const stop = (pid: number) => run(() => call(ID, "stop-adb", { pid }));
+  const stoppable = others.filter(({ stoppable }) => stoppable);
+  const stopAll = () => run(async () => {
+    for (const { pid } of stoppable) await call(ID, "stop-adb", { pid });
+  });
+  const names = held.map(({ name }) => name).join(", ");
+  const it = held.length > 1 ? "them" : "it";
+  return (
+    <div className="usb-held" role="status">
+      <p>
+        <strong>
+          {names} {held.length > 1 ? "are" : "is"} plugged in, but Orither can't reach {it}.
+        </strong>{" "}
+        {others.length
+          ? `Another program's adb is holding ${it}. Stop it to let Orither in:`
+          : `Something else may be holding ${it}: quit Android Studio, scrcpy or other tools that use adb, or start Orither's adb again.`}
+      </p>
+      {others.length > 0 && (
+        <ul className="usb-servers">
+          {others.map((server) => (
+            <li key={server.pid}>
+              <div>
+                <strong>adb on port {server.port}</strong>
+                <span className="dim">
+                  {startedBy(server)}
+                  {server.program.includes("/") && `, from ${folderOf(server.program)}`}
+                </span>
+              </div>
+              {server.stoppable ? (
+                <Button onClick={() => stop(server.pid)} disabled={busy}>
+                  Stop
+                </Button>
+              ) : (
+                <small className="dim usb-server-other">Another user's</small>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="usb-held-actions">
+        {stoppable.length > 1 && (
+          <Button onClick={stopAll} disabled={busy}>
+            Stop all
+          </Button>
+        )}
+        {others.length === 0 && (
+          <Button onClick={() => run(() => call(ID, "restart-adb"))} disabled={busy}>
+            Restart adb
+          </Button>
+        )}
+      </div>
+      {error && <p className="usb-held-error">{error}</p>}
+    </div>
+  );
+}
+
 export function UsbSetup({ invite, linked = false }: { invite?: string; linked?: boolean }) {
   useRecording();
   const found = useDevices();
   if (!found || !found.adb) return null;
   const { devices } = found;
+  const held = found.held ?? [];
   return (
     <div className="usb-setup" data-linked={linked || undefined}>
       <div className="usb-head">
@@ -146,7 +269,9 @@ export function UsbSetup({ invite, linked = false }: { invite?: string; linked?:
         <strong>{linked ? "Turn everything on over USB" : "Set up over USB"}</strong>
         {!linked && <span className="usb-easiest">Easiest</span>}
       </div>
+      {held.length > 0 && <Held held={held} others={found.others ?? []} />}
       {devices.length === 0 ? (
+        held.length > 0 ? null : (
         <ol className="usb-steps">
           <li>
             On the phone, turn on <b>USB debugging</b>: tap <b>Build number</b> seven times in <b>Settings › About phone</b>, then find
@@ -154,6 +279,7 @@ export function UsbSetup({ invite, linked = false }: { invite?: string; linked?:
           </li>
           <li>Connect the phone to this computer with a USB cable, and allow this computer when the phone asks.</li>
         </ol>
+        )
       ) : (
         <ul className="usb-devices">
           {devices.map((device) => (
