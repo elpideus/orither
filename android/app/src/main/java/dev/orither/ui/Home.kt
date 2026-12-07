@@ -140,6 +140,7 @@ internal fun Home(peers: List<Peer>, addComputer: () -> Unit, openRemote: (Peer)
         Tile(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp).animateContentSize(Springs.page())) {
                 Engine(visits, running, stillOff, grant)
+                if (Features.helper.own.supported) StartsItself(visits, running)
                 AccessList(visits, running, grant)
                 Limit(visits)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Handoff(visits)
@@ -281,7 +282,12 @@ private fun rememberEngineRunning(visits: Int): Boolean {
 private fun Engine(visits: Int, running: Boolean, stillOff: List<Access>, grant: (List<Access>) -> Unit) {
     val context = LocalContext.current
     val missing = remember(visits) { Features.access.filterNot { it.isGranted(context) } }
-    val waiting = if (remember(visits) { Features.recovers(context) }) R.string.engine_waiting else R.string.engine_needed
+    val own by Features.helper.own.state.collectAsState()
+    val waiting = when {
+        own.paired -> R.string.engine_waiting_own
+        remember(visits) { Features.recovers(context) } -> R.string.engine_waiting
+        else -> R.string.engine_needed
+    }
     val stopped by Features.helper.watch.stopped.collectAsState()
     val why = stopped?.why?.takeIf { !running }
     Item(
@@ -304,6 +310,50 @@ private fun Engine(visits: Int, running: Boolean, stillOff: List<Access>, grant:
                 color = Palette.Dim,
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+}
+
+/**
+ * The phone's own way to start the engine, with no computer, and the setup that leads to it:
+ * Developer options, then Wireless debugging's pairing code typed into Orither's notice.
+ */
+@Composable
+private fun StartsItself(visits: Int, running: Boolean) {
+    val context = LocalContext.current
+    val own = Features.helper.own
+    val state by own.state.collectAsState()
+    val developer = remember(visits) {
+        Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+    }
+    val about = when {
+        state.working -> R.string.own_working
+        state.problem != null -> state.problem!!
+        state.paired -> R.string.own_ready
+        !developer -> R.string.own_developer_off
+        state.waiting -> R.string.own_waiting
+        else -> R.string.own_about
+    }
+    val setUp: (() -> Unit)? = when {
+        state.paired || state.working -> null
+        !developer -> ({ context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) })
+        else -> ({ if (own.beginPairing()) context.startActivity(own.wirelessDebugging()) })
+    }
+    Item(
+        R.drawable.ic_restart,
+        stringResource(R.string.own_title),
+        stringResource(about),
+        tint = if (state.paired) Palette.AccentInk else Palette.Dim,
+        onClick = setUp,
+    ) {
+        when {
+            state.paired -> Text(stringResource(R.string.allowed), color = Palette.AccentInk, style = MaterialTheme.typography.labelMedium)
+            setUp != null -> Glyph(R.drawable.ic_chevron, tint = Palette.Dim, size = 18.dp)
+        }
+    }
+    if (state.paired && !running && !state.working) {
+        Quiet(stringResource(R.string.own_start_now), Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp, bottom = 8.dp)) {
+            own.startAsked()
         }
     }
 }

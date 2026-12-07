@@ -9,6 +9,7 @@ camera = "1.6.2"
 coroutines = "1.11.0"
 serialization = "1.12.0"
 zxing = "3.5.4"
+kadb = "2.1.5"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -24,6 +25,7 @@ camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+kadb = { group = "com.flyfishxu", name = "kadb-android", version.ref = "kadb" }
 kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test-junit", version.ref = "kotlin" }
 
 [plugins]

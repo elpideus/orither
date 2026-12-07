@@ -6,8 +6,6 @@ import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.NetworkCapabilities
-import android.net.nsd.NsdManager
-import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -27,11 +25,8 @@ import dev.orither.link.Link
 import dev.orither.link.LinkStream
 import dev.orither.link.Peer
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.Socket
 import java.security.MessageDigest
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,10 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -55,16 +47,16 @@ import kotlinx.serialization.json.JsonElement
 
 private const val TAG = "Orither"
 private const val WIRELESS = "adb_wifi_enabled"
-private const val SERVICE = "_adb-tls-connect._tcp"
 private const val BEFORE = "before"
 private const val OPENED_AT = "opened-at"
 private const val FAMILIAR = "familiar"
 
+/** The phone's own adb ([OwnAdb]), as the owner of an open, beside the computers. */
+private const val OWN = "own"
+
 /** Android turns wireless debugging straight back off on a network the user has not trusted. */
 private const val SETTLE_MS = 1_500L
 private const val ANSWER_WITHIN_MS = 60_000L
-private const val DISCOVER_WITHIN_MS = 15_000L
-private const val PROBE_MS = 1_000
 
 /** A computer needs seconds. This is for one that went quiet before saying it was done. */
 private const val OPEN_FOR_MS = 120_000L
@@ -114,7 +106,7 @@ internal class Helper(private val context: Context, private val engine: EngineCl
     )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val resolver = context.contentResolver
-    private val nsd = context.getSystemService(NsdManager::class.java)
+    private val services = AdbServices(context)
     private val memory = context.getSharedPreferences(id, Context.MODE_PRIVATE)
     private val lock = Mutex()
     private var owner: String? = null
@@ -127,8 +119,11 @@ internal class Helper(private val context: Context, private val engine: EngineCl
     /** Android's 7-day limit on computers' keys, which Orither turns off once it has told the person. */
     val limit = KeyLimit(context)
 
-    /** Watches the engine, and tells the computers when it dies. */
-    val watch = Watch(context, engine, scope) { stopped ->
+    /** The phone's own adb, once paired with its own Wireless debugging: it starts the engine with no computer. */
+    val own = OwnAdb(context, engine, this)
+
+    /** Watches the engine, starts it again with the phone's own adb, and tells the computers when that cannot. */
+    val watch = Watch(context, engine, scope, restart = { own.start() }) { stopped ->
         if (stopped.why == Why.DEVELOPER_OPTIONS) limit.resetByAndroid()
         Link.broadcast(id, "lost", body(stopped.body()))
     }
@@ -190,6 +185,7 @@ internal class Helper(private val context: Context, private val engine: EngineCl
         val next = when {
             global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) == "0" ->
                 "Developer options are off on your phone: turn them on again, with USB debugging."
+            own.state.value.paired -> "Your phone is starting it again."
             access.isGranted(context) -> "Your computer is starting it again."
             else -> "Connect your phone to your computer with a USB cable once."
         }
@@ -262,6 +258,29 @@ internal class Helper(private val context: Context, private val engine: EngineCl
     }
 
     /**
+     * Opens Wireless debugging for the phone's own adb as for a computer, with the same care for
+     * the person's own setting, runs [use] with adbd's port, and puts the setting back. Fails with
+     * [Unopened] when it cannot open now: no Wi-Fi, a network Orither has not seen it open on and
+     * [quiet], Developer options off, or a computer in the middle of its own open.
+     */
+    suspend fun <T> withWireless(quiet: Boolean, use: suspend (port: Int) -> T): T {
+        val opened = lock.withLock {
+            // That computer is starting the engine already.
+            if (owner != null && owner != OWN) throw Unopened("busy")
+            open(quiet, OWN)
+        }
+        val port = opened.port ?: throw Unopened(opened.state)
+        try {
+            return use(port)
+        } finally {
+            lock.withLock { if (owner == OWN) close() }
+        }
+    }
+
+    /** Why Wireless debugging could not be opened, as [open] names it. */
+    class Unopened(val state: String) : Exception("Wireless debugging did not open: $state")
+
+    /**
      * Wireless debugging alone keeps adbd running only while it is on, and adbd takes the engine
      * with it when it stops. So the engine outlives the moment Orither turns Wireless debugging
      * back off only with USB debugging on, and Orither keeps it on.
@@ -299,7 +318,7 @@ internal class Helper(private val context: Context, private val engine: EngineCl
         delay(SETTLE_MS)
         if (wireless() == 1) return true
         if (quiet) return false
-        owner?.let { Link.notify(it, id, "asking") }
+        owner?.takeIf { it != OWN }?.let { Link.notify(it, id, "asking") }
         return withTimeoutOrNull(ANSWER_WITHIN_MS) { changes().first { wireless() == 1 } } != null
     }
 
@@ -332,73 +351,23 @@ internal class Helper(private val context: Context, private val engine: EngineCl
 
     /**
      * The person turning debugging back on, after Developer options or USB debugging were off, is
-     * the moment a computer can start the engine again, so the computers hear of it.
+     * the moment a computer or the phone's own adb can start the engine again, so both hear of it.
      */
     private suspend fun watchSwitches() {
         var on: Boolean? = null
         changes(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, Settings.Global.ADB_ENABLED).collect {
             val now = global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) != "0" && global(Settings.Global.ADB_ENABLED) == "1"
             // Orither turns USB debugging on itself while it opens: that is no news.
-            if (now && on == false && owner == null && !engine.isRunning()) Link.broadcast(id, "retry")
+            if (now && on == false && owner == null && !engine.isRunning()) {
+                Link.broadcast(id, "retry")
+                // The phone's own adb may start it too.
+                watch.kick()
+            }
             on = now
         }
     }
 
-    /** adbd takes a new port each time, and announces it only to the network. */
-    @Suppress("DEPRECATION") // NsdServiceInfo.host: its replacement needs Android 14.
-    private suspend fun discover(): Int? = withTimeoutOrNull(DISCOVER_WITHIN_MS) {
-        val own = ownAddresses()
-        services()
-            .mapNotNull { resolve(it) }
-            .firstOrNull { it.host?.hostAddress?.substringBefore('%') in own && answers(it.port) }
-            ?.port
-    }
-
-    private fun services(): Flow<NsdServiceInfo> = callbackFlow {
-        val listener = object : NsdManager.DiscoveryListener {
-            override fun onServiceFound(service: NsdServiceInfo) {
-                trySend(service)
-            }
-
-            override fun onStartDiscoveryFailed(type: String, code: Int) {
-                close()
-            }
-
-            override fun onDiscoveryStarted(type: String) {}
-
-            override fun onDiscoveryStopped(type: String) {}
-
-            override fun onServiceLost(service: NsdServiceInfo) {}
-
-            override fun onStopDiscoveryFailed(type: String, code: Int) {}
-        }
-        nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, listener)
-        awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
-    }
-
-    // The replacement, registerServiceInfoCallback, needs Android 14.
-    @Suppress("DEPRECATION")
-    private suspend fun resolve(service: NsdServiceInfo): NsdServiceInfo? = suspendCancellableCoroutine { waiting ->
-        nsd.resolveService(
-            service,
-            object : NsdManager.ResolveListener {
-                override fun onServiceResolved(info: NsdServiceInfo) = waiting.resume(info)
-
-                override fun onResolveFailed(info: NsdServiceInfo, code: Int) = waiting.resume(null)
-            },
-        )
-    }
-
-    /** An announcement can outlive the adbd that made it. */
-    private suspend fun answers(port: Int) = withContext(Dispatchers.IO) {
-        runCatching { Socket().use { it.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), PROBE_MS) } }
-            .isSuccess
-    }
-
-    private fun ownAddresses(): Set<String> = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-        .flatMap { it.inetAddresses.toList() }
-        .mapNotNull { it.hostAddress?.substringBefore('%') }
-        .toSet()
+    private suspend fun discover(): Int? = services.find(AdbServices.CONNECT)
 
     private fun familiar(): Set<String> = memory.getStringSet(FAMILIAR, null).orEmpty()
 
