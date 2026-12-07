@@ -146,6 +146,46 @@ let update = {
   if (wanted === "failed") update = { ...update, phase: "failed", error: "Could not reach GitHub. Check the internet connection." };
 }
 
+// AI tools: ?ai turns them on, ?ask has one wait for an answer.
+const aiTools = [
+  ["phones_list", "Phones", "List the phones", "read"],
+  ["notifications_list", "Notifications", "Read notifications", "read"],
+  ["notifications_dismiss", "Notifications", "Dismiss a notification", "act"],
+  ["texts_threads", "Texts", "Read the list of texts", "read"],
+  ["calls_answer", "Calls", "Answer a call", "act"],
+  ["calls_dial", "Calls", "Dial a number", "act"],
+  ["files_delete", "Files", "Delete a file", "act"],
+].map(([name, area, title, kind]) => ({ name, area, title, kind, choice: kind === "read" ? "allow" : "ask" }));
+type AiQuestion = { id: number; tool: string; title: string; kind: string; phrase: string; client: string; phone: string | null };
+let ai = {
+  enabled: params.has("ai") || params.has("ask"),
+  tools: aiTools,
+  asking: (params.has("ask")
+    ? [{ id: 1, tool: "calls_dial", title: "Dial a number", kind: "act", phrase: "call +39 333 123 4567", client: "Claude Code", phone: "POCO F7" }]
+    : []) as AiQuestion[],
+  command: "/home/you/Applications/Orither-x86_64.AppImage --mcp",
+};
+let aiLog = params.has("ai") || params.has("ask")
+  ? [
+      { time: minutes(1), client: "Claude Code", tool: "calls_dial", phrase: "call +39 345 220 1876", kind: "act", outcome: "denied", detail: "You said no", phone: "POCO F7" },
+      { time: minutes(3), client: "Claude Code", tool: "texts_threads", phrase: "read your list of texts", kind: "read", outcome: "done", detail: "Reading is allowed", phone: null },
+      { time: minutes(9), client: "DemidoStudio", tool: "files_delete", phrase: "delete /storage/emulated/0/Download/old.pdf from your phone", kind: "act", outcome: "done", detail: "You allowed it", phone: null },
+    ]
+  : [];
+
+function aiCall(method: string, body: Record<string, unknown>) {
+  if (method === "enable") ai = { ...ai, enabled: Boolean(body.on) };
+  if (method === "choose") ai = { ...ai, tools: ai.tools.map((tool) => (tool.name === body.tool ? { ...tool, choice: String(body.choice) } : tool)) };
+  if (method === "answer") {
+    ai = { ...ai, asking: ai.asking.filter(({ id }) => id !== body.id) };
+    void emit("notice", { feature: "ai", method: "settled", body: { id: body.id }, peer: null });
+    return true;
+  }
+  if (method === "log") return aiLog;
+  if (method === "forget") aiLog = [];
+  return ai;
+}
+
 function updates(method: string, body: Record<string, unknown>) {
   const changed = (next: typeof update) => {
     update = next;
@@ -190,6 +230,7 @@ mockIPC(
       case "call": {
         const { feature, method, body } = args;
         if (feature === "updates") return updates(method, body);
+        if (feature === "ai") return aiCall(method, body);
         if (feature === "setup" && method === "devices") {
           const wanted = params.get("usb");
           if (wanted === null) return { adb: true, devices: [] };
@@ -247,6 +288,11 @@ const pretend = {
   copies: () =>
     emit("notice", { feature: "transfer", method: "progress", body: { id: 1, name: "Matera.mp4", done: 320e6, total: 840e6, finished: false }, peer: null }),
   refusesClicks: (phone = "POCO F7") => emit("notice", { feature: "screen", method: "touch", body: { phone }, peer: null }),
+  aiAsks: (phrase = "answer the call from Marta Rinaldi on WhatsApp") => {
+    const question = { id: Date.now(), tool: "calls_answer", title: "Answer a call", kind: "act", phrase, client: "Claude Code", phone: null };
+    ai = { ...ai, asking: [...ai.asking, question] };
+    void emit("notice", { feature: "ai", method: "asking", body: question, peer: null });
+  },
 };
 Object.assign(window, pretend);
 if (params.has("ring")) setTimeout(() => pretend.callRings(), 600);

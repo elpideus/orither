@@ -61,11 +61,14 @@ impl Link {
         self.session_for(peer)?.call(feature, method, body).await
     }
 
-    fn select(&self, peer: Option<PeerId>) {
+    /// Puts a phone in focus, and tells the UI, which may not be where the choice came from.
+    pub(crate) fn select(&self, peer: Option<PeerId>) {
         if !self.phone.select(peer) {
             return;
         }
-        preferences::write(&self.phone.app, SELECTED, &peer.map(|peer| peer.to_string()));
+        let id = peer.map(|peer| peer.to_string());
+        let _ = self.phone.app.emit("selected", &id);
+        preferences::write(&self.phone.app, SELECTED, &id);
         let session = peer.and_then(|peer| self.node.session(&peer));
         self.features.switched(session.as_ref());
     }

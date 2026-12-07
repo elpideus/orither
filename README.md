@@ -85,6 +85,7 @@ installs the matching version), or install the new APK over the old one.
 | **Notifications** | The phone's notifications show up on the computer. A click opens the app in a window of its own, on the page the notification leads to, as a tap on the phone would. WhatsApp's open the chat in Orither's WhatsApp page instead. Dismiss one on either device and it goes from both. |
 | **Hardware** | The phone's speaker and microphone appear as audio devices on the computer, and its camera as a webcam. |
 | **Trackpad and keyboard** | The phone becomes the computer's trackpad and keyboard: the keyboard stays up, and the space above it is the trackpad. |
+| **AI tools** | Claude Code, Demido Studio or any AI tool that speaks MCP can use Orither: read the phone's notifications, texts, calls and files, and act on them each time you allow it. Off until you turn it on. |
 
 ## Getting started
 
@@ -129,6 +130,42 @@ outside Google Play that does, as harmful, and that is what blocked Orither
 0.1.1 and earlier. From 0.2.0 the phone's helper reads the texts instead, so
 Play Protect lets the app install. If Play Protect still asks, let it **Scan
 app**, then install.
+
+## AI tools
+
+Orither is an MCP server too, so an AI tool on the computer can read your phone's
+notifications, texts, calls, contacts, files and photos, and answer or place calls, open
+apps, copy or save files for you.
+
+1. Turn on **Settings › AI tools › Let AI tools control Orither**. Until then every AI tool
+   is refused.
+2. Add Orither to the AI tool. Settings shows the command for this computer, such as
+   `~/Applications/Orither-x86_64.AppImage --mcp`, or `orither --mcp` from the .deb or
+   .rpm.
+
+**Claude Code**:
+
+```bash
+claude mcp add orither -- ~/Applications/Orither-x86_64.AppImage --mcp
+```
+
+**Demido Studio**:
+
+```bash
+demido tools mcp add orither "/usr/bin/orither --mcp"
+```
+
+Demido runs every MCP server in its sandbox, which does not show it Orither's socket yet,
+so for now the tools answer that they cannot find Orither. [docs/architecture.md](docs/architecture.md#in-demido-studios-sandbox)
+says what Demido needs for it.
+
+**Any other AI tool**: an MCP server on standard input and output, with that command.
+
+Orither must be running. Before anything that acts, such as calling, answering, opening an
+app or deleting a file, Orither shows "An AI tool wants to …" and waits: **Allow once**,
+**Always allow** or **Deny**. Reading is allowed unless you choose otherwise. Settings lets
+you choose for each tool, and lists what AI tools did. An AI tool can never link or unlink a
+phone, set one up over USB, or change these settings.
 
 ## How the devices reach each other
 
@@ -366,6 +403,10 @@ reach another one, and `{ everyPhone: true }` to hear from all of them.
 something. Write a `Feature` and list it in `Features::install`
 ([features/mod.rs](desktop/src-tauri/src/features/mod.rs)). Whatever it does not
 handle passes straight through to the phone.
+
+**For AI tools**, add a tool to the catalogue
+([agents/catalogue.rs](desktop/src-tauri/src/agents/catalogue.rs)): its arguments, whether
+it reads or acts, and the calls it makes.
 
 ## Licence
 

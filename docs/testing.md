@@ -50,6 +50,17 @@ click. A build made with `cargo build` loads its UI from the dev server
 To try USB setup with a build that has no release yet, start it with
 `ORITHER_PHONE_APK=<path to the APK>`.
 
+Its MCP server, as an AI tool starts it, reaches that copy and never the real one, since
+the socket is in the test profile's runtime folder. `tools/testbed/mcp.py` drives it and
+prints only the shape of what comes back; turn **Let AI tools control Orither** on in that
+profile first (`echo true > <profile>/config/dev.orither.desktop/ai-control.json`):
+
+```bash
+tools/testbed/mcp.py --call phones_list '{}' -- tools/testbed/desktop.sh mcp target/debug/orither
+```
+
+`ORITHER_TESTBED_DISPLAY=97` runs a second session beside one on `:96`.
+
 ## A Windows computer
 
 Once, about 8 GB and twenty minutes:

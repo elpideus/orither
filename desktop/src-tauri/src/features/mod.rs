@@ -143,7 +143,8 @@ impl Features {
             input::RemoteInput::start(phone.clone()),
             Arc::new(updates::Handle(updates::Updates::start(phone.clone()))),
             Arc::new(setup::Handle(setup::Setup::new(phone.clone()))),
-            hardware::Hardware::new(phone),
+            hardware::Hardware::new(phone.clone()),
+            crate::agents::Agents::new(phone),
         ];
         let installed = features.into_iter().map(|feature| (feature.id(), feature)).collect();
         Self { installed: Arc::new(installed) }

@@ -1,0 +1,248 @@
+/* The question an AI tool waits on: it floats over every page, so it alone casts a shadow. */
+.ai-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: start center;
+  padding-top: 14vh;
+  background: color-mix(in oklab, var(--bg) 55%, transparent);
+}
+
+.ai-question {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 14px 12px;
+  width: min(460px, calc(100vw - 40px));
+  padding: 16px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+}
+
+.ai-question:focus {
+  outline: none;
+}
+
+.ai-glyph {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-row);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ai-question-words h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.ai-question-words p {
+  margin-top: 4px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.ai-question-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+}
+
+/* Settings */
+
+.ai-more {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 4px 8px;
+}
+
+.ai-command {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 14px 10px 46px;
+  font-size: 13px;
+}
+
+.ai-command-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.ai-command code {
+  padding: 8px 10px;
+  border-radius: var(--r-row);
+  background: var(--press);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ai-disclosure {
+  display: grid;
+  grid-template-columns: 18px auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: var(--r-card);
+  font-weight: 500;
+  text-align: left;
+}
+
+.ai-disclosure:hover {
+  background: var(--hover);
+}
+
+.ai-disclosure .lucide {
+  color: var(--text-dim);
+  transition: rotate 200ms var(--ease-out);
+}
+
+.ai-disclosure[aria-expanded="true"] .lucide {
+  rotate: 180deg;
+}
+
+.ai-disclosure .dim {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-tools {
+  overflow: hidden;
+}
+
+.ai-area {
+  padding: 6px 14px 4px 46px;
+}
+
+.ai-area h3,
+.ai-log-head h3 {
+  padding: 6px 0 4px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ai-tool {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 38px;
+  font-size: 14px;
+}
+
+.ai-tool > .dim {
+  font-size: 12px;
+}
+
+.ai-choice {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--r-row);
+  background: var(--press);
+}
+
+.ai-choice button {
+  position: relative;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ai-choice button span:not(.ai-choice-mark) {
+  position: relative;
+}
+
+.ai-choice button[aria-checked="true"] {
+  color: var(--text);
+}
+
+.ai-choice-mark {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}
+
+.ai-log {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 18px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.ai-log-head {
+  display: flex;
+  align-items: center;
+  padding-top: 4px;
+}
+
+.ai-log ol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ai-log li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.ai-log li p {
+  overflow-wrap: anywhere;
+}
+
+.ai-log li time {
+  padding-top: 1px;
+  font-size: 12px;
+}
+
+.ai-outcome {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--press);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ai-log li[data-outcome="done"] .ai-outcome {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ai-log li[data-outcome="failed"] .ai-outcome,
+.ai-log li[data-outcome="denied"] .ai-outcome {
+  background: var(--danger-soft);
+  color: color-mix(in oklab, var(--danger) 80%, var(--text));
+}
+
+.ai-log-empty {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 18px 14px 18px;
+  font-size: 13px;
+}

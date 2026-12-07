@@ -3,6 +3,7 @@
 //! at all, because the UI's calls pass straight through to the phone.
 
 mod adb;
+mod agents;
 mod autostart;
 mod features;
 #[cfg(target_os = "linux")]
@@ -37,8 +38,11 @@ pub fn start() {
     #[cfg(target_os = "linux")]
     gstreamer::prepare();
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() != Some(VIEWER) {
-        return run();
+    match args.next().as_deref() {
+        Some(VIEWER) => {}
+        // An MCP server for AI tools, which reaches the Orither that runs: nothing of the app starts.
+        Some(agents::MCP) => std::process::exit(agents::mcp::run(args)),
+        _ => return run(),
     }
     let Some(options) = orither_viewer::Options::from_args(args) else {
         return eprintln!("the viewer needs a title, an app id, an icon and a mode");
@@ -130,6 +134,7 @@ fn run() {
             let config = NodeConfig { data_dir, device, offline: false };
             let link = async_runtime::block_on(Link::start(app.handle().clone(), config))?;
             app.manage(link);
+            agents::listen(app.handle());
             tray::install(app.handle())?;
             theme::watch(app.handle().clone());
             #[cfg(unix)]

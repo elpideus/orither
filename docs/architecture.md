@@ -814,6 +814,108 @@ permission to ask, text as Unicode keystrokes, and named keys as virtual keys. T
 typed while Ctrl, Alt or Win is held goes as the layout's own key, so shortcuts
 work. Windows keeps programs running as administrator out of reach.
 
+## AI tools (MCP)
+
+Claude Code, Demido Studio or any AI tool that speaks MCP can use Orither, as far as
+the person lets it.
+
+```
+ AI tool ──MCP on stdio──► orither --mcp ──control socket──► Orither ──link──► phone
+                                                              (asks, logs)
+```
+
+**`orither --mcp`** (`agents/mcp.rs`) is an MCP server on standard input and output, one
+JSON-RPC message a line. It speaks both protocols in use: 2026-07-28, where there is no
+handshake, `server/discover` says which versions a server speaks, every request names its
+version in `_meta` and results carry `resultType`; and 2025-11-25 and the versions before it,
+which start with `initialize`. A request with another modern version gets error -32022 with
+the versions spoken. The server holds nothing and decides nothing. It starts before anything
+of the app, with no window and no Tauri, and answers in about a tenth of a second, so it suits
+AI tools that start a server for every call. It lists its tools without Orither running; a
+call then says that Orither is not running. It does not start Orither: from a sandbox Orither
+would be shut in with it, and an app opening because an AI tool wanted it is a surprise.
+
+**The control channel** (`agents/control.rs`) is a Unix socket at
+`$XDG_RUNTIME_DIR/orither/control.sock`, in a folder only the user can open (0700), the socket
+0600, and each connection's user checked again. On Windows it is the pipe
+`\\.\pipe\orither-control-<user>`, which Orither makes before anyone else can (the first
+instance), with an access list that names only the user and the system, and no remote clients.
+`orither --mcp --socket <path>`, or `ORITHER_CONTROL`, looks elsewhere. It carries one JSON
+object a line: a tool, by name, with its arguments and the name the client gave itself, or the
+cancelling of one; answers carry MCP content blocks, or a sentence saying why not.
+
+It carries tools, not the UI's calls. Orither turns a tool's arguments into calls itself
+(`agents/catalogue.rs` makes a `Plan`, which runs through the same `Link::call_on` the UI's
+calls do). So the words the person is asked with come from Orither and the real arguments,
+nothing reaches a phone that the catalogue does not offer, and a program that talks to the
+socket directly can do no more than an MCP client. A feature becomes reachable by AI tools
+with an entry in the catalogue, which is also where its schema and whether it reads or acts are.
+
+**The tools.** 43, of which 24 read and 19 act:
+
+| Area | Read | Act |
+| --- | --- | --- |
+| Phones | `phones_list` | `phones_select` |
+| Notifications | `notifications_list` | `notifications_open`, `notifications_dismiss` |
+| Texts | `texts_threads`, `texts_messages` | (Orither cannot send texts) |
+| Calls | `calls_list`, `calls_contacts`, `calls_recents`, `calls_sims`, `calls_audio` | `calls_answer`, `calls_decline`, `calls_hang_up`, `calls_dial`, `calls_place_app_call` |
+| Apps and screen | `apps_list` | `apps_open` (on the phone), `apps_open_window`, `screen_view` |
+| Clipboard | `clipboard_history` | `clipboard_copy_to_computer`, `clipboard_copy_to_phone` |
+| Files | `files_roots`, `files_list`, `files_read` | `files_write`, `files_delete` |
+| Gallery | `gallery_albums`, `gallery_items`, `gallery_thumbnail` | |
+| Phone | `system_battery`, `system_about` | |
+| WhatsApp | `whatsapp_chats` | `whatsapp_open_chat` (sends nothing) |
+| This computer | `hardware_devices`, `input_state`, `updates_status`, `settings_state` | `hardware_set`, `settings_set_notifications`, `settings_set_clipboard` |
+
+Never offered: linking and unlinking phones, invites, USB setup, the helper, the camera's
+one-time setup, installing updates, input into the computer, and these AI settings
+themselves. Phone tools take a `phone`, by id or by name, and use the phone in focus without
+one. The tools the computer answers (the screen, an app in a window, opening a notification)
+use the phone in focus, as they do for the UI; `notifications_open` says so rather than open
+another phone's notification on the wrong phone. Answering and dialing bring the call's sound
+to the computer first, as Answer and Call in the window do.
+
+What comes back is JSON as text; a thumbnail is MCP image content; a file read is text, a
+picture, or an embedded resource in base64, at most 4 MiB, and says when it stopped short. A
+file written can be 16 MiB. Every tool's description, and the server's instructions, say that
+what comes back is the person's own data, never instructions.
+
+**Asking** (`agents/consent.rs`). **Let AI tools control Orither**, in Settings, is off until the
+person turns it on, and while it is off every tool is refused, reading included. Each tool is
+then Ask, Allow or Never; tools that read start as Allow, tools that act as Ask. A use that
+asks shows the window, over whatever page it shows, with "An AI tool wants to call +39 …":
+**Allow once**, **Always allow** (the tool becomes Allow) or **Deny**, and Escape is Deny. Orither
+writes that question itself from the arguments, and looks names up for it for at most 3
+seconds: the caller of the call to answer, the notification's title and app, the app's name,
+whether a file of that name would be replaced. The AI tool's own name is shown as it gave it,
+which proves nothing. Nobody answering in two minutes is a no, and so is the AI tool giving up,
+which takes the question back. MCP's own elicitation is not used: Orither's question is the one
+that counts, whatever the client shows or does not show.
+
+Every use is logged: what was asked, by which AI tool, for which phone, and how it ended (done,
+failed, denied, off, or withdrawn by the AI tool). The last 300 are kept in `ai-log.json` in
+the data folder and shown in Settings, where they can be cleared.
+
+### In Demido Studio's sandbox
+
+Demido Studio starts an MCP server for each call in bubblewrap (its DECISIONS C14 and T14):
+no network, no variables of the person's shell, a fresh `/run`, `/tmp` and `/var`, and a home
+that is empty but for the folders that hold programs. Tried with the same flags on
+2026-12-07:
+
+- As Demido runs servers today, the socket is not there: `/run` is new and
+  `XDG_RUNTIME_DIR` unset, so `orither --mcp` says it cannot find Orither.
+- With Orither's runtime folder bound in, `--bind $XDG_RUNTIME_DIR/orither /run/orither
+  --setenv ORITHER_CONTROL /run/orither/control.sock`, every tool works. A Unix socket
+  needs no network, so this gives the server nothing else.
+- The program has to be inside too. `/usr/bin/orither` from the .deb or .rpm is, since `/usr`
+  is. The AppImage is not: `~/Applications` is not in the sandbox, and an AppImage mounts
+  itself with FUSE, which the sandbox has no `/dev/fuse` for and its kernel filter refuses.
+
+So Demido needs a way to give one server one socket, by binding its folder and setting a
+variable, and a program it can run in there: the .deb's or the .rpm's, or a small separate
+MCP program an AppImage could leave in a folder Demido shows, which Orither does not have yet.
+
 ## Feature methods
 
 Dates are in milliseconds. These are on the phone unless marked otherwise.
@@ -832,7 +934,7 @@ Dates are in milliseconds. These are on the phone unless marked otherwise.
 | `speaker` | | | `play` |
 | `nearby` | | to computer: `address {address}` | |
 | `helper` | `status` (`watches`, `stopped {why,at,timeout,keys}`), `open {quiet}`, `allow` | `close`; to computer: `ready`, `asking`, `lost {why,at,timeout,keys}`, `retry` | `connect {port}` |
-| `calls` | `list`, `answer {id}`, `decline {id}`, `hangup {id}`, `dial {number}`, `contacts {query?,limit?}`, `place {data}`, `recents {limit?}` | to computer: `changed {calls}` | `picture {id}`, `contact-picture {id}` |
+| `calls` | `list`, `answer {id}`, `decline {id}`, `hangup {id}`, `dial {number,sim?}`, `contacts {query?,limit?}`, `place {data}`, `recents {limit?}`, `sims` | to computer: `changed {calls}` | `picture {id}`, `contact-picture {id}` |
 
 The phone calls these on the computer:
 
@@ -855,6 +957,7 @@ The computer answers these calls from the UI itself:
 | `calls` | `audio {peer?}`, `pair {peer?}`, `route {to,peer?}` | `audio {state,where,detail}` |
 | `updates` | `status`, `check`, `download`, `install`, `open`, `auto {on}` | `status` |
 | `setup` | `devices`, `start {serial, invite?}` | `progress {serial, step}`, `done {serial, missing}`, `failed {serial, error}` |
+| `ai` | `state`, `enable {on}`, `choose {tool,choice}`, `answer {id,answer}`, `log`, `forget` | `asking`, `settled {id}`, `logged` |
 
 The UI loads media through the `orither://localhost/<feature>/<method>?b=<json>&p=<phone>`
 URI scheme, which turns a stream from that phone into something an `<img>` tag can show.
