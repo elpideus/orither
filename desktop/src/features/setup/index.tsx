@@ -24,7 +24,7 @@ const STEP_WORDS: Record<Step, string> = {
   download: "Downloading the Android app…",
   install: "Installing Orither on the phone…",
   confirm: "Check your phone and confirm the install. If Play Protect asks, let it scan the app, then install.",
-  link: "Linking the phone to this computer…",
+  link: "Tap Link on the phone to link it to this computer…",
   helper: "Starting Orither's helper on the phone…",
   allow: "Turning everything on…",
 };

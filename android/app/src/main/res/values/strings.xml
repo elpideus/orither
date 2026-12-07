@@ -14,6 +14,10 @@
     <string name="link_failed">That didn\'t work. Check the code on your computer and try again.</string>
     <string name="camera_needed">Orither needs the camera only to read this code.</string>
     <string name="cancel">Cancel</string>
+    <string name="link_ask_title">Link this phone to a computer?</string>
+    <string name="link_ask_text">A link asks to connect your phone to a computer. A linked computer sees your notifications, texts, photos and files, and can use your phone. Link only if Orither on your own computer is showing this code now.</string>
+    <string name="link_ask_yes">Link</string>
+    <string name="link_ask_no">Not now</string>
 
     <string name="computer_waiting">Open Orither on your computer</string>
     <string name="computer_linked">Linked</string>

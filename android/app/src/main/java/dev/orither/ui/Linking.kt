@@ -78,11 +78,18 @@ private sealed interface Stage {
     data object Choosing : Stage
     data object Scanning : Stage
     data object Joining : Stage
+
+    /** A pairing link came from outside the app: any web page or app can send one. */
+    data class Asking(val token: String) : Stage
 }
 
-/** Linking a computer: a scan, or eight characters typed in. */
+/**
+ * Linking a computer: a scan, or eight characters typed in, or a pairing link. A link
+ * is only followed once the user says so, since a page or an app could otherwise link
+ * the phone to a stranger's computer with a tap. [onDeclined] drops the link.
+ */
 @Composable
-internal fun Linking(deepLink: String?, onLinked: () -> Unit, onCancel: (() -> Unit)?) {
+internal fun Linking(deepLink: String?, onLinked: () -> Unit, onCancel: (() -> Unit)?, onDeclined: () -> Unit) {
     val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf<Stage>(Stage.Choosing) }
     var failed by remember { mutableStateOf(false) }
@@ -116,7 +123,7 @@ internal fun Linking(deepLink: String?, onLinked: () -> Unit, onCancel: (() -> U
             }
         }
     }
-    LaunchedEffect(deepLink) { deepLink?.let(join) }
+    LaunchedEffect(deepLink) { deepLink?.let { stage = Stage.Asking(it) } }
 
     Column(
         Modifier
@@ -148,6 +155,10 @@ internal fun Linking(deepLink: String?, onLinked: () -> Unit, onCancel: (() -> U
             label = "stage",
         ) { current ->
             when (current) {
+                is Stage.Asking -> Asking(link = { join(current.token) }) {
+                    stage = Stage.Choosing
+                    onDeclined()
+                }
                 Stage.Joining -> Joining {
                     joining?.cancel()
                     stage = Stage.Choosing
@@ -161,6 +172,20 @@ internal fun Linking(deepLink: String?, onLinked: () -> Unit, onCancel: (() -> U
         }
         onCancel?.let {
             Quiet(stringResource(R.string.cancel), Modifier.align(Alignment.CenterHorizontally), onClick = it)
+        }
+    }
+}
+
+@Composable
+private fun Asking(link: () -> Unit, decline: () -> Unit) {
+    Tile(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), Arrangement.spacedBy(14.dp)) {
+            Text(stringResource(R.string.link_ask_title), color = Palette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.link_ask_text), color = Palette.Dim, fontSize = 14.sp, lineHeight = 20.sp)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Quiet(stringResource(R.string.link_ask_no), onClick = decline)
+                Action(stringResource(R.string.link_ask_yes), Modifier.weight(1f), onClick = link)
+            }
         }
     }
 }

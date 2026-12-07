@@ -114,6 +114,13 @@ The host saves the peer before it replies, and the joiner saves before it hangs 
 so neither side can end up paired alone. An invite lasts 5 minutes, and allows 5
 attempts.
 
+On the phone, a pairing link (`orither://pair/…`, which the QR code holds) is only
+followed once the person taps **Link** on a question that says what a linked computer
+can reach. Any web page or app can open such a link, and up to 0.4.0 the phone joined
+at once, so one tap on a crafted link linked the phone to a stranger's computer. A code
+typed or scanned in Orither's own screen needs no question. A link is followed once:
+not again when the screen turns, nor when the app is opened from Recents.
+
 The joiner dials from its own endpoint, which is up already. Up to 0.3.0 it bound a
 throwaway endpoint for that too, and on a phone a second `bind` sometimes never
 returned: a pairing link that started the app, as USB setup's does, then failed
@@ -183,7 +190,10 @@ everything on over USB**, for a phone linked with a code that never had the cabl
    also keeps the computer from touching their screen, so the app is installed
    without it and the result says how to turn that setting on;
 2. links the phone by opening the pairing link the screen shows on it
-   (`am start -d orither://pair/…`), unless it is linked already;
+   (`am start -d orither://pair/…`), unless it is linked already. The phone asks
+   before it follows a pairing link, from here or from anywhere else, since any web
+   page or app can send one, and a linked computer can reach everything; the person
+   taps **Link**, and the computer waits two minutes for that;
 3. starts the engine (`helper::ensure_engine`);
 4. asks the app to turn everything on (`helper/allow`), which reports what Android
    kept off.

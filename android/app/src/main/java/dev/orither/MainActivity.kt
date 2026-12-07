@@ -24,7 +24,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         LinkService.start(this)
-        deepLink = intent.dataString
+        // A link is followed once: not again as the screen turns, nor from Recents.
+        val fresh = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        deepLink = intent.dataString.takeIf { fresh }
         setContent { Root(deepLink, onDeepLinkUsed = { deepLink = null }) }
     }
 

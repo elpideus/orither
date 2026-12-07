@@ -36,7 +36,8 @@ const APK_OVERRIDE: &str = "ORITHER_PHONE_APK";
 /// After this long, an install is waiting for the person to confirm something on the phone.
 const CONFIRM_AFTER: Duration = Duration::from_secs(4);
 const INSTALL_WITHIN: Duration = Duration::from_secs(300);
-const LINK_WITHIN: Duration = Duration::from_secs(60);
+/// The phone asks before it follows a pairing link, so this waits for the person too.
+const LINK_WITHIN: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(500);
 /// How often setup asks whether a phone linked before is back, while it waits for the link.
 const RECHECK_LINKED: Duration = Duration::from_secs(2);

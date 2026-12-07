@@ -51,7 +51,12 @@ internal fun Root(deepLink: String?, onDeepLinkUsed: () -> Unit) {
         ) { shown ->
             when (shown) {
                 Screen.Starting -> Box(Modifier.fillMaxSize())
-                Screen.Linking -> Linking(deepLink, onLinked = leaveLinking, onCancel = leaveLinking.takeIf { peers.isNotEmpty() })
+                Screen.Linking -> Linking(
+                    deepLink,
+                    onLinked = leaveLinking,
+                    onCancel = leaveLinking.takeIf { peers.isNotEmpty() },
+                    onDeclined = onDeepLinkUsed,
+                )
                 Screen.Home -> Home(peers, addComputer = { adding = true }, openRemote = { remote = it.id })
                 Screen.Remote -> remotePeer?.let { Remote(it) { remote = null } } ?: Box(Modifier.fillMaxSize())
             }
