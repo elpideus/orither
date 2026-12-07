@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 
-import { cancelInvite, invite, usePeers, type Invite } from "../core/link";
+import { cancelInvite, forgetUnlinked, invite, unlinkedPhones, usePeers, type Invite } from "../core/link";
 import { UsbSetup } from "../features/setup";
 import { ease } from "../core/motion";
 import { IconButton } from "./kit";
@@ -60,6 +60,34 @@ export function QrCode({ text, label = "Pairing code to scan" }: { text: string;
 
 const STEPS = ["Install Orither on the phone and open it.", "Tap Link a computer.", "Scan the square, or type the code."];
 
+/** "POCO F7", "POCO F7 and Pixel 8", "POCO F7, Pixel 8 and Work phone". */
+function inWords(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** The phones the update unlinked, said until one is linked again. */
+function useUnlinked(linked: boolean): string[] {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => void unlinkedPhones().then(setNames), []);
+  useEffect(() => {
+    if (linked && names.length) void forgetUnlinked();
+  }, [linked, names.length]);
+  return names;
+}
+
+function Unlinked({ names }: { names: string[] }) {
+  const them = names.length > 1 ? "them" : "it";
+  return (
+    <div className="pair-unlinked" role="status">
+      <strong>This update unlinked {inWords(names)}.</strong>
+      <p>
+        Up to Orither 0.4.0, a web page or an app on a phone could link it to someone else's computer without asking. Now the phone asks first, and to be sure only your
+        own computers stay linked, Orither unlinked every phone once. Link {them} again below; everything else stays as it was.
+      </p>
+    </div>
+  );
+}
+
 /** Linking a phone: the computer waits at the centre for something to orbit it. */
 export function Pair({ onClose }: { onClose?: () => void }) {
   const current = useInvite();
@@ -67,6 +95,7 @@ export function Pair({ onClose }: { onClose?: () => void }) {
   const [first, second] = current?.code.split("-") ?? [];
   const known = useMemo(() => new Set(phones.map(({ id }) => id)), []); // eslint-disable-line react-hooks/exhaustive-deps
   const joined = phones.find(({ id }) => !known.has(id));
+  const unlinked = useUnlinked(Boolean(joined));
 
   useEffect(() => {
     if (!joined || !onClose) return;
@@ -84,6 +113,7 @@ export function Pair({ onClose }: { onClose?: () => void }) {
       <section className="pair-words">
         <Orrery phones={joined ? [joined] : []} focused={joined?.id} size={168} waiting={!joined} />
         <h1>{joined ? `${joined.device.name} is linked.` : phones.length ? "Link another phone." : "Your phone, on this computer."}</h1>
+        {!joined && unlinked.length > 0 && <Unlinked names={unlinked} />}
         <UsbSetup invite={current?.uri} />
         <p className="pair-or dim">Or, with Orither already on the phone:</p>
         <ol>

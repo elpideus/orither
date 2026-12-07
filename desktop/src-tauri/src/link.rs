@@ -14,21 +14,33 @@ use crate::{
 
 /// Where the phone the UI shows is remembered.
 const SELECTED: &str = "selected-phone";
+/// Set once the phones linked before 0.5.0 have been unlinked, see [`unlink_once`].
+const UNLINKED: &str = "unlinked-after-pairing-fix";
+/// The names of the phones that were, until the UI has told the person.
+const UNLINKED_NOTICE: &str = "unlinked-phones";
 
 pub struct Link {
     node: Node,
     features: Features,
     phone: Phone,
+    /// The phones this start unlinked, see [`unlink_once`].
+    unlinked: Vec<String>,
 }
 
 impl Link {
     pub async fn start(app: AppHandle, config: NodeConfig) -> Result<Self> {
         let (node, events) = Node::start(config).await?;
+        let unlinked = unlink_once(&app, &node);
         let selected = preferences::read::<String>(&app, SELECTED).and_then(|id| id.parse().ok());
         let phone = Phone::new(app.clone(), node.clone(), selected);
         let features = Features::install(phone.clone());
         async_runtime::spawn(route_events(app, events));
-        Ok(Self { node, features, phone })
+        Ok(Self { node, features, phone, unlinked })
+    }
+
+    /// The phones that this start unlinked, which Orither tells the person about at once.
+    pub fn unlinked_now(&self) -> &[String] {
+        &self.unlinked
     }
 
     pub async fn shutdown(&self) {
@@ -120,6 +132,50 @@ async fn route_events(app: AppHandle, mut events: UnboundedReceiver<Event>) {
             let _ = app.emit("peers", link.node.peers());
         }
     }
+}
+
+/// Up to 0.4.0 a pairing link (`orither://pair/…`) linked a phone the moment it opened,
+/// so any web page or app on the phone could link it to someone else's computer with one
+/// tap. 0.5.0 asks first. To be sure that only computers the person links again stay
+/// linked, it unlinks every phone once, at its first start, and says so. A phone forgets
+/// this computer when it next reaches it, since this computer then refuses it. It is done
+/// only when every phone went, so one that could not be unlinked is tried again next time.
+fn unlink_once(app: &AppHandle, node: &Node) -> Vec<String> {
+    if preferences::read::<bool>(app, UNLINKED).unwrap_or(false) {
+        return Vec::new();
+    }
+    let (mut unlinked, mut all) = (Vec::new(), true);
+    for status in node.peers() {
+        match node.unpair(&status.peer.id) {
+            Ok(()) => unlinked.push(status.peer.device.name),
+            Err(err) => {
+                tracing::warn!("unlinking {} after the pairing fix: {err:#}", status.peer.device.name);
+                all = false;
+            }
+        }
+    }
+    if all {
+        preferences::write(app, UNLINKED, &true);
+    }
+    if !unlinked.is_empty() {
+        let mut told = preferences::read::<Vec<String>>(app, UNLINKED_NOTICE).unwrap_or_default();
+        told.extend(unlinked.iter().cloned());
+        preferences::write(app, UNLINKED_NOTICE, &told);
+        tracing::info!("unlinked {} phone(s) after the pairing fix", unlinked.len());
+    }
+    unlinked
+}
+
+/// The phones the update unlinked, while the UI still has to say so.
+#[tauri::command]
+pub fn unlinked(app: AppHandle) -> Vec<String> {
+    preferences::read(&app, UNLINKED_NOTICE).unwrap_or_default()
+}
+
+/// The person has seen why, or linked a phone again.
+#[tauri::command]
+pub fn forget_unlinked(app: AppHandle) {
+    preferences::write(&app, UNLINKED_NOTICE, &Vec::<String>::new());
 }
 
 fn text_error(error: anyhow::Error) -> String {

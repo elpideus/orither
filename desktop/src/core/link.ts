@@ -77,6 +77,15 @@ export function unpair(id: string): Promise<void> {
   return invoke("unpair", { id });
 }
 
+/** The phones the update to 0.5.0 unlinked, until the person has linked one again. */
+export function unlinkedPhones(): Promise<string[]> {
+  return invoke<string[]>("unlinked").catch(() => []);
+}
+
+export function forgetUnlinked(): Promise<void> {
+  return invoke<void>("forget_unlinked").catch(() => {});
+}
+
 /** Puts a phone in focus. Everything that shows one phone's things follows it. */
 export function select(id: string) {
   if (chosen.get() === id) return;

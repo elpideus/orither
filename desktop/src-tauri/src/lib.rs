@@ -124,6 +124,8 @@ fn run() {
             link::call,
             link::selected,
             link::select,
+            link::unlinked,
+            link::forget_unlinked,
             theme::theme,
         ])
         .setup(|app| {
@@ -133,6 +135,7 @@ fn run() {
             let device = Device { name, kind: DeviceKind::Desktop };
             let config = NodeConfig { data_dir, device, offline: false };
             let link = async_runtime::block_on(Link::start(app.handle().clone(), config))?;
+            let unlinked = link.unlinked_now().to_vec();
             app.manage(link);
             agents::listen(app.handle());
             tray::install(app.handle())?;
@@ -144,8 +147,12 @@ fn run() {
             let clicked = features::restarted_by_click(app.handle());
             match requested_app(&args) {
                 Some(package) => open_app(app.handle(), package),
-                None if !background || clicked => show_window(app.handle()),
+                // Nothing works until a phone is linked again, so the window says why at once.
+                None if !background || clicked || !unlinked.is_empty() => show_window(app.handle()),
                 None => {}
+            }
+            if !unlinked.is_empty() {
+                tell_unlinked(app.handle(), &unlinked);
             }
             Ok(())
         })
@@ -163,6 +170,30 @@ fn run() {
                 async_runtime::block_on(app.state::<Link>().shutdown());
             }
         });
+}
+
+/// The update unlinked the phones: said in a notification too, for someone away from the window.
+fn tell_unlinked(app: &AppHandle, phones: &[String]) {
+    use tauri_plugin_notification::NotificationExt;
+    let (title, body) = unlinked_words(phones);
+    let told = app.notification().builder().title(title).body(body).show();
+    if let Err(err) = told {
+        tracing::warn!("saying the phones were unlinked: {err}");
+    }
+}
+
+/// What the notification says about the phones the update unlinked.
+fn unlinked_words(phones: &[String]) -> (&'static str, String) {
+    let names = match phones {
+        [] => "your phones".to_owned(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    if phones.len() > 1 {
+        ("Link your phones again", format!("This update unlinked {names} once, to keep them safe. Open Orither to link them again."))
+    } else {
+        ("Link your phone again", format!("This update unlinked {names} once, to keep it safe. Open Orither to link it again."))
+    }
 }
 
 /// A logout or a `kill` asks with SIGTERM. Quitting the usual way tells the phone, and
@@ -196,6 +227,21 @@ pub(crate) fn show_window(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod words {
+    use super::unlinked_words;
+
+    #[test]
+    fn the_notification_names_the_phones_it_unlinked() {
+        let one = unlinked_words(&["POCO F7".into()]);
+        assert_eq!(one.0, "Link your phone again");
+        assert_eq!(one.1, "This update unlinked POCO F7 once, to keep it safe. Open Orither to link it again.");
+        let three = unlinked_words(&["POCO F7".into(), "Pixel 8".into(), "Work phone".into()]);
+        assert_eq!(three.0, "Link your phones again");
+        assert!(three.1.starts_with("This update unlinked POCO F7, Pixel 8 and Work phone once, to keep them safe."));
     }
 }
 

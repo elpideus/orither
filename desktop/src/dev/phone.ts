@@ -417,6 +417,10 @@ mockIPC(
         return params.has("pair") ? [] : peers;
       case "selected":
         return selected;
+      case "unlinked":
+        return params.has("unlinked") ? ["POCO F7", "Pixel 8"] : [];
+      case "forget_unlinked":
+        return null;
       case "select":
         selected = args.id ?? null;
         return null;

@@ -118,3 +118,22 @@
     text-align: center;
   }
 }
+
+.pair-unlinked {
+  max-width: 46ch;
+  padding: 12px 14px;
+  border-radius: var(--r-row);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent);
+}
+
+.pair-unlinked strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.pair-unlinked p {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
