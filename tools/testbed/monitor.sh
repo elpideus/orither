@@ -29,7 +29,7 @@ session_env() {
 }
 # Every process of ours carries the scratch runtime dir or the scratch bus. KWin has file
 # capabilities, so its environ is unreadable: it is found by its pid file and its socket name.
-kwin_pid() { p=$(cat "$STATE/kwin.pid" 2>/dev/null); [ -n "$p" ] && tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q -- "--socket $SOCKET " && echo $p; }
+kwin_pid() { p=$(cat "$STATE/kwin.pid" 2>/dev/null); [ -n "$p" ] && [ -r /proc/$p/cmdline ] && tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q -- "--socket $SOCKET " && echo $p; }
 mine() { kwin_pid; for p in $(pgrep -u "$USER"); do { tr '\0' '\n' < /proc/$p/environ; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$P/runtime\|DBUS_SESSION_BUS_ADDRESS=$BUS" && echo $p; done; }
 in_session() { env -i $(session_env) "$@"; }
 
