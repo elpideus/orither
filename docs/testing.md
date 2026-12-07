@@ -50,6 +50,35 @@ click. A build made with `cargo build` loads its UI from the dev server
 To try USB setup with a build that has no release yet, start it with
 `ORITHER_PHONE_APK=<path to the APK>`.
 
+## A Wireless Monitor
+
+```bash
+tools/testbed/monitor.sh start
+tools/testbed/monitor.sh allow dev.orither.desktop
+tools/testbed/monitor.sh run target/release/examples/spike --board --touch --encoders nvenc,valp,x264
+```
+
+The Wireless Monitor adds an output to the desktop, which on the real one would
+rearrange the monitors and ask in a dialog there. `monitor.sh` starts a nested KDE
+session instead: KWin on a virtual framebuffer with its own Wayland socket, session
+bus, PipeWire (WirePlumber's `policy` profile, so no sound cards, cameras or
+Bluetooth), portals and permission store, all under `env -i` with scratch XDG
+directories. `run` starts a command inside it (`NAME=value` before the command sets
+a variable), `shot` takes a screenshot through KWin, `stop` stops only its own
+processes. `allow` pre-authorizes an app id in KDE's `kde-authorized` table, so the
+portal starts without its dialog; without it the dialog opens in the nested session.
+The spike's options and findings are in [wireless-monitor.md](wireless-monitor.md).
+
+To decode the captured H.264 on a device (`--dump <dir>` writes it) without installing
+an app:
+
+```bash
+crates/orither-monitor/examples/decode_probe/decode-probe.sh <file.h264> 1920 1200
+```
+
+KWin runs with file capabilities, so its `/proc/<pid>/environ` cannot be read:
+`monitor.sh` keeps its pid and checks its socket name instead.
+
 ## A Windows computer
 
 Once, about 8 GB and twenty minutes:
