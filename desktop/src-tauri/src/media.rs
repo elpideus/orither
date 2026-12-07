@@ -1,5 +1,6 @@
 //! Serves bytes from the phone to the webview as `orither://localhost/<feature>/<method>?b=<json>`,
-//! so that a thumbnail is simply an `<img>`. Thumbnails and app icons are kept on disk,
+//! so that a thumbnail is simply an `<img>`. `whatsapp/…` comes from Orither's own WhatsApp
+//! client instead, which keeps its pictures and files itself. Thumbnails and app icons are kept on disk,
 //! because a gallery asks for the same few thousand pictures every time. Nothing else
 //! is: a call's or a notification's picture goes by an id the phone gives again to
 //! another caller or message, and the wallpaper changes.
@@ -39,6 +40,9 @@ pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<
     let app = context.app_handle().clone();
     let app: AppHandle<R> = app;
     async_runtime::spawn(async move {
+        if request.uri().path().starts_with("/whatsapp/") {
+            return responder.respond(whatsapp(&app, &request).await);
+        }
         let response = match fetch(&app, &request).await {
             Ok((bytes, lasting)) => {
                 respond(StatusCode::OK, if lasting { CACHE_FOR_A_DAY } else { CACHE_FOR_A_MINUTE }, bytes)
@@ -51,6 +55,33 @@ pub fn serve<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<
         };
         responder.respond(response);
     });
+}
+
+/// A picture or a file of Orither's own WhatsApp client. A file never changes; a picture
+/// may, and the UI asks for it again when it does.
+async fn whatsapp<R: Runtime>(app: &AppHandle<R>, request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+    let served = async {
+        let uri = request.uri();
+        let method = uri.path().trim_matches('/').split('/').nth(1).context("no method")?;
+        let query = uri.query().context("no body")?;
+        let body = query.split('&').find_map(|pair| pair.strip_prefix("b=")).context("no body")?;
+        let body: Value = serde_json::from_str(&decode(body)?)?;
+        let (bytes, mime) = crate::features::whatsapp::media(app, method, &body).await?;
+        anyhow::Ok((bytes, mime, if method == "file" { CACHE_FOR_A_DAY } else { CACHE_FOR_A_MINUTE }))
+    };
+    match served.await {
+        Ok((bytes, mime, cache)) => {
+            let mut response = respond(StatusCode::OK, cache, bytes);
+            if let Some(mime) = mime.and_then(|mime| header::HeaderValue::from_str(&mime).ok()) {
+                response.headers_mut().insert(header::CONTENT_TYPE, mime);
+            }
+            response
+        }
+        Err(err) => {
+            tracing::debug!("{}: {err:#}", request.uri());
+            respond(StatusCode::NOT_FOUND, DO_NOT_CACHE, Vec::new())
+        }
+    }
 }
 
 fn respond(status: StatusCode, cache: &'static str, bytes: Vec<u8>) -> Response<Cow<'static, [u8]>> {

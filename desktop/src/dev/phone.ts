@@ -15,7 +15,37 @@ function picture(seed: string, width = 300, height = 300) {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-media.url = (feature, method, body, peer) => picture(`${peer}${feature}${method}${JSON.stringify(body)}`, 200, 200);
+/** Four seconds of silence, for a voice message to play. */
+function silence(seconds = 4) {
+  const rate = 8000;
+  const bytes = new Uint8Array(44 + rate * seconds).fill(128);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, words: string) => [...words].forEach((letter, index) => view.setUint8(at + index, letter.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + rate * seconds, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  text(36, "data");
+  view.setUint32(40, rate * seconds, true);
+  let binary = "";
+  bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
+  return `data:audio/wav;base64,${btoa(binary)}`;
+}
+
+// Some people show no picture to anyone.
+const noPicture = new Set(["15550003@s.whatsapp.net", "15550005@s.whatsapp.net"]);
+media.url = (feature, method, body, peer) => {
+  const asked = body as { id?: string; chat?: string };
+  if (feature === "whatsapp" && method === "picture" && asked.id && noPicture.has(asked.id)) return "";
+  if (feature === "whatsapp" && method === "file") return asked.id === "m2" ? silence() : picture(`${asked.chat}${asked.id}`, 640, 480);
+  return picture(`${peer}${feature}${method}${JSON.stringify(body)}`, 200, 200);
+};
 
 const params = new URLSearchParams(location.search);
 
@@ -123,6 +153,177 @@ function gallery(offset: number, limit: number) {
 
 const announcePeers = () => void emit("peers", peers);
 
+// Orither's own WhatsApp client, as its helper's stand-in has it: ?wa=native is linked,
+// ?wa=link waits on a QR code, ?wa=code on a code to type; without it, WhatsApp Web is
+// the page and Settings offers the choice. waArrives(), waTyping() and waLinks() act it out.
+const ADA = "15550001@s.whatsapp.net";
+const CHARLES = "15550002@s.whatsapp.net";
+const MARY = "15550003@s.whatsapp.net";
+const GROUP = "120363000000000001@g.us";
+type WaMessage = { id: string; from: string; from_id: string; mine: boolean; text: string; at: number; media: object | null; quote: object | null; reactions: { emoji: string; mine: boolean }[]; state: string | null; forwarded: boolean; edited: boolean; deleted: boolean };
+const said = (id: string, from: [string, string] | null, text: string, at: number, more: Partial<WaMessage> = {}): WaMessage => ({
+  id,
+  from: from ? from[1] : "You",
+  from_id: from ? from[0] : ADA,
+  mine: !from,
+  text,
+  at,
+  media: null,
+  quote: null,
+  reactions: [],
+  state: from ? null : "read",
+  forwarded: false,
+  edited: false,
+  deleted: false,
+  ...more,
+});
+const charles: [string, string] = [CHARLES, "Charles"];
+const mary: [string, string] = ["999@lid", "Mary"];
+const waMessages: Record<string, WaMessage[]> = {
+  [CHARLES]: [
+    said("m0", null, "Back from the marsh", minutes(55), { reactions: [{ emoji: "👍", mine: false }] }),
+    said("m1", charles, "Tea at four?", minutes(50)),
+    said("m2", charles, "", minutes(2), { media: { kind: "voice", mime: "audio/ogg; codecs=opus", seconds: 4, size: 6 }, quote: { id: "m1", from: "Charles", mine: false, text: "Tea at four?", kind: null } }),
+  ],
+  [MARY]: [said("h1", mary, "Hello from before.", minutes(300)), said("h2", mary, "Did the *herons* come back?", minutes(290))],
+  [GROUP]: [
+    said("g1", mary, "Saturday at seven, by the north pool", minutes(1_530)),
+    said("g2", charles, "The nest", minutes(130), { media: { kind: "image", mime: "image/jpeg", size: 48_000, width: 640, height: 480 }, reactions: [{ emoji: "😍", mine: false }] }),
+    said("g3", mary, "", minutes(128), { media: { kind: "sticker", mime: "image/webp", size: 30 } }),
+    said("g4", null, "I'll bring the _good_ binoculars", minutes(126), { quote: { id: "g1", from: "Mary", mine: false, text: "Saturday at seven, by the north pool", kind: null } }),
+    said("g5", [ "15550006@s.whatsapp.net", "Grace" ], "Route map for Saturday", minutes(60), { media: { kind: "document", mime: "application/pdf", name: "North pool walk.pdf", size: 1_240_000, pages: 3 } }),
+  ],
+  "15550004@s.whatsapp.net": [said("b1", ["15550004@s.whatsapp.net", "Bike club"], "Ride moved to Sunday", minutes(1_500))],
+  "15550005@s.whatsapp.net": [said("o1", ["15550005@s.whatsapp.net", "Old landlord"], "The deposit is back", minutes(40_000))],
+  "15550007@s.whatsapp.net": [said("k1", null, "Thanks, see you Monday", minutes(3_000), { state: "delivered" })],
+  "15550008@s.whatsapp.net": [said("d1", ["15550008@s.whatsapp.net", "Dentist Ferri"], "Your appointment is on Thursday at 9:30", minutes(7_000))],
+  "120363000000000002@g.us": [said("f1", ["15550009@s.whatsapp.net", "Mum"], "", minutes(20), { media: { kind: "image", mime: "image/jpeg", width: 480, height: 640 } }), said("f2", ["15550009@s.whatsapp.net", "Mum"], "Sunday lunch at ours?", minutes(19))],
+};
+const waChats = [
+  { id: CHARLES, title: "Charles", kind: "direct", unread: 1, marked: false, pinned: true, archived: false, muted: false, number: "+15550002", members: 0 },
+  { id: "120363000000000002@g.us", title: "Family", kind: "group", unread: 2, marked: false, pinned: false, archived: false, muted: false, number: null, members: 5 },
+  { id: GROUP, title: "Heron Watch", kind: "group", unread: 0, marked: true, pinned: false, archived: false, muted: false, number: null, members: 4 },
+  { id: MARY, title: "Mary", kind: "direct", unread: 2, marked: false, pinned: false, archived: false, muted: false, number: "+15550003", members: 0 },
+  { id: "15550004@s.whatsapp.net", title: "Bike club", kind: "direct", unread: 0, marked: false, pinned: false, archived: false, muted: true, number: "+15550004", members: 0 },
+  { id: "15550007@s.whatsapp.net", title: "Kofi Mensah", kind: "direct", unread: 0, marked: false, pinned: false, archived: false, muted: false, number: "+15550007", members: 0 },
+  { id: "15550008@s.whatsapp.net", title: "Dentist Ferri", kind: "direct", unread: 0, marked: false, pinned: false, archived: false, muted: false, number: "+15550008", members: 0 },
+  { id: "15550005@s.whatsapp.net", title: "Old landlord", kind: "direct", unread: 0, marked: false, pinned: false, archived: true, muted: false, number: "+15550005", members: 0 },
+];
+function waList() {
+  const chats = waChats.map((chat) => {
+    const last = waMessages[chat.id]?.at(-1);
+    const kind = (last?.media as { kind?: string; name?: string } | null) ?? null;
+    return { ...chat, at: last?.at ?? 0, last: last && { id: last.id, text: last.text, at: last.at, mine: last.mine, state: last.state, kind: kind?.kind ?? null, name: kind?.name ?? null, from: last.from, deleted: last.deleted } };
+  });
+  chats.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
+  return { chats };
+}
+const wanted = params.get("wa");
+const wa = {
+  mode: wanted ? "native" : "web",
+  understood: Boolean(wanted),
+  receipts: true,
+  notify: true,
+  state: wanted === "native" ? "online" : wanted ? "linking" : "off",
+  step: wanted === "link" ? { kind: "qr", code: "2@stand-in,not-a-real-code,made-up-for-the-preview" } : wanted === "code" ? { kind: "pair_code", code: "HERO-N123" } : null,
+  error: null as string | null,
+  linked: wanted === "native",
+  me: wanted === "native" ? { id: ADA, name: "Ada", phone: "+15550001" } : null,
+  unread: 0,
+  missing: false,
+} as Record<string, unknown>;
+const waUnread = () => waChats.filter((chat) => !chat.archived && (chat.unread > 0 || chat.marked)).length;
+const waTell = () => void emit("notice", { feature: "whatsapp", method: "client", body: { ...wa, unread: waUnread() }, peer: null });
+const waUpdated = (chats: string[]) => void emit("notice", { feature: "whatsapp", method: "updated", body: { chats, unread: waUnread() }, peer: null });
+const waLinks = () => {
+  Object.assign(wa, { state: "online", step: null, linked: true, me: { id: ADA, name: "Ada", phone: "+15550001" } });
+  waTell();
+};
+let waSent = 0;
+function whatsappClient(method: string, body: Record<string, unknown>) {
+  switch (method) {
+    case "client":
+      return { ...wa, unread: waUnread() };
+    case "use":
+      if (body.mode === "native") {
+        if (!body.understood && !wa.understood) throw "Tick that you understand the risk first";
+        Object.assign(wa, { mode: "native", understood: true, error: null });
+        if (!wa.linked) {
+          Object.assign(wa, { state: "linking", step: null });
+          setTimeout(() => {
+            Object.assign(wa, { step: { kind: "qr", code: "2@stand-in,not-a-real-code,made-up-for-the-preview" } });
+            waTell();
+          }, 500);
+        } else wa.state = "online";
+      } else Object.assign(wa, { mode: "web", state: "off", step: null });
+      return { ...wa, unread: waUnread() };
+    case "link":
+      Object.assign(wa, { state: "linking", error: null, step: null });
+      waTell();
+      setTimeout(() => {
+        wa.step = body.phone ? { kind: "pair_code", code: "HERO-N123" } : { kind: "qr", code: "2@stand-in,not-a-real-code,made-up-for-the-preview" };
+        waTell();
+      }, 500);
+      return null;
+    case "cancel":
+      Object.assign(wa, { state: "off", step: null });
+      waTell();
+      return null;
+    case "unlink":
+      Object.assign(wa, { mode: "web", state: "off", step: null, linked: false, me: null });
+      setTimeout(waTell, 300);
+      return { confirmed: true };
+    case "options":
+      Object.assign(wa, body);
+      waTell();
+      return { ...wa, unread: waUnread() };
+    case "list":
+      return waList();
+    case "messages": {
+      const all = waMessages[body.chat as string] ?? [];
+      const end = body.before ? all.findIndex(({ id }) => id === body.before) : all.length;
+      return all.slice(Math.max(0, end - 60), end);
+    }
+    case "read": {
+      const chat = waChats.find(({ id }) => id === body.chat);
+      if (chat) Object.assign(chat, { unread: 0, marked: false });
+      waUpdated([body.chat as string]);
+      return null;
+    }
+    case "send": {
+      const chat = body.chat as string;
+      const id = `s${++waSent}`;
+      const quoted = (waMessages[chat] ?? []).find((message) => message.id === body.quote);
+      const file = body.file as string | null;
+      const name = file?.split("/").pop();
+      const media = file ? (/\.(jpe?g|png|webp)$/i.test(file) ? { kind: "image", mime: "image/jpeg", width: 640, height: 480 } : { kind: "document", name, mime: "application/octet-stream", size: 420_000 }) : null;
+      const line = said(id, null, (body.text as string).trimEnd(), Date.now(), {
+        state: "sent",
+        media,
+        quote: quoted ? { id: quoted.id, from: quoted.mine ? "You" : quoted.from, mine: quoted.mine, text: quoted.text, kind: null } : null,
+      });
+      (waMessages[chat] ??= []).push(line);
+      waUpdated([chat]);
+      setTimeout(() => {
+        line.state = "delivered";
+        waUpdated([chat]);
+      }, 900);
+      setTimeout(() => {
+        line.state = "read";
+        waUpdated([chat]);
+      }, 2_400);
+      return { id };
+    }
+    case "save":
+      void emit("notice", { feature: "whatsapp", method: "saved", body: { name: "North pool walk.pdf", path: "/home/ada/Downloads/North pool walk.pdf" }, peer: null });
+      return { path: "/home/ada/Downloads/North pool walk.pdf" };
+    case "viewing":
+      return null;
+    default:
+      return undefined;
+  }
+}
+
 mockWindows("main");
 // Orither's own updates: ?update=available, downloading, ready, current, failed or manual.
 const updateNotes = "## What's new\n\n- Phones on the same Wi-Fi find each other faster\n- The gallery keeps its place after a photo is opened\n- Calls ring on every linked phone at once\n\n**Full changelog**: https://github.com/elpideus/orither/compare/v0.1.0...v0.2.0";
@@ -227,10 +428,16 @@ mockIPC(
           : params.has("pink")
             ? { window: "#171717", view: "#1c1c1c", button: "#252525", text: "#ebebeb", dim: "#a0a0a0", accent: "#e6a5d9", on_accent: "#341e30" }
             : null;
+      case "plugin:dialog|open":
+        return "/home/ada/Pictures/Heron at dawn.jpg";
       case "call": {
         const { feature, method, body } = args;
         if (feature === "updates") return updates(method, body);
         if (feature === "ai") return aiCall(method, body);
+        if (feature === "whatsapp") {
+          const answer = whatsappClient(method, body);
+          if (answer !== undefined) return answer;
+        }
         if (feature === "setup" && method === "devices") {
           const wanted = params.get("usb");
           if (wanted === null) return { adb: true, devices: [] };
@@ -293,6 +500,14 @@ const pretend = {
     ai = { ...ai, asking: [...ai.asking, question] };
     void emit("notice", { feature: "ai", method: "asking", body: question, peer: null });
   },
+  waLinks,
+  waArrives: (chat = MARY, text = "Are you coming on Saturday?") => {
+    (waMessages[chat] ??= []).push(said(`n${Date.now()}`, chat === MARY ? mary : charles, text, Date.now()));
+    const kept = waChats.find(({ id }) => id === chat);
+    if (kept) kept.unread += 1;
+    waUpdated([chat]);
+  },
+  waTyping: (chat = CHARLES) => emit("notice", { feature: "whatsapp", method: "typing", body: { chat, from_id: chat, state: "typing" }, peer: null }),
 };
 Object.assign(window, pretend);
 if (params.has("ring")) setTimeout(() => pretend.callRings(), 600);

@@ -592,9 +592,11 @@ too, and removes any a crash left behind when it starts.
 ## WhatsApp
 
 The WhatsApp page is WhatsApp Web, WhatsApp's own site, loaded from
-`web.whatsapp.com`. Orither adds no scripts or user agent of its own, and does only
-what a browser does. It never uses an unofficial client, which keeps the account
-safe. Linux has it in `whatsapp/web.rs`, Windows in `whatsapp/web_windows.rs`.
+`web.whatsapp.com`, unless the person chooses Orither's own client in Settings
+(see [Orither's own WhatsApp client](#orithers-own-whatsapp-client) below). For
+WhatsApp Web, Orither adds no scripts or user agent of its own, and does only what
+a browser does, which keeps the account safe. Linux has it in `whatsapp/web.rs`,
+Windows in `whatsapp/web_windows.rs`.
 
 On Windows it is WebView2, hosted directly through `webview2-com` in a child window
 over the page's slot, with its own profile. Tauri's own webviews carry Tauri's
@@ -646,6 +648,81 @@ Windows WhatsApp keeps its own colours and only follows light or dark.
 - **Chat names** come from the conversation title, or else from the other person's
   name on the messages. Android titles an unnamed chat after whoever wrote last,
   which is the user once they reply.
+
+### Orither's own WhatsApp client
+
+Opt-in, in Settings: WhatsApp's terms name unofficial apps among the things that
+get accounts banned, so choosing it shows that in plain words and links only once
+a box is ticked (`whatsapp-client.json` in the config folder keeps the choice, the
+tick, and the client's two switches). WhatsApp Web stays the default. While the
+client is chosen, WhatsApp Web never starts: it does not start with Orither, its
+page is not shown, `start` refuses, and choosing the client stops a WhatsApp Web
+already running (its view and web process go; its login stays). Choosing WhatsApp
+Web again stops the client and keeps its link, until it is unlinked.
+
+- **The helper.** WhatsApp runs as a linked device through `orither-whatsapp`
+  (`helpers/whatsapp`, a Cargo workspace of its own), a copy of Demido Studio's
+  `demido-whatsapp` on `whatsapp-rust` 0.7 with Orither's name and without calls;
+  its README says what differs and how to take in Demido's later changes. It is a
+  program of its own because its store links an SQLite of its own, and an
+  unofficial protocol stays out of Orither's process. Orither starts it with
+  `--store <folder>/whatsapp.db` (and `--phone <number>` to link by a code), and
+  each side writes one line of JSON per message (`whatsapp/native/helper.rs`).
+  Orders carry a number their answer carries back; everything else is an event.
+  Closing its input ends it. It stops by itself only if something broke, and then
+  starts again, waiting longer each time, up to two minutes. Releases carry it as a
+  Tauri sidecar beside `orither` (`sidecar.conf.json`), built by the release
+  workflow with the release's version stamped in and checked; Orither looks for it
+  beside its own program, and a development build also in the helper's own
+  `target`. Without it, the choice in Settings says so.
+- **Linking** shows WhatsApp's QR code, drawn by `uqr`, a new one every few
+  seconds, or, by number, the code to type on the phone. The phone lists Orither
+  under Linked devices. Unlinking signs out first, which takes it off that list,
+  then forgets the account here and makes WhatsApp Web the page again. Unlinked on
+  the phone, the client says so and offers to link again.
+- **What is kept** (`whatsapp/native/store.rs`), in `whatsapp-client` under the
+  app's data folder, readable by the person's user only: WhatsApp's keys, and the
+  chats, names and up to 2,000 messages a chat, in `chats.json` and one file of
+  messages for each chat, written two seconds after a change. WhatsApp sends a
+  chat's history once, at linking, and new messages after that, and gives no older
+  history on demand, so this is all there is. Each message keeps the message
+  itself, encoded, as the helper gave it, to fetch its file or answer it; the UI
+  never gets it. Statuses, channels and communities are not kept.
+- **Names** follow WhatsApp's own apps: a group's own name; a person as the phone's
+  address book has them, matched by both of their ids (the number's and the private
+  `…@lid` one, which WhatsApp now names most chats by); the name they gave
+  themselves where there is no other; then their number; then "Not in your
+  contacts". A message under either id lands in the one chat.
+- **Counts** are WhatsApp's own from the history, then one for each new message
+  from someone else. History counts nothing. A chat read on the phone, or written
+  in from it, is read here.
+- **Pictures and files** come through `orither://localhost/whatsapp/picture` and
+  `/whatsapp/file` (`media.rs`), from the cache's `whatsapp-client`: a person's or a
+  group's picture is asked of the helper, fetched from WhatsApp's server and kept
+  for a day, as is the answer that there is none; a message's file is fetched through the helper
+  the first time it is shown, three at a time, and kept. A file sent is kept from
+  the start, up to 16 MB, so it shows without coming back. Documents are saved to
+  Downloads.
+- **Reading** follows WhatsApp's apps: the chat on screen, while the window is
+  shown and focused, is read. With read receipts on, the people who wrote are told
+  and the chat is read on the person's other devices; with them off, it is only
+  read on the other devices.
+- **Notifications** are the client's own, one per chat, replaced by the next, shown
+  through the same desktop service as the phone's (`notifications::Own`), with the
+  chat's picture where one is kept. None for a muted chat or the chat in front of
+  the person. A chat read here or elsewhere takes its notification away. While the
+  client is on and linked, the phone's WhatsApp notifications are listed but do not
+  pop up, so nothing shows twice, and a click on any of them opens the chat in the
+  client, found by its id or its title.
+- **The home tile** shows the client's chats in place of the phone's while it is
+  on and linked.
+- **Not built yet:** calls, polls, status, sending reactions, editing and deleting,
+  forwarding, and chat actions (pin, archive, mute from here).
+- **Testing:** `native/helper.rs` has a stand-in for the helper, which links at once
+  and has made-up chats; the client's tests run against it, and a development build
+  started with `ORITHER_DEV_WHATSAPP=stand-in` uses it. The UI's dev mocks
+  (`desktop/src/dev/phone.ts`, `?wa=native`, `?wa=link`, `?wa=code`) have the same
+  chats.
 
 ## Notifications
 

@@ -128,6 +128,10 @@ pub fn install(phone: &Phone) {
         }
         if folders(&phone.app).is_ok_and(|(data, _)| data.exists()) {
             glib::timeout_add_local_once(START_AFTER, move || {
+                // Never while Orither's own client is on.
+                if !super::web_allowed(&phone.app) {
+                    return;
+                }
                 if let Err(err) = start(&phone) {
                     tracing::warn!("starting WhatsApp Web: {err:#}");
                 }
@@ -165,6 +169,9 @@ fn folders(app: &AppHandle) -> Result<(PathBuf, PathBuf)> {
 fn start(phone: &Phone) -> Result<Rc<Web>> {
     if let Some(web) = current() {
         return Ok(web);
+    }
+    if !super::web_allowed(&phone.app) {
+        bail!("WhatsApp Web stays off while Orither's own WhatsApp client is on");
     }
     let frame = FRAME.with_borrow(Clone::clone).context("WhatsApp Web has no room in this window")?;
     let settings = Settings::new();
@@ -205,6 +212,27 @@ fn start(phone: &Phone) -> Result<Rc<Web>> {
     WEB.set(Some(web.clone()));
     web.view.load_uri(HOME);
     Ok(web)
+}
+
+/// Stops WhatsApp Web, as Orither's own client takes its place: its view goes,
+/// and with it its web process, which holds most of the memory. Its login stays.
+pub fn stop(phone: &Phone) {
+    let stopped = on_main(phone, |_| {
+        let Some(web) = WEB.take() else { return Ok(()) };
+        if web.view.is_focus() {
+            web.frame.main.grab_focus();
+        }
+        web.view.terminate_web_process();
+        web.frame.overlay.remove(&web.view);
+        for corner in &web.corners {
+            web.frame.overlay.remove(corner);
+        }
+        tracing::info!("WhatsApp Web stopped: Orither's own client is on");
+        Ok(())
+    });
+    if let Err(err) = stopped {
+        tracing::warn!("stopping WhatsApp Web: {err:#}");
+    }
 }
 
 /// WhatsApp Web's own browser data: its login, cookies and cache.

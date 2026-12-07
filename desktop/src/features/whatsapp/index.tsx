@@ -6,6 +6,8 @@ import { announce } from "../../core/island";
 import { call, useNotice } from "../../core/link";
 import { useNav } from "../../core/nav";
 import { Button, Empty } from "../../ui/kit";
+import { useClient, wantChat } from "./client";
+import { NativePage } from "./Native";
 import { useWeb } from "./shared";
 import "./whatsapp.css";
 
@@ -95,7 +97,14 @@ function usePlacement(slot: RefObject<HTMLElement | null>, on: boolean): string 
 
 const NOT_AFFILIATED = "This is WhatsApp Web, from WhatsApp itself. Orither is not affiliated with WhatsApp.";
 
+/** WhatsApp Web, or Orither's own client once the person chose it in Settings. */
 function Page() {
+  const client = useClient();
+  if (!client) return <section className="pane whatsapp-page" />;
+  return client.mode === "native" ? <NativePage client={client} /> : <WebPage />;
+}
+
+function WebPage() {
   const web = useWeb();
   const slot = useRef<HTMLDivElement>(null);
   const built = web !== undefined && web.state !== "unsupported";
@@ -138,10 +147,14 @@ function Page() {
   );
 }
 
-/** Opens the page for a notification's click, and tells of saved downloads. */
+/** Opens the page for a notification's click, on its chat, and tells of saved downloads. */
 function Ambient() {
   const { go } = useNav();
   useNotice("whatsapp", "show", () => go("whatsapp"), { everyPhone: true });
+  useNotice<{ chat: string }>("whatsapp", "open", ({ chat }) => {
+    wantChat(chat);
+    go("whatsapp");
+  });
   useNotice<{ name: string; path: string }>("whatsapp", "saved", ({ name, path }) =>
     announce({
       id: `whatsapp-${path}`,

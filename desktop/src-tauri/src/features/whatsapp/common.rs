@@ -91,9 +91,10 @@ fn uncounted(title: &str) -> String {
     counted.map_or(title, |(title, _)| title).trim().to_lowercase()
 }
 
-/// Whether a title on the phone and one on WhatsApp Web name the same chat. A
-/// group's on the phone may add its sender, as in "Family: Ana".
-fn same_chat(phone: &str, web: &str) -> bool {
+/// Whether a title on the phone and one on WhatsApp Web, or kept by Orither's own
+/// client, name the same chat. A group's on the phone may add its sender, as in
+/// "Family: Ana".
+pub fn same_chat(phone: &str, web: &str) -> bool {
     let web = uncounted(web);
     let group = phone.split_once(": ").map(|(group, _)| group);
     !web.is_empty() && iter::once(phone).chain(group).any(|title| uncounted(title) == web)

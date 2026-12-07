@@ -13,7 +13,7 @@ mod setup;
 mod transfer;
 mod updates;
 pub use updates::restarted_by_click;
-mod whatsapp;
+pub mod whatsapp;
 
 use std::{
     collections::HashMap,
@@ -131,13 +131,14 @@ pub struct Features {
 impl Features {
     pub fn install(phone: Phone) -> Self {
         let screen = screen::Screen::new(phone.clone());
+        let notes = notifications::queue();
         let features: Vec<Arc<dyn Feature>> = vec![
             nearby::Nearby::start(phone.clone()),
             transfer::Transfer::new(phone.clone()),
             clipboard::Clipboard::start(phone.clone()),
-            whatsapp::WhatsApp::new(phone.clone()),
+            whatsapp::WhatsApp::new(phone.clone(), notes.own()),
             Arc::new(screen.clone()),
-            notifications::Notifications::start(phone.clone(), screen),
+            notifications::Notifications::start(phone.clone(), screen, notes),
             helper::Helper::new(phone.clone()),
             calls::Calls::start(phone.clone()),
             input::RemoteInput::start(phone.clone()),

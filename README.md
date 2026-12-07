@@ -74,7 +74,7 @@ installs the matching version), or install the new APK over the old one.
 | **Linking** | Scan a QR code or type a short code. The link survives restarts and changing networks. |
 | **Messages** | Read SMS threads. One-time codes get a copy button, and pop up as they arrive. |
 | **Several phones** | Link as many of your phones as you like. One is in focus, and the others are a click away on the orbit at the top of the window. Calls and notifications come in from all of them. |
-| **WhatsApp** | WhatsApp Web, WhatsApp's own, as a page of Orither: every chat, to read, answer and send files. The home page shows the latest chats from the phone. |
+| **WhatsApp** | WhatsApp Web, WhatsApp's own, as a page of Orither: every chat, to read, answer and send files. The home page shows the latest chats from the phone. Or, if you choose it in Settings, Orither's own WhatsApp client: chats drawn by Orither, linked to your phone as a device of its own, with no browser behind them. WhatsApp's terms name unofficial apps among the things that can get an account banned, so it is off unless you choose it. |
 | **Calls** | Answer, decline and make calls from the computer: phone calls, and WhatsApp, Telegram, Signal and other apps' calls. Once the phone is paired with the computer over Bluetooth, the call uses the computer's microphone and speakers or headphones. |
 | **Gallery and files** | Browse the phone's photos and storage, and move files both ways. |
 | **Clipboard** | Copy on one device, paste on the other. Text and files both work. |
@@ -225,6 +225,15 @@ devices can only reach each other through the relay.
   phone's notification finds the chat through WhatsApp Web's own notification for
   it, or by phone number, and otherwise opens on the chat list. The chats on the
   home board start when notification access is granted.
+- **Orither's own WhatsApp client** (opt-in, Settings, then WhatsApp) has chats,
+  pictures, unread counts, pinned, archived and muted chats, replies, reactions
+  shown, photos, stickers and voice messages received, words, replies and files
+  sent, read receipts (which can be turned off) and its own notifications. Calls,
+  polls and status are left to the phone. WhatsApp sends a chat's history once,
+  when Orither links, so older messages than that stay on the phone. It has been
+  tried against a stand-in for WhatsApp only, never with a real account, and not
+  on Windows or in the AppImage yet. Linking it is at your own risk: WhatsApp's
+  terms name unofficial apps among the things that can get an account banned.
 - **Notifications:** need the same notification access as WhatsApp. They have
   been tested with a stand-in notification server and a test app, not yet with
   Plasma's or GNOME's own. A click on one whose app has a window already opens it
@@ -296,12 +305,24 @@ pnpm tauri build --bundles deb,rpm,appimage --config src-tauri/adb.linux.conf.js
 On Windows, `fetch-adb.mjs windows` and `--bundles nsis --config
 src-tauri/adb.windows.conf.json` make the installer.
 
+Orither's own WhatsApp client needs its helper, a program of its own in
+`helpers/whatsapp`. The release workflow builds it and the installers carry it
+beside Orither (`--config src-tauri/sidecar.conf.json`, after copying it to
+`src-tauri/binaries/orither-whatsapp-<target triple>`). For a development build:
+
+```bash
+cargo build --manifest-path ../helpers/whatsapp/Cargo.toml
+```
+
 On rolling distributions, `linuxdeploy` can fail while stripping the AppImage's
 libraries. Setting `NO_STRIP=true` for that command gets past it. The AppImage
 carries GStreamer's plugins, for sound and video in WhatsApp Web, so the
 machine that builds it needs them installed.
 
-`pnpm dev` runs the UI alone in a browser, against a pretend phone.
+`pnpm dev` runs the UI alone in a browser, against a pretend phone; `?wa=native`
+shows Orither's own WhatsApp client with made-up chats, and `?wa=link` its linking.
+A development build started with `ORITHER_DEV_WHATSAPP=stand-in` runs the client
+against a stand-in for its helper, which links at once and has made-up chats.
 
 The Android app also needs the Android SDK with NDK 30.0.16248370, and
 [cargo-ndk](https://github.com/bbqsrc/cargo-ndk). Gradle builds the Rust side.
@@ -334,6 +355,10 @@ pnpm test
 
 ```bash
 node --test "scripts/*.test.mjs"
+```
+
+```bash
+cargo clippy --manifest-path helpers/whatsapp/Cargo.toml
 ```
 
 ## Releasing

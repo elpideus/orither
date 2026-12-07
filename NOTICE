@@ -9,8 +9,9 @@ WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See LICENSE for the full licence.
 
 Orither ships the third-party software below inside its apps. Everything else
-it uses is listed in Cargo.lock, desktop/pnpm-lock.yaml and
-android/gradle/libs.versions.toml, each under its own licence.
+it uses is listed in Cargo.lock, helpers/whatsapp/Cargo.lock,
+desktop/pnpm-lock.yaml and android/gradle/libs.versions.toml, each under its
+own licence.
 
 
 scrcpy server 5.0.1, changed by Orither
@@ -23,6 +24,15 @@ sets the video bit rate while a capture runs. android/scrcpy/build.sh builds it.
   Copyright (C) 2018-2026 Romain Vimont
 
   Licensed under the Apache License, Version 2.0, see licenses/Apache-2.0.txt.
+
+
+orither-whatsapp, a copy of Demido Studio's demido-whatsapp
+Inside the desktop app, beside orither, for Orither's own WhatsApp client (opt-in).
+https://github.com/elpideus/demido-studio (core/helpers/whatsapp)
+By the same author as Orither, under the same licence (GPL-3.0-or-later). It is
+built on whatsapp-rust 0.7 (MIT), https://github.com/jlucaso1/whatsapp-rust, and
+the crates in helpers/whatsapp/Cargo.lock. Orither and the helper are not
+affiliated with WhatsApp.
 
 
 Android Debug Bridge (adb), from Android SDK Platform-Tools 37.0.3
