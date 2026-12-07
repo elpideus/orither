@@ -21,7 +21,10 @@ const BASE = 'https://dl.google.com/android/repository';
 export const PLATFORM_TOOLS = {
   windows: {
     archive: 'platform-tools_r37.0.3-win.zip',
-    sha1: 'b3fde5239ad89229d5a9178375b81c9887a24172',
+    // Google published this archive again in December 2026 under the same version: the same
+    // programs, signed again with the same Google LLC certificate (serial 0B50CF24…), so its
+    // checksum changed. Was b3fde5239ad89229d5a9178375b81c9887a24172.
+    sha1: '7fea85bc18d0480bc81d3603952d666f49496e5a',
     files: ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt'],
   },
   linux: {
