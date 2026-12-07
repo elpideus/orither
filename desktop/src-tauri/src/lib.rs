@@ -33,6 +33,8 @@ const PHONE_APPEARS_IN: Duration = Duration::from_secs(20);
 /// Decides what this process is: a window onto the phone, or Orither itself.
 pub fn start() {
     #[cfg(target_os = "linux")]
+    keep_inherited_files();
+    #[cfg(target_os = "linux")]
     gstreamer::prepare();
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() != Some(VIEWER) {
@@ -44,6 +46,29 @@ pub fn start() {
     if let Err(err) = orither_viewer::run(options) {
         eprintln!("{err:#}");
         std::process::exit(1);
+    }
+}
+
+/// Keeps what this process was started with to itself. An AppImage's runtime hands its
+/// program a pipe, and unmounts the image and exits once every holder of that pipe is
+/// gone. Programs Orither starts inherited it, and adb's server, which outlives Orither,
+/// kept the runtime and its mount alive for days after Orither quit, and after each update.
+#[cfg(target_os = "linux")]
+fn keep_inherited_files() {
+    let Ok(entries) = std::fs::read_dir("/proc/self/fd") else { return };
+    let inherited: Vec<i32> = entries
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|fd| *fd > 2)
+        .collect();
+    for fd in inherited {
+        // SAFETY: only reads and sets the close-on-exec flag of a descriptor this process
+        // holds; one that closed meanwhile makes fcntl fail, which changes nothing.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+            }
+        }
     }
 }
 
@@ -166,5 +191,28 @@ pub(crate) fn show_window(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn programs_it_starts_do_not_inherit_what_it_was_given() {
+        // As an AppImage's runtime hands one over: open, and without close-on-exec.
+        // SAFETY: plain descriptor calls on a descriptor this test owns.
+        let given = unsafe {
+            let fd = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
+            assert!(fd >= 0);
+            let high = libc::dup2(fd, 200);
+            libc::close(fd);
+            high
+        };
+        assert_eq!(given, 200);
+        super::keep_inherited_files();
+        let listed = std::process::Command::new("ls").arg("/proc/self/fd").output().unwrap();
+        let listed = String::from_utf8(listed.stdout).unwrap();
+        assert!(!listed.lines().any(|fd| fd == "200"), "the child got it: {listed}");
+        // SAFETY: closes the descriptor opened above.
+        unsafe { libc::close(given) };
     }
 }

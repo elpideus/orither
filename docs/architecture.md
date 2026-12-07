@@ -162,7 +162,11 @@ asked to let "adb, publisher unknown" through the firewall. adb leaves its serve
 running after Orither closes, holding `adb.exe` and its DLLs open, so the Windows
 installer stops the adb in Orither's folder before it copies or removes files
 (`src-tauri/windows/hooks.nsh`); before, an update stopped at "Error opening file for
-writing: …\adb\AdbWinApi.dll".
+writing: …\adb\AdbWinApi.dll". On Linux that server also kept Orither's AppImage
+alive: the AppImage's runtime unmounts the image and exits once every holder of a
+pipe it hands its program is gone, and adb's server inherited that pipe and started
+in a folder inside the mount. So Orither marks what it was started with close-on-exec
+as it starts (`keep_inherited_files`), and runs adb from `/`.
 
 ### Setting a phone up over USB
 

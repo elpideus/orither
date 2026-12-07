@@ -73,6 +73,10 @@ pub fn command() -> Command {
         const NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(NO_WINDOW);
     }
+    // adb's server outlives Orither, and would keep the folder it started in busy,
+    // which inside an AppImage is the mounted image.
+    #[cfg(unix)]
+    command.current_dir("/");
     command.kill_on_drop(true);
     command
 }
