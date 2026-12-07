@@ -367,7 +367,7 @@ fn install_failure(said: &str) -> String {
 }
 
 /// The TLS provider the updater uses too, set once for the whole process.
-fn install_crypto() {
+pub(crate) fn install_crypto() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }

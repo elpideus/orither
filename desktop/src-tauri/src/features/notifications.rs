@@ -1,7 +1,10 @@
 //! The phone's notifications, shown as this computer's own. A click opens the
 //! app in a window, where the notification leads on the phone, see
 //! [`Screen::notification`], except WhatsApp's, which open in the WhatsApp page.
-//! Closing one here takes it off the phone too.
+//! Closing one here takes it off the phone too. Orither's own WhatsApp client
+//! shows its notifications here as well ([`Own`]), and while it does, the
+//! phone's WhatsApp notifications are listed but do not pop up, so that none
+//! shows twice.
 // On macOS there are no clicks to hear and no pictures to show.
 #![cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 
@@ -168,11 +171,65 @@ enum Answer {
     Dismissed(String),
 }
 
-/// What the phone said, kept in order.
+/// What the phone said, kept in order, and Orither's own notifications.
 enum Change {
     Posted(PeerId, Shown),
     Removed(PeerId, String),
     Connected(PeerId),
+    Own(OwnNote),
+    OwnGone(String),
+}
+
+/// The start of the keys of Orither's own notifications, which no phone's have.
+const OWN: &str = "own/";
+
+/// A notification of Orither's own, such as one its WhatsApp client shows for a
+/// new message. It shows as the phone's do, and a click goes where a click on
+/// the phone's notification from that app would.
+pub struct OwnNote {
+    /// The same key replaces the notification that showed before.
+    pub key: String,
+    /// The phone app it is as if from, as "com.whatsapp".
+    pub app: String,
+    pub label: String,
+    pub title: String,
+    pub text: String,
+    /// A picture's file, shown as the notification's icon.
+    pub icon: Option<PathBuf>,
+    pub conversation: Option<String>,
+}
+
+/// Where Orither's own notifications go.
+#[derive(Clone)]
+pub struct Own(UnboundedSender<Change>);
+
+impl Own {
+    pub fn show(&self, mut note: OwnNote) {
+        note.key = format!("{OWN}{}", note.key);
+        let _ = self.0.send(Change::Own(note));
+    }
+
+    pub fn close(&self, key: String) {
+        let _ = self.0.send(Change::OwnGone(format!("{OWN}{key}")));
+    }
+}
+
+/// The queue the notifications follow, made before them, so that features made
+/// earlier can show their own.
+pub struct Queue {
+    changed: UnboundedSender<Change>,
+    changes: UnboundedReceiver<Change>,
+}
+
+pub fn queue() -> Queue {
+    let (changed, changes) = unbounded_channel();
+    Queue { changed, changes }
+}
+
+impl Queue {
+    pub fn own(&self) -> Own {
+        Own(self.changed.clone())
+    }
 }
 
 /// What a notification says, as this computer shows it.
@@ -262,6 +319,10 @@ impl Shared {
         if !self.enabled.load(Ordering::Relaxed) {
             return Ok(());
         }
+        // Orither's own WhatsApp client tells of the same messages.
+        if whatsapp::owns(&shown.app) && whatsapp::tells_of_messages(&self.phone.app) {
+            return Ok(());
+        }
         let session = self.phone.node.session(&peer).context("your phone is not connected")?;
         let own = std::mem::take(&mut shown.key);
         shown.key = scoped(&peer, &own);
@@ -289,6 +350,22 @@ impl Shared {
         };
         self.shade.order(Order::Show(Note { shown, origin, icon: icon.ok(), picture }));
         Ok(())
+    }
+
+    fn own(&self, note: OwnNote) {
+        let OwnNote { key, app, label, title, text, icon, conversation } = note;
+        let mut shown = Shown { key, app, label, title, text, alert: true, quiet: false, picture: false, conversation };
+        // Each is a new message, even in the same words as the one before: only too many at once hold back.
+        let mut memory = self.memory();
+        memory.removed(&shown.key);
+        let heed = memory.heed(&shown, Instant::now());
+        drop(memory);
+        match heed {
+            Heed::Skip => return,
+            Heed::Hush => shown.quiet = true,
+            Heed::Show => {}
+        }
+        self.shade.order(Order::Show(Note { shown, origin: "Orither".into(), icon, picture: None }));
     }
 
     async fn picture(&self, session: &Session, key: &str) -> Option<Pixels> {
@@ -347,6 +424,15 @@ async fn follow(shared: Arc<Shared>, mut changes: UnboundedReceiver<Change>) {
                 Ok(())
             }
             Change::Connected(peer) => shared.connected(peer).await,
+            Change::Own(note) => {
+                shared.own(note);
+                Ok(())
+            }
+            Change::OwnGone(key) => {
+                shared.memory().removed(&key);
+                shared.shade.order(Order::Close(key));
+                Ok(())
+            }
         };
         if let Err(err) = done {
             tracing::warn!("following the phone's notifications: {err:#}");
@@ -375,6 +461,8 @@ async fn answer(shared: Arc<Shared>, screen: Screen, mut answers: UnboundedRecei
                     }
                 });
             }
+            // Orither's own are on no phone.
+            Answer::Dismissed(key) if key.starts_with(OWN) => {}
             Answer::Dismissed(key) => {
                 if let Err(err) = shared.dismiss(&key).await {
                     tracing::debug!("dismissing a notification on the phone: {err:#}");
@@ -398,9 +486,9 @@ pub struct Notifications {
 }
 
 impl Notifications {
-    pub fn start(phone: Phone, screen: Screen) -> Arc<dyn Feature> {
+    pub fn start(phone: Phone, screen: Screen, queue: Queue) -> Arc<dyn Feature> {
         let (answered, answers) = unbounded_channel();
-        let (changed, changes) = unbounded_channel();
+        let Queue { changed, changes } = queue;
         let enabled = preferences::read(&phone.app, ENABLED).unwrap_or(true);
         let shade = shade::Shade::start(&phone, answered);
         let shared = Arc::new(Shared { phone, enabled: AtomicBool::new(enabled), shade, memory: Mutex::default() });

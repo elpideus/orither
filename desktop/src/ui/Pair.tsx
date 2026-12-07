@@ -34,7 +34,7 @@ function useInvite(): Invite | null {
 }
 
 /** The dots of a QR code, with its three corner squares drawn as one shape each. */
-function QrCode({ text }: { text: string }) {
+export function QrCode({ text, label = "Pairing code to scan" }: { text: string; label?: string }) {
   const { size, data } = useMemo(() => qrModules(text), [text]);
   const inCorner = (x: number, y: number) => ((x < 7 || x >= size - 7) && y < 7) || (x < 7 && y >= size - 7);
   const corners = [
@@ -43,7 +43,7 @@ function QrCode({ text }: { text: string }) {
     [0, size - 7],
   ];
   return (
-    <svg className="qr" viewBox={`-3 -3 ${size + 6} ${size + 6}`} role="img" aria-label="Pairing code to scan">
+    <svg className="qr" viewBox={`-3 -3 ${size + 6} ${size + 6}`} role="img" aria-label={label}>
       <rect x="-3" y="-3" width={size + 6} height={size + 6} rx="3" fill="#fff" />
       {data.flatMap((row, y) =>
         row.map((dark, x) => dark && !inCorner(x, y) && <rect key={`${x},${y}`} x={x + 0.08} y={y + 0.08} width="0.84" height="0.84" rx="0.3" />),

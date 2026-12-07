@@ -22,14 +22,14 @@ Phone apps open as windows of their own on the computer (Integrated Mode), with 
 
 ## Operating Context
 
-The desktop app lives in the tray and is opened many times a day for a few seconds at a time (open an app, answer something, copy a code), and sometimes for long sessions (WhatsApp Web, browsing photos). The phone app is opened rarely, to link a computer, allow access, or use the phone as a trackpad and keyboard for the computer.
+The desktop app lives in the tray and is opened many times a day for a few seconds at a time (open an app, answer something, copy a code), and sometimes for long sessions (WhatsApp, browsing photos). The phone app is opened rarely, to link a computer, allow access, or use the phone as a trackpad and keyboard for the computer.
 
 Most used, in order: apps in Integrated Mode, WhatsApp, calls and notifications, clipboard, photos and videos.
 
 ## Capabilities and Constraints
 
 - Linking by QR code or 8-character code; several phones per computer.
-- Features: SMS (read, one-time codes), WhatsApp Web (WhatsApp's own site inside Orither, styled only with a CSS user style sheet; never scripted, never an unofficial client), notifications (click opens the app in a window), calls (answer and place cellular and app calls, audio through the computer as a Bluetooth hands-free device), apps and Integrated Mode, Send to computer, screen mirroring and control, gallery, files, clipboard sync, phone microphone/speaker/camera as computer devices, phone as trackpad and keyboard for the computer.
+- Features: SMS (read, one-time codes), WhatsApp Web by default (WhatsApp's own site inside Orither, styled only with a CSS user style sheet; never scripted), or, opt-in after a ban-risk warning and a tick box, Orither's own WhatsApp client (a linked device through the `orither-whatsapp` helper, chats drawn in Orither's own UI; WhatsApp Web never starts while it is on), notifications (click opens the app in a window), calls (answer and place cellular and app calls, audio through the computer as a Bluetooth hands-free device), apps and Integrated Mode, Send to computer, screen mirroring and control, gallery, files, clipboard sync, phone microphone/speaker/camera as computer devices, phone as trackpad and keyboard for the computer.
 - A helper (engine) runs on the phone as the shell user; it needs a USB connection with USB debugging once, and is restarted over Wi-Fi after phone restarts.
 - Linux (KDE Plasma first) is the tested desktop; Windows is configured but untested.
 - Not affiliated with WhatsApp; WhatsApp's logo is never used as Orither's.

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Orither's version is written in several files that must agree: the Cargo workspace and its
-// crates' entries in Cargo.lock, the desktop app's package.json and Tauri config, and the Android
-// app's build script. Cargo.toml is the one the others follow.
+// crates' entries in Cargo.lock, WhatsApp's helper (a workspace of its own, with its own lock), the
+// desktop app's package.json and Tauri config, and the Android app's build script. Cargo.toml is
+// the one the others follow.
 //
 //   node scripts/version.mjs                  print the version
 //   node scripts/version.mjs 0.2.0            set it everywhere (0.2.0-beta.1 for a pre-release)
@@ -30,7 +31,10 @@ const PLACES = [
   { file: 'desktop/package.json', pattern: /("version"\s*:\s*")([^"]*)(")/ },
   { file: 'desktop/src-tauri/tauri.conf.json', pattern: /("version"\s*:\s*")([^"]*)(")/ },
   { file: 'android/app/build.gradle.kts', pattern: /(\bversionName\s*=\s*")([^"]*)(")/ },
+  // `version = "..."` inside the helper's `[package]` table.
+  { file: 'helpers/whatsapp/Cargo.toml', pattern: /(\[package\][^[]*?\nversion\s*=\s*")([^"]*)(")/ },
 ];
+const LOCKS = ['Cargo.lock', 'helpers/whatsapp/Cargo.lock'];
 // Every crate of this workspace is named orither-*, and Cargo.lock records its version.
 const LOCK_ENTRY = /(\[\[package\]\]\r?\nname = "orither-[a-z-]+"\r?\nversion = ")([^"]*)(")/g;
 
@@ -39,9 +43,11 @@ const read = (file) => readFileSync(path.join(root, file), 'utf8');
 /** Every place the version is written, with the version found there. */
 function versions() {
   const found = PLACES.map(({ file, pattern }) => ({ file, version: read(file).match(pattern)?.[2] ?? null }));
-  for (const m of read('Cargo.lock').matchAll(LOCK_ENTRY)) {
-    const name = m[1].match(/name = "([^"]+)"/)[1];
-    found.push({ file: `Cargo.lock (${name})`, version: m[2] });
+  for (const lock of LOCKS) {
+    for (const m of read(lock).matchAll(LOCK_ENTRY)) {
+      const name = m[1].match(/name = "([^"]+)"/)[1];
+      found.push({ file: `${lock} (${name})`, version: m[2] });
+    }
   }
   return found;
 }
@@ -54,7 +60,7 @@ function replaceIn(file, pattern, version) {
 
 function set(version) {
   for (const { file, pattern } of PLACES) replaceIn(file, pattern, version);
-  replaceIn('Cargo.lock', LOCK_ENTRY, version);
+  for (const lock of LOCKS) replaceIn(lock, LOCK_ENTRY, version);
 }
 
 function check(expected) {

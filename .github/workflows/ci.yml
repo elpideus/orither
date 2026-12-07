@@ -57,6 +57,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
+          # WhatsApp's helper is a workspace of its own, with its own target folder.
+          workspaces: |
+            . -> target
+            helpers/whatsapp -> target
           # Pull requests reuse main's cache instead of each filling the repository's quota.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -84,6 +88,12 @@ jobs:
 
       - name: Rust tests
         run: cargo test -p orither-link -p orither-viewer -p orither-desktop --locked
+
+      # The helper behind Orither's own WhatsApp client, a workspace of its own.
+      - name: WhatsApp's helper
+        run: |
+          cargo clippy --manifest-path helpers/whatsapp/Cargo.toml --locked
+          cargo run --quiet --manifest-path helpers/whatsapp/Cargo.toml --locked -- --version
 
   windows:
     name: Windows
@@ -113,6 +123,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
+          workspaces: |
+            . -> target
+            helpers/whatsapp -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install
@@ -128,6 +141,12 @@ jobs:
 
       - name: Rust tests
         run: cargo test -p orither-link -p orither-viewer -p orither-desktop --locked
+
+      # The helper behind Orither's own WhatsApp client, a workspace of its own.
+      - name: WhatsApp's helper
+        run: |
+          cargo clippy --manifest-path helpers/whatsapp/Cargo.toml --locked
+          cargo run --quiet --manifest-path helpers/whatsapp/Cargo.toml --locked -- --version
 
   android:
     name: Android

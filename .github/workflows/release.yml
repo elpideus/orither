@@ -68,6 +68,10 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: release
+          # WhatsApp's helper is a workspace of its own, with its own target folder.
+          workspaces: |
+            . -> target
+            helpers/whatsapp -> target
           # A cache saved on a tag serves only that tag. A test build on main saves one the next
           # tag starts from.
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -88,9 +92,27 @@ jobs:
       - name: adb
         run: node scripts/fetch-adb.mjs windows
 
+      # The helper behind Orither's own WhatsApp client (helpers/whatsapp), with the release's
+      # version in it: a Tauri sidecar, installed beside orither, where Orither looks for it.
+      - name: WhatsApp's helper
+        env:
+          ORITHER_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cargo build --release --locked --manifest-path helpers/whatsapp/Cargo.toml
+          helper=helpers/whatsapp/target/release/orither-whatsapp.exe
+          said=$("$helper" --version)
+          echo "$said"
+          if [ "$said" != "orither-whatsapp $ORITHER_VERSION" ]; then
+            echo "::error::WhatsApp's helper says \"$said\". It should say \"orither-whatsapp $ORITHER_VERSION\"."
+            exit 1
+          fi
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p desktop/src-tauri/binaries
+          cp "$helper" "desktop/src-tauri/binaries/orither-whatsapp-$triple.exe"
+
       - name: Build
         working-directory: desktop
-        run: pnpm tauri build --bundles nsis --config src-tauri/adb.windows.conf.json
+        run: pnpm tauri build --bundles nsis --config src-tauri/adb.windows.conf.json --config src-tauri/sidecar.conf.json
 
       # A name without the version, so the README's download links always reach the newest one.
       - name: Collect the installer
@@ -145,6 +167,9 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: release
+          workspaces: |
+            . -> target
+            helpers/whatsapp -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: The tag matches the version in the repository
@@ -162,9 +187,27 @@ jobs:
       - name: adb
         run: node scripts/fetch-adb.mjs linux
 
+      # The helper behind Orither's own WhatsApp client (helpers/whatsapp), with the release's
+      # version in it: a Tauri sidecar, installed beside orither, where Orither looks for it.
+      - name: WhatsApp's helper
+        env:
+          ORITHER_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cargo build --release --locked --manifest-path helpers/whatsapp/Cargo.toml
+          helper=helpers/whatsapp/target/release/orither-whatsapp
+          said=$("$helper" --version)
+          echo "$said"
+          if [ "$said" != "orither-whatsapp $ORITHER_VERSION" ]; then
+            echo "::error::WhatsApp's helper says \"$said\". It should say \"orither-whatsapp $ORITHER_VERSION\"."
+            exit 1
+          fi
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p desktop/src-tauri/binaries
+          cp "$helper" "desktop/src-tauri/binaries/orither-whatsapp-$triple"
+
       - name: Build
         working-directory: desktop
-        run: pnpm tauri build --bundles deb,rpm,appimage --config src-tauri/adb.linux.conf.json
+        run: pnpm tauri build --bundles deb,rpm,appimage --config src-tauri/adb.linux.conf.json --config src-tauri/sidecar.conf.json
 
       # Names without the version, so the README's download links always reach the newest ones. An
       # AppImage also replaces itself when it updates, so a version in its name would soon be wrong.

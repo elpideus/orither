@@ -174,11 +174,32 @@ pub fn install(phone: &Phone) {
     let phone = phone.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(START_AFTER).await;
+        // Never while Orither's own client is on.
+        if !super::web_allowed(&phone.app) {
+            return;
+        }
         let started: Result<()> = async { on_main(&phone, |phone| start(phone).map(drop))?.await? }.await;
         if let Err(err) = started {
             tracing::warn!("starting WhatsApp Web: {err:#}");
         }
     });
+}
+
+/// Stops WhatsApp Web, as Orither's own client takes its place: its browser
+/// closes, and with it the memory it holds. Its login stays.
+pub fn stop(phone: &Phone) {
+    let stopped = on_main(phone, |_| {
+        let Some(web) = WEB.with(|web| web.borrow_mut().take()) else { return Ok(()) };
+        if let Some(view) = web.view.borrow_mut().take() {
+            view.close();
+        }
+        let _ = unsafe { RemoveWindowSubclass(web.window, Some(follow), FOLLOW) };
+        tracing::info!("WhatsApp Web stopped: Orither's own client is on");
+        Ok(())
+    });
+    if let Err(err) = stopped {
+        tracing::warn!("stopping WhatsApp Web: {err:#}");
+    }
 }
 
 /// WhatsApp Web's own profile: its login, cookies and cache, which WebView2 keeps
@@ -193,6 +214,9 @@ fn folder(app: &AppHandle) -> Result<PathBuf> {
 fn start(phone: &Phone) -> Result<Rc<Web>> {
     if let Some(web) = current() {
         return Ok(web);
+    }
+    if !super::web_allowed(&phone.app) {
+        bail!("WhatsApp Web stays off while Orither's own WhatsApp client is on");
     }
     let window = phone.app.get_webview_window("main").context("WhatsApp Web has no window to sit in")?.hwnd()?;
     let web = Rc::new(Web {

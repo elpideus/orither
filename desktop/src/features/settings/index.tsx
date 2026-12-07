@@ -11,6 +11,7 @@ import { routeWords } from "../../ui/Orrery";
 import { Pair } from "../../ui/Pair";
 import { UsbSetup } from "../setup";
 import { UpdatesPane, useUpdates } from "../updates";
+import { WhatsAppSettings } from "../whatsapp/Settings";
 import "./settings.css";
 
 function Autostart() {
@@ -131,6 +132,7 @@ function Page() {
           <Autostart />
         </div>
       </section>
+      <WhatsAppSettings />
       <UpdatesPane />
       <p className="settings-about dim">{version ? `Orither ${version}, free` : "Free"} software under the GNU General Public License, version 3 or later.</p>
       <AnimatePresence>
