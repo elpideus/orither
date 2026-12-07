@@ -604,6 +604,14 @@ interface, which asks the user once and is then remembered with a restore token
 chord such as Ctrl+C is the key Control held, the text "c", and Control released.
 The session closes after 10 minutes without input and opens again silently.
 
+Each input call waits for the portal's reply before the next goes out. The portal
+(`xdg-desktop-portal`, on every desktop) runs each call on a thread of its own and
+passes it on before it replies, so calls sent without waiting reach the desktop in
+any order. A key's release that overtook its press left the key down, and the app
+on the computer repeated it: about one keystroke in 60, measured against the real
+portal. Waiting costs well under a millisecond a call, and motion that queues up
+meanwhile goes out as one move.
+
 On Windows the same notices become `SendInput` calls (`input/windows.rs`): no
 permission to ask, text as Unicode keystrokes, and named keys as virtual keys. Text
 typed while Ctrl, Alt or Win is held goes as the layout's own key, so shortcuts

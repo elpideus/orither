@@ -4,9 +4,12 @@
 //! next session starts without asking. It is kept in [`TOKEN`].
 //!
 //! The bus is blocking, so it lives on a thread of its own and orders reach it over a
-//! channel. Input goes out without waiting for replies, so motion never queues up
-//! behind round trips. The portal answers its requests with `Response` signals,
-//! which the thread looks for while it waits on them.
+//! channel. Each input call waits for the portal's reply before the next goes out:
+//! the portal runs every call on a thread of its own and passes it to the desktop
+//! before it replies, so calls sent without waiting reach the desktop in any order,
+//! and a key released before it was pressed stays down and repeats. Motion that
+//! queues up meanwhile goes out as one move. The portal answers its requests with
+//! `Response` signals, which the thread looks for while it waits on them.
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -23,7 +26,6 @@ use dbus::{
     Message, Path,
     arg::{AppendAll, PropMap, RefArg, Variant},
     blocking::{Connection, stdintf::org_freedesktop_dbus::Properties},
-    channel::Sender as _,
     message::MatchRule,
 };
 use orither_link::PeerId;
@@ -42,6 +44,9 @@ const SESSION: &str = "org.freedesktop.portal.Session";
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Closing happens as Orither quits, which should not wait long on the portal.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long one input call may wait for the portal. It usually answers within a
+/// millisecond; a portal that hangs should cost a keystroke, not the session.
+const INPUT_TIMEOUT: Duration = Duration::from_secs(1);
 const KEYBOARD: u32 = 1;
 const POINTER: u32 = 2;
 /// Asks the desktop to remember the user's answer until they take it back.
@@ -247,11 +252,20 @@ impl Desktop {
             tokens: 0,
         };
         desktop.check();
+        let mut next = None;
         loop {
-            let order = match desktop.patience() {
-                Some(patience) => orders.recv_timeout(patience),
-                None => orders.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            let order = match next.take() {
+                Some(order) => Ok(order),
+                None => match desktop.patience() {
+                    Some(patience) => orders.recv_timeout(patience),
+                    None => orders.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                },
             };
+            let order = order.map(|order| {
+                let (order, after) = coalesce(order, orders);
+                next = after;
+                order
+            });
             match order {
                 Ok(Order::Stop(done)) => {
                     desktop.close();
@@ -498,12 +512,14 @@ impl Desktop {
         }
     }
 
-    /// Sends without waiting for an answer. A session that went away says so with `Closed`.
+    /// Sends one input call and waits until the portal has passed it on, so that the
+    /// next one cannot overtake it. A session that went away says so with `Closed`.
     fn notify(&self, method: &str, arguments: impl AppendAll) {
         let mut message = Message::new_method_call(DESKTOP, DESKTOP_PATH, REMOTE_DESKTOP, method).expect("valid names");
         message.append_all(arguments);
-        message.set_no_reply(true);
-        let _ = self.bus.send(message);
+        if let Err(err) = self.bus.channel().send_with_reply_and_block(message, INPUT_TIMEOUT) {
+            tracing::debug!("{method}: {err}");
+        }
     }
 
     fn inject(&mut self, session: &Path<'static>, input: Input) {
@@ -566,6 +582,27 @@ impl Desktop {
         keys.into_iter().for_each(|code| self.key(session.clone(), code, false));
         buttons.into_iter().for_each(|code| self.button(session.clone(), code, false));
     }
+}
+
+/// Adds up the motion from `first`'s phone that is already waiting behind it, so that
+/// waiting on the portal never lets motion fall behind the finger. Returns the order
+/// to follow now, and the first one that was not motion, to follow after it.
+fn coalesce(first: Order, orders: &Receiver<Order>) -> (Order, Option<Order>) {
+    let Order::Input(peer, Input::Move { mut dx, mut dy }) = first else { return (first, None) };
+    let mut after = None;
+    while let Ok(order) = orders.try_recv() {
+        match order {
+            Order::Input(from, Input::Move { dx: x, dy: y }) if from == peer => {
+                dx += x;
+                dy += y;
+            }
+            order => {
+                after = Some(order);
+                break;
+            }
+        }
+    }
+    (Order::Input(peer, Input::Move { dx, dy }), after)
 }
 
 fn axis(pixels: f64) -> f64 {
@@ -662,6 +699,48 @@ mod tests {
     fn a_finger_scrolls_a_notch_every_fifty_pixels() {
         assert_eq!(axis(50.0), 15.0);
         assert_eq!(axis(-100.0), -30.0);
+    }
+
+    /// The public key of RFC 8032's first Ed25519 test vector.
+    fn phone() -> PeerId {
+        let key = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let bytes: Vec<u8> = (0..32).map(|at| u8::from_str_radix(&key[at * 2..at * 2 + 2], 16).unwrap()).collect();
+        PeerId::from_bytes(&bytes.try_into().unwrap()).unwrap()
+    }
+
+    fn moved(order: &Order) -> Option<(f64, f64)> {
+        match order {
+            Order::Input(_, Input::Move { dx, dy }) => Some((*dx, *dy)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn motion_that_waited_goes_as_one_move_and_keeps_its_place() {
+        let phone = phone();
+        let (tell, orders) = mpsc::channel();
+        tell.send(Order::Input(phone, Input::Move { dx: 2.0, dy: -1.0 })).unwrap();
+        tell.send(Order::Input(phone, Input::Move { dx: 0.5, dy: 4.0 })).unwrap();
+        tell.send(Order::Input(phone, Input::Key { key: Key::Enter, down: None })).unwrap();
+        tell.send(Order::Input(phone, Input::Move { dx: 9.0, dy: 9.0 })).unwrap();
+        let first = orders.recv().unwrap();
+        let (now, after) = coalesce(first, &orders);
+        assert_eq!(moved(&now), Some((2.5, 3.0)));
+        assert!(matches!(after, Some(Order::Input(_, Input::Key { key: Key::Enter, .. }))));
+        // What came after the key is still waiting, in order.
+        assert_eq!(moved(&orders.try_recv().unwrap()), Some((9.0, 9.0)));
+    }
+
+    #[test]
+    fn keys_are_never_merged() {
+        let phone = phone();
+        let (tell, orders) = mpsc::channel();
+        let press = Order::Input(phone, Input::Key { key: Key::Control, down: Some(true) });
+        tell.send(Order::Input(phone, Input::Text("c".into()))).unwrap();
+        let (now, after) = coalesce(press, &orders);
+        assert!(matches!(now, Order::Input(_, Input::Key { key: Key::Control, down: Some(true) })));
+        assert!(after.is_none());
+        assert!(matches!(orders.try_recv().unwrap(), Order::Input(_, Input::Text(_))));
     }
 
     #[test]
