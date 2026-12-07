@@ -141,7 +141,11 @@ CLASSPATH=<apk> app_process / dev.orither.engine.Main <secret>
 The computer starts it with `adb shell` (`helper::ensure_engine`) whenever a phone
 connects. It then keeps running, without the cable, until the phone restarts. The
 app reaches it on loopback port 47183, and both sides prove they hold the secret
-with HMAC-SHA256.
+with HMAC-SHA256. Any app on the phone can connect to that port, or sit on it first,
+so a connection has 5 seconds to prove itself, at most 8 may be proving themselves at
+once, and an accept that fails costs that connection, not the engine. The app's side
+gives each step a time limit too, so a port that never answers fails instead of
+hanging. The engine writes what stops it to `/data/local/tmp/orither/engine.log`.
 
 **An engine survives app reinstalls.** Bump `Protocol.VERSION` whenever engine code
 changes, or the old engine keeps running.

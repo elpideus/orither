@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import java.io.BufferedInputStream
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Socket
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +28,8 @@ class EngineClient(context: Context) {
      */
     val launchCommand: String
         get() = "E=${Main::class.java.name.removeSuffix(".Main")}; pkill -f \"\$E[.]Main\"; " +
-            "CLASSPATH=$apk setsid nohup app_process / \$E.Main ${secret.toHexString()} >/dev/null 2>&1 &"
+            "mkdir -p $WORK_DIR; CLASSPATH=$apk setsid nohup app_process / \$E.Main ${secret.toHexString()} " +
+            ">$WORK_DIR/engine.log 2>&1 &"
 
     /** Whether the engine is running, and speaks this version of the protocol. */
     suspend fun isRunning(): Boolean = withContext(Dispatchers.IO) {
@@ -64,6 +66,8 @@ class EngineClient(context: Context) {
                 val input = BufferedInputStream(socket.getInputStream())
                 Protocol.write(socket.getOutputStream(), JSONObject().put("op", "clipboard"))
                 checked(Protocol.read(input))
+                // Changes come when the user copies, which may be hours apart.
+                socket.soTimeout = 0
                 while (true) changed(Protocol.read(input))
             } finally {
                 cancel.dispose()
@@ -97,6 +101,7 @@ class EngineClient(context: Context) {
         try {
             Protocol.write(socket.getOutputStream(), JSONObject().put("op", "read").put("uri", uri))
             checked(Protocol.read(socket.getInputStream()))
+            socket.soTimeout = 0
             ParcelFileDescriptor.fromSocket(socket)
         } finally {
             socket.close()
@@ -159,6 +164,7 @@ class EngineClient(context: Context) {
             if (uid != null) request.put("uid", uid)
             Protocol.write(socket.getOutputStream(), request)
             checked(Protocol.read(socket.getInputStream()))
+            socket.soTimeout = 0
             ParcelFileDescriptor.fromSocket(socket)
         } finally {
             socket.close()
@@ -172,6 +178,7 @@ class EngineClient(context: Context) {
             val request = JSONObject().put("op", "attach").put("session", session).put("channel", channel)
             Protocol.write(socket.getOutputStream(), request)
             checked(Protocol.read(socket.getInputStream()))
+            socket.soTimeout = 0
             ParcelFileDescriptor.fromSocket(socket)
         } finally {
             socket.close()
@@ -183,12 +190,21 @@ class EngineClient(context: Context) {
         checked(Protocol.read(socket.getInputStream()))
     }
 
+    /**
+     * A proven connection to the engine. Something else may sit on the engine's port and
+     * never answer, so every step has a time limit; streams lift it once they are set up.
+     */
     private fun open(): Socket {
-        val socket = Socket(InetAddress.getLoopbackAddress(), Protocol.PORT)
-        socket.tcpNoDelay = true
-        if (!Handshake.asApp(socket, secret)) {
+        val socket = Socket()
+        try {
+            socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), Protocol.PORT), CONNECT_WITHIN_MS)
+            socket.tcpNoDelay = true
+            socket.soTimeout = HELLO_WITHIN_MS
+            check(Handshake.asApp(socket, secret)) { "something else is using the engine's port" }
+            socket.soTimeout = ANSWER_WITHIN_MS
+        } catch (failed: Exception) {
             socket.close()
-            error("something else is using the engine's port")
+            throw failed
         }
         return socket
     }
@@ -203,6 +219,12 @@ class EngineClient(context: Context) {
         return Handshake.nonce().also(file::writeBytes)
     }
 }
+
+private const val WORK_DIR = "/data/local/tmp/orither"
+private const val CONNECT_WITHIN_MS = 2_000
+private const val HELLO_WITHIN_MS = 5_000
+/** Long enough for the slowest operation, a capture making its display or a phone full of texts. */
+private const val ANSWER_WITHIN_MS = 60_000
 
 /** An app as it runs on the phone, in the task that holds its screens. */
 data class RunningApp(val task: Int, val packageName: String)

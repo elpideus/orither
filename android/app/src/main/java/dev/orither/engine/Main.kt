@@ -5,6 +5,7 @@ import android.net.LocalSocketAddress
 import android.os.Looper
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -12,6 +13,7 @@ import java.net.Socket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -32,7 +34,8 @@ object Main {
         Looper.prepareMainLooper()
         val engine = Engine(args.single().hexToByteArray())
         thread {
-            runCatching { engine.serve() }
+            // Its output goes to engine.log in the work folder, so a stop leaves a trace.
+            runCatching { engine.serve() }.onFailure { it.printStackTrace() }
             Runtime.getRuntime().exit(1)
         }
         Looper.loop()
@@ -46,6 +49,15 @@ private const val BUFFER_SIZE = 64 * 1024
 private const val CONNECT_ATTEMPTS = 200
 private const val CONNECT_DELAY_MS = 25L
 private const val TEXTS_SHOWN = 500
+/**
+ * How long a connection may take to prove it is the app and say what it wants. Any app
+ * on the phone can connect to the port, and one that never speaks must not hold a thread.
+ */
+private const val HELLO_WITHIN_MS = 5_000
+/** Connections still proving themselves, at most; more are closed at once. */
+private const val UNPROVEN_AT_MOST = 8
+/** A pause after accept fails, as when the process runs out of descriptors, before it tries again. */
+private const val ACCEPT_AGAIN_MS = 200L
 /** How long scrcpy may take to make a display once its channels are connected. */
 private const val DISPLAY_WAIT_S = 10L
 private val NEW_DISPLAY = Regex("""New display: .* \(id=(\d+)\)""")
@@ -69,6 +81,7 @@ private class Capture(
 
 private class Engine(private val secret: ByteArray) {
     private val captures = ConcurrentHashMap<String, Capture>()
+    private val unproven = AtomicInteger()
 
     /** scrcpy said the phone refused its touches. It holds until the phone restarts, which ends the engine. */
     @Volatile private var touchRefused = false
@@ -85,16 +98,39 @@ private class Engine(private val secret: ByteArray) {
         LOG.delete()
         ServerSocket(Protocol.PORT, 16, InetAddress.getLoopbackAddress()).use { server ->
             while (true) {
-                val client = server.accept()
-                thread(isDaemon = true) { runCatching { client.use(::handle) } }
+                // Running out of descriptors or threads costs one connection, never the engine.
+                val client = try {
+                    server.accept()
+                } catch (failed: IOException) {
+                    if (server.isClosed) throw failed
+                    Thread.sleep(ACCEPT_AGAIN_MS)
+                    continue
+                }
+                if (unproven.incrementAndGet() > UNPROVEN_AT_MOST) {
+                    unproven.decrementAndGet()
+                    runCatching { client.close() }
+                    continue
+                }
+                val started = runCatching { thread(isDaemon = true) { runCatching { client.use(::handle) } } }
+                if (started.isFailure) {
+                    unproven.decrementAndGet()
+                    runCatching { client.close() }
+                }
             }
         }
     }
 
     private fun handle(client: Socket) {
         client.tcpNoDelay = true
-        if (!Handshake.asEngine(client, secret)) return
-        val request = Protocol.read(client.getInputStream())
+        client.soTimeout = HELLO_WITHIN_MS
+        val request = try {
+            if (!Handshake.asEngine(client, secret)) return
+            Protocol.read(client.getInputStream())
+        } finally {
+            unproven.decrementAndGet()
+        }
+        // Proven: some operations take a while, and some keep the connection while they run.
+        client.soTimeout = 0
         val reply = JSONObject()
         val output = client.getOutputStream()
         runCatching {
