@@ -44,7 +44,14 @@ function watch() {
   if (watching) return;
   watching = true;
   void invoke<PeerStatus[]>("peers").then(peers.set);
-  void listen<PeerStatus[]>("peers", (event) => peers.set(event.payload));
+  // A list like the one shown changes nothing, and would draw every phone's parts again.
+  let last = "";
+  void listen<PeerStatus[]>("peers", (event) => {
+    const now = JSON.stringify(event.payload);
+    if (now === last) return;
+    last = now;
+    peers.set(event.payload);
+  });
   void invoke<string | null>("selected").then((id) => chosen.get() === undefined && chosen.set(id ?? null));
 }
 

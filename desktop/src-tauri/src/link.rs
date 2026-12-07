@@ -74,6 +74,12 @@ impl Link {
 async fn route_events(app: AppHandle, mut events: UnboundedReceiver<Event>) {
     while let Some(event) = events.recv().await {
         let link = app.state::<Link>();
+        // Only these change the list of phones. The rest, such as each move of a finger
+        // on the phone's trackpad, would have the whole UI drawn again for nothing.
+        let peers_changed = matches!(
+            event,
+            Event::Paired(_) | Event::Unpaired(_) | Event::Connected(_) | Event::Disconnected(_) | Event::Route { .. }
+        );
         match event {
             Event::Connected(peer) => {
                 if let Some(session) = link.node.session(&peer.id) {
@@ -107,7 +113,9 @@ async fn route_events(app: AppHandle, mut events: UnboundedReceiver<Event>) {
             Event::Paired(_) => crate::autostart::enable_once(&app),
             Event::Unpaired(_) | Event::Route { .. } => {}
         }
-        let _ = app.emit("peers", link.node.peers());
+        if peers_changed {
+            let _ = app.emit("peers", link.node.peers());
+        }
     }
 }
 
