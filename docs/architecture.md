@@ -146,7 +146,9 @@ The computer starts it with `adb shell` (`helper::ensure_engine`) whenever a pho
 connects. It finds the phone on USB by its model and then by its install, since phones
 of one model look alike to adb: the launch command names the APK's path, which Android
 picks at random for each install, and `pm path dev.orither` must list it, or the
-command, which first stops any engine, could reach another phone. It then keeps running without the cable, until adbd stops: see "When the
+command, which first stops any engine, could reach another phone. USB setup checks the
+same way that a phone already linked is the one on the cable before it takes it for
+that phone (`setup.rs` `linked`). It then keeps running without the cable, until adbd stops: see "When the
 engine dies" below. The app reaches it on loopback port 47183, and both sides prove they hold the secret
 with HMAC-SHA256. Any app on the phone can connect to that port, or sit on it first,
 so a connection has 5 seconds to prove itself, at most 8 may be proving themselves at

@@ -191,7 +191,7 @@ impl Setup {
 
     /// Links the phone to this computer through a pairing link opened on it, unless it is linked already.
     async fn link(&self, serial: &str, model: &str, invite: Option<String>) -> Result<Session> {
-        if let Some(session) = self.linked(model).await {
+        if let Some(session) = self.linked(serial, model).await {
             return Ok(session);
         }
         let known: HashSet<String> = self.phone.node.peers().into_iter().map(|status| status.peer.id.to_string()).collect();
@@ -215,7 +215,7 @@ impl Setup {
             // for one until it gave up.
             if checked.elapsed() >= RECHECK_LINKED {
                 checked = Instant::now();
-                if let Some(session) = self.linked(model).await {
+                if let Some(session) = self.linked(serial, model).await {
                     return Ok(session);
                 }
             }
@@ -227,12 +227,19 @@ impl Setup {
         bail!("The phone did not link. Make sure it is online, then try again.")
     }
 
-    /// The connected phone that is this model, if one is linked already.
-    async fn linked(&self, model: &str) -> Option<Session> {
+    /// The connected phone that is the one on USB as `serial`, if it is linked already. Phones of
+    /// one model look alike, so a linked phone of this model counts only if it has the very
+    /// install of Orither that is on `serial`; otherwise setup would link, start and allow
+    /// everything on another phone.
+    async fn linked(&self, serial: &str, model: &str) -> Option<Session> {
         for status in self.phone.node.peers().into_iter().filter(|status| status.online) {
             let Some(session) = self.phone.node.session(&status.peer.id) else { continue };
             let Ok(about) = session.call("helper", "status", json!({})).await else { continue };
-            if about["model"].as_str().is_some_and(|theirs| theirs.replace(' ', "_") == model.replace(' ', "_")) {
+            if !about["model"].as_str().is_some_and(|theirs| theirs.replace(' ', "_") == model.replace(' ', "_")) {
+                continue;
+            }
+            let launch = about["launch"].as_str().unwrap_or_default();
+            if helper::installed_on(serial, launch).await.unwrap_or(false) {
                 return Some(session);
             }
         }

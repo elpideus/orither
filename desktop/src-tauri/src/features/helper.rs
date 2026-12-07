@@ -208,21 +208,22 @@ enum Usb {
 async fn usb(model: &str, launch: &str) -> Result<Usb> {
     let listed = adb(&["devices", "-l"]).await?;
     let (candidates, asking) = find(&String::from_utf8_lossy(&listed.stdout), model);
-    let apk = apk_of(launch);
     for serial in &candidates {
-        let installed = match apk {
-            Some(apk) => {
-                let said = adb(&["-s", serial, "shell", "pm", "path", PACKAGE]).await?;
-                has_install(&String::from_utf8_lossy(&said.stdout), apk)
-            }
-            // A launch command without a path is not one this computer knows: only trust a lone phone.
-            None => candidates.len() == 1,
-        };
+        // A launch command without a path is not one this computer knows: only trust a lone phone.
+        let installed = if apk_of(launch).is_some() { installed_on(serial, launch).await? } else { candidates.len() == 1 };
         if installed {
             return Ok(Usb::Ready(serial.clone()));
         }
     }
     Ok(if asking { Usb::Unauthorized } else { Usb::Absent })
+}
+
+/// Whether the phone on USB as `serial` has the install of Orither that `launch`, a linked
+/// phone's launch command, starts the engine from: whether that linked phone is this one.
+pub async fn installed_on(serial: &str, launch: &str) -> Result<bool> {
+    let Some(apk) = apk_of(launch) else { return Ok(false) };
+    let said = adb(&["-s", serial, "shell", "pm", "path", PACKAGE]).await?;
+    Ok(has_install(&String::from_utf8_lossy(&said.stdout), apk))
 }
 
 const PACKAGE: &str = "dev.orither";
