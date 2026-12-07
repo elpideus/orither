@@ -1,15 +1,22 @@
 //! Starts the phone's helper, the part of Orither that runs there with adb's rights,
-//! whenever it is not running. Only adb can start it. With the phone plugged in that
-//! is one command. Without a cable the phone opens Android's wireless debugging for a
-//! moment and this computer's adb reaches it through the link, so a phone that
-//! restarted far from its computer comes back without anyone plugging it in.
+//! whenever it is not running, and keeps it running. Only adb can start it. With the
+//! phone plugged in that is one command. Without a cable the phone opens Android's
+//! wireless debugging for a moment and this computer's adb reaches it through the link,
+//! so a phone that restarted far from its computer comes back without anyone plugging
+//! it in.
+//!
+//! The helper dies whenever the phone's adbd stops, as it does when another computer
+//! switches USB debugging to Wi-Fi or authorizations are revoked. The phone notices at
+//! once and says why (`helper/lost`), and this computer starts it again, trying for as
+//! long as the phone stays connected.
 
 use std::{
     collections::HashMap,
-    fmt,
+    env, fmt,
     net::Ipv4Addr,
+    path::PathBuf,
     process::Output,
-    sync::Arc,
+    sync::{Arc, Mutex as Shared},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -17,11 +24,15 @@ use anyhow::{Result, bail};
 use orither_link::{PeerId, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tauri::async_runtime;
+use sha2::{Digest, Sha256};
+use tauri::async_runtime::{self, JoinHandle};
 use tokio::{
     net::TcpListener,
-    sync::Mutex,
-    time::{Instant, sleep},
+    sync::{
+        Mutex,
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    },
+    time::{Instant, sleep, timeout},
 };
 
 use super::{Feature, Phone};
@@ -31,23 +42,38 @@ const STARTS_IN: Duration = Duration::from_secs(2);
 /// How long the phone may take to accept this computer's key over the network.
 const ONLINE_WITHIN: Duration = Duration::from_secs(15);
 const ONLINE_CHECK: Duration = Duration::from_millis(500);
-/// A phone that has just restarted may not be on Wi-Fi yet.
-const RETRY_EVERY: Duration = Duration::from_secs(60);
-const ATTEMPTS: u32 = 15;
-/// Android forgets a computer's adb key after seven days without contact, and a
-/// restarted phone would then have no way back to its helper.
-const REFRESH_AFTER: Duration = Duration::from_secs(4 * 24 * 60 * 60);
+/// After a failure worth waiting out, such as a phone not on Wi-Fi yet, the first retry
+/// comes after this, and each next one waits twice as long, up to [`LAST_RETRY`].
+const FIRST_RETRY: Duration = Duration::from_secs(10);
+const LAST_RETRY: Duration = Duration::from_secs(10 * 60);
+/// While the person has to do something first, such as plug the phone in, the cable is
+/// looked for this often. Nothing reaches the phone for it.
+const LOOK_FOR_USB: Duration = Duration::from_secs(20);
+/// A phone that says when its helper dies is asked anyway now and then, in case it could not.
+const ASK_ANYWAY: Duration = Duration::from_secs(5 * 60);
+/// An older phone says nothing, so it is asked more often.
+const ASK_OLD_PHONE: Duration = Duration::from_secs(30);
+/// When this computer last reached each phone over USB, which is what keeps Android from
+/// forgetting its key: connections over Wi-Fi do not count.
 const CONTACT: &str = "helper-contact";
+/// The last of each phone's helper deaths that the person heard about, by its time.
+const EXPLAINED: &str = "helper-explained";
+/// Android's own limit, when the phone keeps it: a key lapses 7 days after its last USB use.
+const DEFAULT_KEY_TIMEOUT_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
 const NEEDS_USB: &str =
     "Connect your phone to this computer with a USB cable once, so that Orither can start its helper on it.";
 const NEEDS_TRUST: &str = "Allow USB debugging on your phone, with Always allow from this computer ticked.";
 const NEEDS_WIFI: &str = "Connect your phone to Wi-Fi, so that Orither can start its helper without a cable.";
-const NEEDS_KEY: &str =
-    "Your phone no longer knows this computer. Connect it with a USB cable once and allow USB debugging.";
+const NEEDS_KEY: &str = "Your phone no longer knows this computer. Plug it into this computer once and allow USB debugging, with Always allow ticked.";
+const REVOKED: &str = "Your phone no longer knows this computer: its USB debugging authorizations were revoked. Plug it into this computer once and allow USB debugging, with Always allow ticked.";
+const EXPIRED: &str = "Your phone forgot this computer, as Android does 7 days after the cable was last used. Plug it into this computer once and allow USB debugging.";
+const TEMPORARY: &str = "Your phone allowed this computer only until USB debugging restarted, as Always allow was not ticked. Plug it into this computer once and allow USB debugging, with Always allow from this computer ticked.";
 const UNREACHABLE: &str = "Your phone's wireless debugging did not answer.";
 const NOT_ALLOWED: &str = "Wireless debugging was not allowed on your phone's network.";
 const UNFAMILIAR: &str = "Your phone is on a network it has not used for this before.";
+const DEVELOPER_OFF: &str =
+    "Developer options are off on your phone. Turn them on again, with USB debugging, so that Orither can start its helper.";
 const DID_NOT_START: &str = "The helper did not start on your phone.";
 
 /// One start at a time, since each one goes through the same adb and the same phone.
@@ -72,6 +98,27 @@ struct Status {
     model: String,
     /// Whether the phone can open its wireless debugging.
     recovers: bool,
+    /// Whether the phone says when its helper dies. Older phones do not.
+    #[serde(default)]
+    watches: bool,
+    /// Why the helper last stopped, when that was recent.
+    #[serde(default)]
+    stopped: Option<Stopped>,
+}
+
+/// Why the phone's helper stopped, as the phone saw it (`helper/lost`, and `stopped` in `helper/status`).
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+struct Stopped {
+    /// One of the phone's `Why` ids.
+    why: String,
+    /// When, in milliseconds since 1970.
+    at: u64,
+    /// `adb_allowed_connection_time` before it stopped: empty for Android's default, 0 for never.
+    #[serde(default)]
+    timeout: String,
+    /// The keys adbd kept before it stopped, by fingerprint.
+    #[serde(default)]
+    keys: Vec<String>,
 }
 
 async fn status(session: &Session) -> Result<Status> {
@@ -87,26 +134,42 @@ enum Opened {
     Unreachable,
     Denied,
     Unfamiliar,
+    Developer,
 }
 
 /// Starts the helper on the phone, unless it is running already.
 pub async fn ensure_engine(phone: &Phone, session: &Session) -> Result<()> {
     let _alone = STARTING.lock().await;
     let status = status(session).await?;
+    start(phone, session, &status).await
+}
+
+/// Starts the helper as `status` found it, under [`STARTING`].
+async fn start(phone: &Phone, session: &Session, status: &Status) -> Result<()> {
     if status.running {
         return Ok(());
     }
-    match usb(&status.model).await {
-        Ok(Usb::Ready(serial)) => shell(&serial, &status.launch).await?,
+    let found = usb(&status.model).await;
+    match found {
+        Ok(Usb::Ready(serial)) => {
+            shell(&serial, &status.launch).await?;
+            touched(phone, &session.peer());
+        }
         _ if status.recovers => {
             let woke = async {
-                let port = open(session, false).await?;
+                let port = open(session).await?;
                 phone.tell_ui("helper", "waking", json!({}));
                 through_link(session, port, Some(&status.launch)).await
             }
             .await;
             phone.tell_ui("helper", "woke", json!({}));
-            woke?;
+            if let Err(err) = woke {
+                // Refused over Wi-Fi with a phone asking on USB: it is likely this one, plugged in to fix that.
+                if matches!(found, Ok(Usb::Unauthorized)) && err.to_string() == NEEDS_KEY {
+                    bail!(NEEDS_TRUST);
+                }
+                return Err(err);
+            }
         }
         Ok(Usb::Unauthorized) => bail!(NEEDS_TRUST),
         Ok(Usb::Absent) => bail!(NEEDS_USB),
@@ -114,9 +177,8 @@ pub async fn ensure_engine(phone: &Phone, session: &Session) -> Result<()> {
     }
     sleep(STARTS_IN).await;
     if !self::status(session).await?.running {
-        bail!(DID_NOT_START);
+        bail!(Later(DID_NOT_START));
     }
-    touched(phone, &session.peer());
     Ok(())
 }
 
@@ -165,10 +227,9 @@ fn find(listed: &str, model: &str) -> Usb {
     found
 }
 
-/// Has the phone open its wireless debugging, and returns the port it is on. A
-/// `quiet` open gives up rather than have Android ask the user anything.
-async fn open(session: &Session, quiet: bool) -> Result<u16> {
-    let opened = session.call("helper", "open", json!({ "quiet": quiet })).await?;
+/// Has the phone open its wireless debugging, and returns the port it is on.
+async fn open(session: &Session) -> Result<u16> {
+    let opened = session.call("helper", "open", json!({ "quiet": false })).await?;
     match serde_json::from_value(opened)? {
         Opened::Ready { port } => Ok(port),
         Opened::Permission => bail!(NEEDS_USB),
@@ -176,6 +237,7 @@ async fn open(session: &Session, quiet: bool) -> Result<u16> {
         Opened::Unreachable => bail!(Later(UNREACHABLE)),
         Opened::Denied => bail!(NOT_ALLOWED),
         Opened::Unfamiliar => bail!(UNFAMILIAR),
+        Opened::Developer => bail!(DEVELOPER_OFF),
     }
 }
 
@@ -216,16 +278,50 @@ async fn carry(listener: TcpListener, session: Session, port: u16) {
     }
 }
 
-/// Connects adb, and waits for the phone to accept this computer's key.
-async fn log_in(serial: &str) -> Result<()> {
-    let connected = adb(&["connect", serial]).await?;
-    let said = String::from_utf8_lossy(&connected.stdout);
-    if said.contains("authenticate") {
-        bail!(NEEDS_KEY);
+/// What `adb connect` said about the phone's adbd through the link.
+#[derive(Debug, PartialEq)]
+enum Connect {
+    Connected,
+    /// adbd refused this computer's key over TLS.
+    Refused,
+    Failed,
+}
+
+/// Reads `adb connect`. Older adb says it failed to authenticate. adb 37 says only "failed to
+/// connect to <serial>", with no reason after it, as adbd ends the TLS handshake: a failure to
+/// reach the address itself names a reason, and the address is this computer's own listener,
+/// which always answers.
+fn connect_said(said: &str, serial: &str) -> Connect {
+    let said = said.trim();
+    if said.contains("connected to") && !said.contains("failed") {
+        Connect::Connected
+    } else if said.contains("authenticate") || said == format!("failed to connect to {serial}") {
+        Connect::Refused
+    } else {
+        Connect::Failed
     }
-    if !said.contains("connected to") {
-        tracing::debug!("adb connect: {}", said.trim());
-        bail!(Later(UNREACHABLE));
+}
+
+/// Connects adb, and waits for the phone to accept this computer's key. A phone that refuses
+/// it over TLS no longer knows this computer, and only the cable fixes that.
+async fn log_in(serial: &str) -> Result<()> {
+    let mut refusals = 0;
+    loop {
+        let connected = adb(&["connect", serial]).await?;
+        let said = String::from_utf8_lossy(&connected.stdout);
+        match connect_said(&said, serial) {
+            Connect::Connected => break,
+            // Twice, so that one handshake cut short by a slow link is not taken for a refusal.
+            Connect::Refused if refusals == 0 => {
+                refusals += 1;
+                sleep(ONLINE_CHECK).await;
+            }
+            Connect::Refused => bail!(NEEDS_KEY),
+            Connect::Failed => {
+                tracing::debug!("adb connect: {}", said.trim());
+                bail!(Later(UNREACHABLE));
+            }
+        }
     }
     let deadline = Instant::now() + ONLINE_WITHIN;
     while Instant::now() < deadline {
@@ -242,7 +338,7 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
-/// When this computer's key last reached each phone, in seconds since 1970.
+/// When this computer last reached each phone over USB, in seconds since 1970.
 fn contacts(phone: &Phone) -> HashMap<String, u64> {
     preferences::read(&phone.app, CONTACT).unwrap_or_default()
 }
@@ -253,46 +349,203 @@ fn touched(phone: &Phone, peer: &PeerId) {
     preferences::write(&phone.app, CONTACT, &contacts);
 }
 
-/// Uses this computer's key once more, if it has gone unused for a while.
-async fn refresh(phone: &Phone, session: &Session) -> Result<()> {
-    let last = contacts(phone).get(&session.peer().to_string()).copied().unwrap_or(0);
-    if now().saturating_sub(last) < REFRESH_AFTER.as_secs() {
-        return Ok(());
-    }
-    let _alone = STARTING.lock().await;
-    let status = status(session).await?;
-    if !status.recovers {
-        return Ok(());
-    }
-    if !matches!(usb(&status.model).await?, Usb::Ready(_)) {
-        let port = open(session, true).await?;
-        through_link(session, port, None).await?;
-    }
-    touched(phone, &session.peer());
-    Ok(())
+/// The file adb keeps this computer's public key in, under the home folder. adb 37 takes
+/// it from there even with `ANDROID_USER_HOME` set.
+fn key_file() -> Option<PathBuf> {
+    let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    Some(PathBuf::from(home).join(".android").join("adbkey.pub"))
 }
 
-/// Starts the helper once the phone connects, trying again for a while if the
-/// phone is not ready for it yet.
-async fn wake(phone: Phone, session: Session) {
-    for attempt in 1..=ATTEMPTS {
-        let err = match ensure_engine(&phone, &session).await {
-            Ok(()) => match refresh(&phone, &session).await {
-                Ok(()) => return,
-                Err(err) => return tracing::debug!("the adb key was not refreshed: {err:#}"),
-            },
-            Err(err) => err,
+/// This computer's adb key, named the way the phone names the keys it keeps.
+fn own_key() -> Option<String> {
+    let text = std::fs::read_to_string(key_file()?).ok()?;
+    Some(fingerprint(text.split_whitespace().next()?))
+}
+
+fn fingerprint(key: &str) -> String {
+    Sha256::digest(key.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Says why the phone stopped knowing this computer, when its helper stopped: `stopped`
+/// is what the phone said then, `last_usb` when this computer last reached it by cable.
+fn refused(stopped: Option<&Stopped>, mine: Option<&str>, last_usb: Option<u64>, now_secs: u64) -> &'static str {
+    let Some(stopped) = stopped else { return NEEDS_KEY };
+    if let Some(mine) = mine {
+        // Kept keys are those allowed with Always allow. Others last until adbd restarts.
+        if !stopped.keys.is_empty() && !stopped.keys.iter().any(|key| key == mine) {
+            return TEMPORARY;
+        }
+    }
+    let limit = match stopped.timeout.trim() {
+        "0" => return REVOKED,
+        "" => DEFAULT_KEY_TIMEOUT_MS,
+        set => set.parse().unwrap_or(DEFAULT_KEY_TIMEOUT_MS),
+    };
+    match last_usb {
+        Some(last) if (last + limit / 1000) < now_secs => EXPIRED,
+        Some(_) => REVOKED,
+        None => NEEDS_KEY,
+    }
+}
+
+/// Why the helper stopped, in words.
+fn words(why: &str) -> &'static str {
+    match why {
+        "developer-options" => "Developer options were turned off on your phone, which turns USB debugging off.",
+        "usb-debugging" => "USB debugging was turned off on your phone.",
+        "tcpip" => "A computer switched your phone's USB debugging to Wi-Fi (adb tcpip), which restarts it.",
+        "usb" => "A computer switched your phone's USB debugging back to USB (adb usb), which restarts it.",
+        "usb-mode" => "Your phone's USB mode changed, which restarts USB debugging on it.",
+        "restarted" => "USB debugging restarted on your phone, as it does when its authorizations are revoked or it is turned off and on.",
+        "stopped" => "It stopped by itself.",
+        _ => "USB debugging stopped on your phone.",
+    }
+}
+
+/// Why the helper stopped, as the phone guesses the moment it dies. That adbd restarted is only
+/// sure once the next helper has looked, so the guess says "most likely".
+fn guessed(why: &str) -> &'static str {
+    match why {
+        "restarted" => "Most likely USB debugging restarted on your phone, as it does when another computer switches it to Wi-Fi, when its authorizations are revoked, or when it is turned off and on.",
+        why => words(why),
+    }
+}
+
+/// What the person hears once the helper runs again after `stopped`.
+fn back(stopped: &Stopped) -> String {
+    let words = words(&stopped.why);
+    if stopped.why == "usb-debugging" {
+        format!("{words} Orither turned it on again, as its helper needs it.")
+    } else {
+        words.to_owned()
+    }
+}
+
+/// What the phone said, which the helper's supervisor acts on.
+enum Heard {
+    Lost(Stopped),
+    /// Something changed that may let a start work now, such as the person allowing Wireless
+    /// debugging after the phone stopped waiting, or turning Developer options back on.
+    Retry,
+}
+
+/// What the supervisor is waiting for.
+#[derive(Debug, PartialEq)]
+enum Next {
+    /// The helper runs: until the phone says it stopped.
+    Running,
+    /// Something worth waiting out: try again after this long.
+    Retry(Duration),
+    /// The person has to do something first, such as plug the phone in.
+    Person,
+}
+
+/// The wait after `failures` failures in a row that are worth waiting out.
+fn backoff(failures: u32) -> Duration {
+    FIRST_RETRY.saturating_mul(1 << failures.min(16)).min(LAST_RETRY)
+}
+
+/// Keeps the phone's helper running for as long as `session` lasts: starts it, and again
+/// whenever the phone says it stopped, waiting out failures with a growing pause and no end.
+async fn supervise(phone: Phone, session: Session, mut heard: UnboundedReceiver<Heard>) {
+    let peer = session.peer();
+    let mine = own_key();
+    let mut failures = 0;
+    let mut next = Next::Retry(Duration::ZERO);
+    let mut model: Option<String> = None;
+    let mut watches = false;
+    // The newest death the phone told of, which explains a refusal, and the last one explained.
+    let mut stopped: Option<Stopped> = None;
+    let mut told: Option<String> = None;
+    while session.is_alive() {
+        let wait = match next {
+            Next::Running => if watches { ASK_ANYWAY } else { ASK_OLD_PHONE },
+            Next::Retry(wait) => wait,
+            Next::Person => LOOK_FOR_USB,
         };
-        if err.is::<Later>() && attempt < ATTEMPTS && session.is_alive() {
-            sleep(RETRY_EVERY).await;
-            continue;
+        let kicked = match timeout(wait, heard.recv()).await {
+            Ok(Some(Heard::Lost(lost))) => {
+                stopped = Some(lost);
+                true
+            }
+            Ok(Some(Heard::Retry)) => true,
+            Ok(None) => return,
+            Err(_) => false,
+        };
+        // Waiting on the person: only the cable can change that, and looking costs the phone nothing.
+        if next == Next::Person && !kicked {
+            let on_usb = match &model {
+                Some(model) => matches!(usb(model).await, Ok(Usb::Ready(_) | Usb::Unauthorized)),
+                None => false,
+            };
+            if !on_usb {
+                continue;
+            }
         }
-        tracing::debug!("the helper did not start: {err:#}");
-        // Only a phone that was set up to come back without the cable expects to.
-        if status(&session).await.is_ok_and(|status| status.recovers) {
-            phone.tell_ui("helper", "failed", json!({ "error": format!("{err:#}") }));
+        let attempt = async {
+            let _alone = STARTING.lock().await;
+            let status = status(&session).await?;
+            let result = start(&phone, &session, &status).await;
+            Ok::<_, anyhow::Error>((status, result))
         }
-        return;
+        .await;
+        let (status, result) = match attempt {
+            Ok(done) => done,
+            // The phone did not answer: the session is going, or about to.
+            Err(err) => {
+                tracing::debug!("the helper's status: {err:#}");
+                next = Next::Retry(backoff(failures));
+                failures += 1;
+                continue;
+            }
+        };
+        model = Some(status.model.clone());
+        watches = status.watches;
+        if let Some(latest) = status.stopped.clone()
+            && stopped.as_ref().is_none_or(|known| known.at <= latest.at)
+        {
+            stopped = Some(latest);
+        }
+        match result {
+            Ok(()) => {
+                failures = 0;
+                told = None;
+                next = Next::Running;
+                // Says why it had stopped, once, with the phone's better answer now that it runs.
+                let after = match status.running {
+                    true => status.stopped,
+                    false => self::status(&session).await.ok().and_then(|now| now.stopped),
+                };
+                if let Some(after) = after.or_else(|| stopped.clone()) {
+                    let mut explained: HashMap<String, u64> = preferences::read(&phone.app, EXPLAINED).unwrap_or_default();
+                    if explained.get(&peer.to_string()) != Some(&after.at) {
+                        explained.insert(peer.to_string(), after.at);
+                        preferences::write(&phone.app, EXPLAINED, &explained);
+                        phone.tell_ui("helper", "back", json!({ "why": back(&after) }));
+                    }
+                }
+            }
+            Err(err) if err.is::<Later>() => {
+                tracing::debug!("the helper did not start, trying again: {err:#}");
+                next = Next::Retry(backoff(failures));
+                failures += 1;
+            }
+            Err(err) => {
+                let mut error = format!("{err:#}");
+                if error == NEEDS_KEY {
+                    let last_usb = contacts(&phone).get(&peer.to_string()).copied();
+                    error = refused(stopped.as_ref(), mine.as_deref(), last_usb, now()).to_owned();
+                }
+                tracing::debug!("the helper did not start: {error}");
+                // Only a phone that was set up to come back without the cable, or one whose helper
+                // just stopped, expects to hear of it.
+                if (status.recovers || stopped.is_some()) && told.as_deref() != Some(&error) {
+                    phone.tell_ui("helper", "failed", json!({ "error": error }));
+                }
+                told = Some(error);
+                next = Next::Person;
+            }
+        }
     }
 }
 
@@ -302,23 +555,33 @@ async fn rehearse(phone: Phone) {
     let Ok(session) = phone.session() else { return };
     let _alone = STARTING.lock().await;
     phone.tell_ui("helper", "rehearsing", json!({}));
-    let reached = async { through_link(&session, open(&session, false).await?, None).await }.await;
+    let reached = async { through_link(&session, open(&session).await?, None).await }.await;
     match reached {
-        Ok(()) => {
-            touched(&phone, &session.peer());
-            phone.tell_ui("helper", "rehearsed", json!({}));
-        }
+        Ok(()) => phone.tell_ui("helper", "rehearsed", json!({})),
         Err(err) => phone.tell_ui("helper", "failed", json!({ "error": format!("{err:#}") })),
     }
 }
 
+/// Each connected phone's supervisor, and how to reach it.
+struct Supervisor {
+    heard: UnboundedSender<Heard>,
+    task: JoinHandle<()>,
+}
+
 pub struct Helper {
     phone: Phone,
+    supervisors: Shared<HashMap<PeerId, Supervisor>>,
 }
 
 impl Helper {
     pub fn new(phone: Phone) -> Arc<dyn Feature> {
-        Arc::new(Self { phone })
+        Arc::new(Self { phone, supervisors: Shared::new(HashMap::new()) })
+    }
+
+    fn tell(&self, peer: &PeerId, heard: Heard) {
+        if let Some(supervisor) = self.supervisors.lock().unwrap().get(peer) {
+            let _ = supervisor.heard.send(heard);
+        }
     }
 }
 
@@ -330,14 +593,34 @@ impl Feature for Helper {
 
     /// Other features lean on the helper, so it should not wait to be needed.
     fn connected(&self, session: &Session) {
-        async_runtime::spawn(wake(self.phone.clone(), session.clone()));
+        let (heard, hearing) = unbounded_channel();
+        let task = async_runtime::spawn(supervise(self.phone.clone(), session.clone(), hearing));
+        let replaced = self.supervisors.lock().unwrap().insert(session.peer(), Supervisor { heard, task });
+        if let Some(old) = replaced {
+            old.task.abort();
+        }
     }
 
-    fn notice(&self, _peer: &PeerId, method: &str, _body: &Value) -> bool {
-        if method != "ready" {
-            return false;
+    fn disconnected(&self, peer: &PeerId) {
+        if let Some(gone) = self.supervisors.lock().unwrap().remove(peer) {
+            gone.task.abort();
         }
-        async_runtime::spawn(rehearse(self.phone.clone()));
+    }
+
+    fn notice(&self, peer: &PeerId, method: &str, body: &Value) -> bool {
+        match method {
+            "ready" => {
+                async_runtime::spawn(rehearse(self.phone.clone()));
+            }
+            "lost" => {
+                let Ok(stopped) = serde_json::from_value::<Stopped>(body.clone()) else { return true };
+                tracing::info!("the phone's helper stopped: {}", stopped.why);
+                self.phone.tell_ui("helper", "lost", json!({ "why": guessed(&stopped.why) }));
+                self.tell(peer, Heard::Lost(stopped));
+            }
+            "retry" => self.tell(peer, Heard::Retry),
+            _ => return false,
+        }
         true
     }
 }
@@ -368,7 +651,7 @@ mod tests {
     fn every_answer_to_open_is_understood() {
         let ready: Opened = serde_json::from_value(json!({ "state": "ready", "port": 37099 })).unwrap();
         assert!(matches!(ready, Opened::Ready { port: 37099 }));
-        for state in ["permission", "wifi", "unreachable", "denied", "unfamiliar"] {
+        for state in ["permission", "wifi", "unreachable", "denied", "unfamiliar", "developer"] {
             assert!(serde_json::from_value::<Opened>(json!({ "state": state })).is_ok(), "{state}");
         }
     }
@@ -376,6 +659,80 @@ mod tests {
     #[test]
     fn only_some_failures_are_worth_waiting_out() {
         assert!(anyhow::anyhow!(Later(NEEDS_WIFI)).is::<Later>());
+        assert!(anyhow::anyhow!(Later(DID_NOT_START)).is::<Later>());
         assert!(!anyhow::anyhow!(NOT_ALLOWED).is::<Later>());
+        assert!(!anyhow::anyhow!(DEVELOPER_OFF).is::<Later>());
+    }
+
+    #[test]
+    fn a_refused_key_is_told_from_a_failed_connection() {
+        let serial = "127.0.0.1:36391";
+        assert_eq!(connect_said("connected to 127.0.0.1:36391\n", serial), Connect::Connected);
+        // adb 37.0.1, as adbd's TLS refused the key on the Android 16 emulator.
+        assert_eq!(connect_said("failed to connect to 127.0.0.1:36391\n", serial), Connect::Refused);
+        assert_eq!(connect_said("failed to authenticate to 127.0.0.1:36391", serial), Connect::Refused);
+        assert_eq!(connect_said("failed to connect to '127.0.0.1:36391': Connection refused", serial), Connect::Failed);
+        assert_eq!(connect_said("", serial), Connect::Failed);
+    }
+
+    #[test]
+    fn retries_slow_down_but_never_end() {
+        assert_eq!(backoff(0), FIRST_RETRY);
+        assert_eq!(backoff(1), FIRST_RETRY * 2);
+        assert_eq!(backoff(40), LAST_RETRY);
+        assert_eq!(backoff(u32::MAX), LAST_RETRY);
+    }
+
+    #[test]
+    fn an_older_phone_still_reads_as_a_status() {
+        let old = json!({ "running": true, "launch": "x", "model": "POCO F7", "recovers": true });
+        let status: Status = serde_json::from_value(old).unwrap();
+        assert!(!status.watches && status.stopped.is_none());
+        let new = json!({ "running": false, "launch": "x", "model": "m", "recovers": true, "watches": true,
+            "stopped": { "why": "tcpip", "at": 5, "timeout": "", "keys": ["ab"] } });
+        let status: Status = serde_json::from_value(new).unwrap();
+        assert_eq!(status.stopped.unwrap().why, "tcpip");
+    }
+
+    #[test]
+    fn a_refusal_after_a_death_says_why() {
+        let day = 24 * 60 * 60;
+        let now = 100 * day;
+        let stopped = |timeout: &str, keys: &[&str]| Stopped {
+            why: "restarted".into(),
+            at: 0,
+            timeout: timeout.into(),
+            keys: keys.iter().map(|key| key.to_string()).collect(),
+        };
+        // Without a death to go by, or a cable ever used, it cannot tell.
+        assert_eq!(refused(None, Some("mine"), Some(now), now), NEEDS_KEY);
+        assert_eq!(refused(Some(&stopped("", &["mine"])), Some("mine"), None, now), NEEDS_KEY);
+        // A key that was not kept lasts only until adbd restarts.
+        assert_eq!(refused(Some(&stopped("", &["other"])), Some("mine"), Some(now), now), TEMPORARY);
+        // Never forgotten, so revoked.
+        assert_eq!(refused(Some(&stopped("0", &["mine"])), Some("mine"), Some(now - 30 * day), now), REVOKED);
+        // Forgotten after Android's 7 days, or the phone's own limit.
+        assert_eq!(refused(Some(&stopped("", &["mine"])), Some("mine"), Some(now - 8 * day), now), EXPIRED);
+        assert_eq!(refused(Some(&stopped("", &["mine"])), Some("mine"), Some(now - 2 * day), now), REVOKED);
+        let hour_ms = 60 * 60 * 1000;
+        assert_eq!(refused(Some(&stopped(&hour_ms.to_string(), &["mine"])), Some("mine"), Some(now - 2 * 3600), now), EXPIRED);
+        // An empty list may only mean the phone could not read it.
+        assert_eq!(refused(Some(&stopped("", &[])), Some("mine"), Some(now - day), now), REVOKED);
+    }
+
+    #[test]
+    fn a_key_is_named_as_the_phone_names_it() {
+        // The phone's DebuggingTest pins the same value for the same text.
+        assert_eq!(fingerprint(""), "e3b0c44298fc1c14");
+        assert_eq!(fingerprint("QAAAABX7vjnD").len(), 16);
+    }
+
+    #[test]
+    fn every_reason_has_words() {
+        for why in ["developer-options", "usb-debugging", "tcpip", "usb", "usb-mode", "restarted", "stopped"] {
+            assert_ne!(words(why), words("something new"), "{why}");
+        }
+        let off = Stopped { why: "usb-debugging".into(), at: 0, timeout: String::new(), keys: vec![] };
+        assert!(back(&off).contains("turned it on again"));
     }
 }

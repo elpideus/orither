@@ -135,6 +135,11 @@
             </intent-filter>
         </activity>
 
+        <!-- "Keep the 7-day limit", on the notice that Orither turns Android's limit on computers' keys off. -->
+        <receiver
+            android:name=".feature.helper.KeepLimitReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".link.BootReceiver"
             android:exported="false">

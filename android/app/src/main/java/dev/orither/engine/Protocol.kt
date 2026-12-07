@@ -8,7 +8,7 @@ import org.json.JSONObject
 /** How the app and the engine talk: one JSON line each way, then maybe raw bytes. */
 internal object Protocol {
     const val PORT = 47183
-    const val VERSION = 9
+    const val VERSION = 10
     const val SCRCPY_ASSET = "scrcpy-server.jar"
 
     fun write(output: OutputStream, message: JSONObject) {

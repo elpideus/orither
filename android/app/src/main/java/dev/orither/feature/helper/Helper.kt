@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.edit
 import dev.orither.R
 import dev.orither.engine.EngineClient
@@ -24,6 +25,7 @@ import dev.orither.feature.flag
 import dev.orither.feature.number
 import dev.orither.link.Link
 import dev.orither.link.LinkStream
+import dev.orither.link.Peer
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -51,9 +53,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
+private const val TAG = "Orither"
 private const val WIRELESS = "adb_wifi_enabled"
 private const val SERVICE = "_adb-tls-connect._tcp"
 private const val BEFORE = "before"
+private const val OPENED_AT = "opened-at"
 private const val FAMILIAR = "familiar"
 
 /** Android turns wireless debugging straight back off on a network the user has not trusted. */
@@ -65,11 +69,26 @@ private const val PROBE_MS = 1_000
 /** A computer needs seconds. This is for one that went quiet before saying it was done. */
 private const val OPEN_FOR_MS = 120_000L
 
-/** Android's question can outlast the wait, and an answer then would turn it on for no one. */
-private const val GUARD_MS = 300_000L
+/** An open this long ago can no longer be under way, so whatever the setting is now, the person made it. */
+private const val STILL_OPEN_MS = OPEN_FOR_MS + 30_000L
+
+/** Android's question can outlast the wait. The computer is told of an answer that comes this late. */
+private const val LATE_ANSWER_MS = 300_000L
+
+/** Why the engine last stopped, for the computer to word: see [Why]. */
+@Serializable
+private data class StoppedBody(val why: String, val at: Long, val timeout: String, val keys: List<String>)
 
 @Serializable
-private data class Status(val running: Boolean, val launch: String, val model: String, val recovers: Boolean)
+private data class Status(
+    val running: Boolean,
+    val launch: String,
+    val model: String,
+    val recovers: Boolean,
+    /** This phone says when the engine dies, so the computer need not keep asking. */
+    val watches: Boolean = true,
+    val stopped: StoppedBody? = null,
+)
 
 @Serializable
 private data class Opened(val state: String, val port: Int? = null)
@@ -102,26 +121,79 @@ internal class Helper(private val context: Context, private val engine: EngineCl
 
     @Volatile private var port: Int? = null
     private var ending: Job? = null
-    private var guarding: Job? = null
+    private var owning: Job? = null
+    private var waitingLate: Job? = null
 
-    /** Wireless debugging as it was before Orither turned it on, on disk in case Orither stops first. */
+    /** Android's 7-day limit on computers' keys, which Orither turns off once it has told the person. */
+    val limit = KeyLimit(context)
+
+    /** Watches the engine, and tells the computers when it dies. */
+    val watch = Watch(context, engine, scope) { stopped ->
+        if (stopped.why == Why.DEVELOPER_OPTIONS) limit.resetByAndroid()
+        Link.broadcast(id, "lost", body(stopped.body()))
+    }
+
+    /**
+     * Wireless debugging as it was before Orither turned it on, on disk in case Orither stops first.
+     * Set only while the setting is Orither's doing: once anyone else changes it, it is theirs.
+     */
     private var before: Int?
         get() = memory.getInt(BEFORE, -1).takeIf { it >= 0 }
-        set(value) = memory.edit { if (value == null) remove(BEFORE) else putInt(BEFORE, value) }
+        set(value) = memory.edit {
+            if (value == null) remove(BEFORE).remove(OPENED_AT) else putInt(BEFORE, value).putLong(OPENED_AT, System.currentTimeMillis())
+        }
 
     init {
-        scope.launch { lock.withLock { close() } }
+        scope.launch {
+            lock.withLock {
+                // Orither stopped during an open, and this is the app starting again. Only an open that
+                // could still be under way is Orither's to undo: anything older, the person has had since.
+                val at = memory.getLong(OPENED_AT, 0)
+                if (System.currentTimeMillis() - at in 0..STILL_OPEN_MS && wireless() == 1) close() else before = null
+            }
+        }
+        watch.start()
+        scope.launch { limit.apply() }
+        scope.launch { watchSwitches() }
     }
 
     override suspend fun call(method: String, body: JsonElement, peer: String): JsonElement = when (method) {
-        "status" -> body(Status(engine.isRunning(), engine.launchCommand, Build.MODEL, access.isGranted(context)))
+        "status" -> body(status())
         "open" -> body(lock.withLock { open(body.flag("quiet"), peer) })
         "allow" -> body(allowAll())
         else -> super.call(method, body, peer)
     }
 
     override suspend fun notice(method: String, body: JsonElement, peer: String) {
-        if (method == "close") lock.withLock { close() }
+        // Another computer's close is not this open's end.
+        if (method == "close") lock.withLock { if (peer == owner) close() }
+    }
+
+    override fun connected(peer: Peer) = watch.kick()
+
+    /** A computer asks this after it starts the engine, which is when the watch should see the new one. */
+    private suspend fun status(): Status {
+        val running = engine.isRunning()
+        if (running) watch.kick()
+        val stopped = watch.explained(if (running) runCatching { engine.debugging() }.getOrNull() else null)
+        if (running) limit.apply()
+        return Status(running, engine.launchCommand, Build.MODEL, access.isGranted(context), stopped = stopped?.body())
+    }
+
+    private fun Stopped.body() = StoppedBody(why.id, at, before.timeout, before.keys)
+
+    /**
+     * What a feature that needs the engine answers while it is not running, rather than seem to
+     * work: [only] is what Android lets only the engine do.
+     */
+    fun missing(only: String): String {
+        val next = when {
+            global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) == "0" ->
+                "Developer options are off on your phone: turn them on again, with USB debugging."
+            access.isGranted(context) -> "Your computer is starting it again."
+            else -> "Connect your phone to your computer with a USB cable once."
+        }
+        return "Orither's helper is not running on your phone, and only it can $only. $next"
     }
 
     /** Carries one adb connection, to the port opened for it and nowhere else. */
@@ -161,18 +233,23 @@ internal class Helper(private val context: Context, private val engine: EngineCl
 
     private suspend fun open(quiet: Boolean, peer: String): Opened {
         if (!access.isGranted(context)) return Opened("permission")
+        // The person's way to keep debugging off, which Orither does not undo.
+        if (global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) == "0") return Opened("developer")
         val network = wifi() ?: return Opened("wifi")
         if (quiet && network !in familiar()) return Opened("unfamiliar")
-        guarding?.cancelAndJoin()
-        if (before == null) before = wireless()
+        waitingLate?.cancelAndJoin()
+        keepUsbDebugging()
+        limit.apply()
+        if (owner == null) before = wireless().takeIf { it != 1 }
         owner = peer
         if (!switchOn(quiet)) {
             // A quiet open that made Android ask was wrong about this network.
             if (quiet) remember(network, false)
             close()
-            guarding = scope.launch { guard() }
+            if (!quiet) waitingLate = scope.launch { waitForLateAnswer() }
             return Opened(if (quiet) "unfamiliar" else "denied")
         }
+        if (before != null) ownUntilChanged()
         val found = discover() ?: return Opened("unreachable").also { close() }
         port = found
         remember(network, true)
@@ -182,6 +259,35 @@ internal class Helper(private val context: Context, private val engine: EngineCl
             lock.withLock { close() }
         }
         return Opened("ready", found)
+    }
+
+    /**
+     * Wireless debugging alone keeps adbd running only while it is on, and adbd takes the engine
+     * with it when it stops. So the engine outlives the moment Orither turns Wireless debugging
+     * back off only with USB debugging on, and Orither keeps it on.
+     */
+    private fun keepUsbDebugging() {
+        if (global(Settings.Global.ADB_ENABLED) == "1") return
+        runCatching { Settings.Global.putInt(resolver, Settings.Global.ADB_ENABLED, 1) }
+            .onFailure { Log.w(TAG, "USB debugging stays off: ${it.message}") }
+    }
+
+    /** Ends Orither's claim on the setting as soon as anyone else changes it, so it never undoes their change. */
+    private fun ownUntilChanged() {
+        owning?.cancel()
+        owning = scope.launch {
+            changes().first { wireless() != 1 }
+            lock.withLock { before = null }
+        }
+    }
+
+    /**
+     * The person may answer Android's question after Orither stopped waiting. The setting is theirs
+     * then, and stays as they left it, but the computers learn that they can start the engine now.
+     */
+    private suspend fun waitForLateAnswer() = withTimeoutOrNull(LATE_ANSWER_MS) {
+        changes().first { wireless() == 1 }
+        Link.broadcast(id, "retry")
     }
 
     /**
@@ -197,32 +303,45 @@ internal class Helper(private val context: Context, private val engine: EngineCl
         return withTimeoutOrNull(ANSWER_WITHIN_MS) { changes().first { wireless() == 1 } } != null
     }
 
-    /** Puts wireless debugging back the way it was before Orither turned it on. */
+    /** Puts wireless debugging back the way it was before Orither turned it on, if it is still Orither's doing. */
     private fun close() {
         ending?.cancel()
+        owning?.cancel()
         port = null
         owner = null
         val restore = before ?: return
-        runCatching { Settings.Global.putInt(resolver, WIRELESS, restore) }
+        if (wireless() == 1) runCatching { Settings.Global.putInt(resolver, WIRELESS, restore) }
         before = null
-    }
-
-    private suspend fun guard() = withTimeoutOrNull(GUARD_MS) {
-        changes().collect { if (wireless() == 1) runCatching { Settings.Global.putInt(resolver, WIRELESS, 0) } }
     }
 
     private fun wireless() = Settings.Global.getInt(resolver, WIRELESS, 0)
 
+    private fun global(name: String) = runCatching { Settings.Global.getString(resolver, name) }.getOrNull().orEmpty()
+
     /** Each change to wireless debugging, starting with the current state. */
-    private fun changes(): Flow<Unit> = callbackFlow {
+    private fun changes(vararg names: String = arrayOf(WIRELESS)): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 trySend(Unit)
             }
         }
-        resolver.registerContentObserver(Settings.Global.getUriFor(WIRELESS), false, observer)
+        names.forEach { resolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer) }
         trySend(Unit)
         awaitClose { resolver.unregisterContentObserver(observer) }
+    }
+
+    /**
+     * The person turning debugging back on, after Developer options or USB debugging were off, is
+     * the moment a computer can start the engine again, so the computers hear of it.
+     */
+    private suspend fun watchSwitches() {
+        var on: Boolean? = null
+        changes(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, Settings.Global.ADB_ENABLED).collect {
+            val now = global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) != "0" && global(Settings.Global.ADB_ENABLED) == "1"
+            // Orither turns USB debugging on itself while it opens: that is no news.
+            if (now && on == false && owner == null && !engine.isRunning()) Link.broadcast(id, "retry")
+            on = now
+        }
     }
 
     /** adbd takes a new port each time, and announces it only to the network. */

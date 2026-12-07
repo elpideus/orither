@@ -9,6 +9,7 @@ import android.provider.ContactsContract.PhoneLookup
 import android.util.Log
 import dev.orither.engine.EngineClient
 import dev.orither.feature.Feature
+import dev.orither.feature.Features
 import dev.orither.feature.number
 import dev.orither.link.Link
 import dev.orither.link.Peer
@@ -32,9 +33,6 @@ private const val CHECK_EVERY_MS = 30_000L
 
 /** The SMS app posts its notification as it stores the text, so the check waits a moment. */
 private const val STORED_WITHIN_MS = 1_500L
-
-private const val NEEDS_HELPER =
-    "Messages are read by Orither's helper on your phone, which is not running. Connect your phone to your computer with a USB cable once."
 
 /**
  * The phone's text messages, read-only. The app asks for no SMS access: Play Protect blocks any app
@@ -61,7 +59,7 @@ internal class Messages(private val context: Context, private val engine: Engine
         val read = runCatching {
             if (method == "threads") engine.textThreads() else engine.texts(body.number("thread"))
         }
-        val rows = read.getOrElse { if (engine.isRunning()) throw it else error(NEEDS_HELPER) }
+        val rows = read.getOrElse { if (engine.isRunning()) throw it else error(Features.helper.missing("read your texts")) }
         if (method == "threads") {
             val names = HashMap<String, String?>()
             for (index in 0 until rows.length()) {
