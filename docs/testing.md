@@ -106,6 +106,53 @@ ORITHER_VIDEO_STATS=1 ORITHER_TEST_VIDEO_KBPS=1500 ORITHER_TEST_VIDEO_RTT_MS=100
 The emulator's own network throttle (`adb emu network speed`) does not reach the
 link, so it is no use for this.
 
+## When the engine dies
+
+The phone's helper dies whenever adbd stops (architecture.md, "When the engine dies"),
+and each way it does can be tried on the test phone, with a computer set up over USB
+with `ORITHER_PHONE_APK`:
+
+| To try | Run | What should show on the computer |
+| --- | --- | --- |
+| The engine stops | `android.sh adb -s emulator-5580 shell 'pkill -f "dev[.]orither[.]engine[.]Main"'` | "Orither runs on your phone again: it stopped by itself" |
+| Another computer goes wireless | `android.sh adb -s emulator-5580 tcpip 5555`, then `usb` | "…switched your phone's USB debugging to Wi-Fi (adb tcpip)…", then "…back to USB (adb usb)…" |
+| USB debugging off | `… shell settings put global adb_enabled 0` | "USB debugging was turned off… Orither turned it on again" |
+| Developer options off | `… shell 'settings put global development_settings_enabled 0'`, then stop the engine as above; later set it to 1 | "Developer options are off…", then the engine back by itself |
+| Authorizations revoked | Settings › Developer options › Revoke USB debugging authorizations | "…its USB debugging authorizations were revoked. Plug it into this computer once…" |
+
+To make the computer come in through Wireless debugging over the link, as one far from
+the phone does, give it an adb server that cannot see the emulator, by starting the
+server before Orither with emulator scanning cut short:
+
+```bash
+ADB_LOCAL_TRANSPORT_MAX_PORT=5554 ADB_MDNS=0 ~/Android/Sdk/platform-tools/adb -P 5041 start-server
+```
+
+and Orither with `ANDROID_ADB_SERVER_PORT=5041`. `ADB_LOCAL_TRANSPORT_MAX_PORT=5581`
+instead lets a server see emulator-5580 and no emulator above it.
+
+Things to know:
+
+- The emulator has no USB hardware, so Android turns USB debugging back on within a
+  second of it going off ("Failsafe 2: Restoring default USB functions" in the log).
+  A phone keeps it off.
+- Revoking also drops your own adb's key, and this image adds the host's key back only
+  at boot (`ro.boot.qemu.adb.pubkey`). The emulator's console still works then: take
+  screenshots with `screenrecord screenshot <folder>` and tap with
+  `event mouse <x> <y> 0 1` and `event mouse <x> <y> 0 0` (screen pixels), after
+  `auth` with `~/.emulator_console_auth_token`, on `telnet localhost 5580`. To get adb
+  back without trusting the revoked key again, start a server with another `HOME`
+  (`HOME=<empty folder> adb -P 5043 start-server`: adb ignores `ANDROID_USER_HOME` for
+  its key) and allow that key.
+- **Two emulators of one image have the same model**, as two phones of one model do.
+  Orither tells them apart by its own install: the launch command names the APK's path,
+  which Android picks at random for each install, and the computer checks it with
+  `pm path dev.orither` before running anything on a phone. Twins started from one disk
+  image share that path until Orither is installed again on one of them. All instances
+  of one AVD need `-read-only`. Until this check, Orither once ran the helper's launch
+  command on another session's emulator, so still keep each test computer's adb to the
+  emulators it is meant for.
+
 ## What these found
 
 - Play Protect blocked Orither 0.1.1 as harmful because of its SMS permissions.
@@ -117,3 +164,7 @@ link, so it is no use for this.
 - Screen sharing, apps and the camera fell ever further behind whenever the link
   carried less than the phone sent: 26 seconds on a 1.5 Mbit/s link. Video is
   paced now (architecture.md, "Keeping video live").
+- The phone's helper died with adbd, and nothing noticed: texts and copying from
+  the phone stopped without a word until a feature that needs the helper started it. A computer whose key adbd refused
+  over TLS kept being told "wireless debugging did not answer", since adb 37 says only
+  "failed to connect".

@@ -143,8 +143,13 @@ CLASSPATH=<apk> app_process / dev.orither.engine.Main <secret>
 ```
 
 The computer starts it with `adb shell` (`helper::ensure_engine`) whenever a phone
-connects. It then keeps running, without the cable, until the phone restarts. The
-app reaches it on loopback port 47183, and both sides prove they hold the secret
+connects. It finds the phone on USB by its model and then by its install, since phones
+of one model look alike to adb: the launch command names the APK's path, which Android
+picks at random for each install, and `pm path dev.orither` must list it, or the
+command, which first stops any engine, could reach another phone. USB setup checks the
+same way that a phone already linked is the one on the cable before it takes it for
+that phone (`setup.rs` `linked`). It then keeps running without the cable, until adbd stops: see "When the
+engine dies" below. The app reaches it on loopback port 47183, and both sides prove they hold the secret
 with HMAC-SHA256. Any app on the phone can connect to that port, or sit on it first,
 so a connection has 5 seconds to prove itself, at most 8 may be proving themselves at
 once, and an accept that fails costs that connection, not the engine. The app's side
@@ -157,6 +162,76 @@ changes, or the old engine keeps running.
 The engine runs the scrcpy server for video, control and microphone audio, and
 offers `grant`, `activity`, `bluetooth`, `clipboard` and a few more operations.
 It reads scrcpy's output to learn the id of each display a capture makes.
+
+### When the engine dies
+
+**The engine dies whenever adbd stops**, with the phone still on. init gives each
+service a cgroup of its own and kills the whole group when the service stops, and
+everything started from `adb shell` is in adbd's (`/system/uid_0/pid_<adbd>`): `setsid
+nohup` changes the session, not the cgroup. Leaving it is not allowed: on the Android 16
+emulator `/sys/fs/cgroup` and every group under it belong to `system:system`, mode 0775,
+and the shell gets "Permission denied" writing `cgroup.procs`. adbd stops when another
+computer runs `adb tcpip` or `adb usb` (scrcpy's `--tcpip` too), when USB debugging or
+Developer options are turned off, when "Revoke USB debugging authorizations" is used,
+and, on some phones, when the USB mode changes. This is how "I plugged my phone into
+another computer and Orither stopped working" happens.
+
+So the app watches the engine (`feature/helper/Watch.kt`). It holds one connection open
+with the engine's `watch` operation, which the engine never answers again; the phone
+closes it the moment the engine's process goes, so noticing costs nothing while it
+waits. Two seconds later, unless a computer has already started a new engine in its
+place, the app says why, as far as an app can tell, and sends `helper/lost` to every
+connected computer. The computer starts the engine again at once, and keeps trying
+for as long as the phone stays connected (`helper.rs` `supervise`): after a failure
+worth waiting out, such as no Wi-Fi yet, it waits 10 seconds, then twice as long each
+time up to 10 minutes. After one that needs the person, it only looks for the phone on
+USB, every 20 seconds, which costs the phone nothing, until the phone says something
+changed (`helper/retry`). It also asks for the status every 5 minutes, in case the
+phone could not say, and every 30 seconds for a phone too old to say.
+
+**Why it stopped.** As it starts, the engine records how debugging stands
+(`engine/Debugging.kt`, the `debugging` operation and `watch`'s answer): adbd's pid and
+start time, its own cgroup, `service.adb.tcp.port`, `persist.adb.tls_server.enable`,
+`sys.usb.config`, `adb_enabled`, `adb_wifi_enabled`, `development_settings_enabled`,
+`adb_allowed_connection_time`, and the computers' keys that `dumpsys adb` lists, by a
+short SHA-256 fingerprint of each key's base64 text. An app may read the switches but
+not adbd, so the first answer (`Why.at`) comes from those: Developer options or USB
+debugging gone from on to off, read both as the engine dies and two seconds later,
+since Android may undo the change within a second (the emulator, which has no USB
+hardware, turns USB debugging straight back on). Otherwise it is most likely an adbd
+restart. Once a new engine runs, its record makes the answer sure (`Why.after`): the
+same adbd means the engine stopped by itself; a new `service.adb.tcp.port` means a
+computer ran `adb tcpip`, a cleared one `adb usb`, a new `sys.usb.config` a USB mode
+change. `helper/status` carries the answer (`stopped`) for a day, so a computer that
+was away when it happened still learns it once. The phone's own screen shows it too.
+
+| What happened | The phone says | The computer then |
+| --- | --- | --- |
+| Developer options off | `developer-options` | does not undo it, and says to turn them on again with USB debugging; starts the engine once they are |
+| USB debugging off | `usb-debugging` | starts the engine over Wi-Fi, turning USB debugging back on, and says so |
+| `adb tcpip` / `adb usb` elsewhere | `tcpip` / `usb` | starts the engine again, by cable or over Wi-Fi |
+| USB mode changed | `usb-mode` | the same |
+| Authorizations revoked | `restarted` | finds its key refused over Wi-Fi and says "plug it into this computer once" |
+| The engine stopped itself | `stopped` | starts it again |
+
+**A refused key.** adbd's TLS refuses a key it no longer keeps, and adb 37 then prints
+only `failed to connect to <address>`, with no reason after it (a real connection
+failure names one, and the address is the computer's own listener, which always
+answers). The computer takes two of those in a row for a refusal and says why from the
+death the phone reported: its key missing from the kept keys means it was allowed
+without "Always allow", which lasts only until adbd restarts; with no 7-day limit on
+the phone, or the cable used within it, the authorizations were revoked; otherwise the
+key expired. Each answer ends with "plug it into this computer once", or, when the
+phone already waits on USB, "allow USB debugging on your phone".
+
+**Features say so.** Without the engine, `apps/open` and `calls/place` used to start
+the activity from the background, which Android drops with no error, and report
+success. They now do that only while Orither is on the phone's screen, and otherwise
+fail with why. Texts and copying from the phone stop until the engine runs again, and
+the computer's notice of the death says so.
+
+How to need debugging less, or not at all, is planned in
+[without-debugging.md](without-debugging.md).
 
 **It reads the texts, too** (`Texts.kt`): the app asks for no SMS access, since Play
 Protect blocks any app from outside Google Play that asks for `READ_SMS` or
@@ -217,9 +292,13 @@ adb can start it. So once the app holds `WRITE_SECURE_SETTINGS`, which the engin
 grants for **After restarts**, the computer brings its own adb through the link
 (`features/helper.rs` and `feature/helper/Helper.kt`):
 
-1. The computer calls `helper/open`. The phone saves `adb_wifi_enabled` and sets it
-   to 1. On a network the user has not trusted, Android turns it straight back off
-   and asks them. The phone tells the computer (`asking`) and waits a minute.
+1. The computer calls `helper/open`. With Developer options off the phone refuses
+   (`developer`): that is the person's way to keep debugging off. Otherwise it turns
+   USB debugging on if it is off, since adbd started only for Wireless debugging stops
+   again when Orither turns that off, taking the new engine with it. Then it sets
+   `adb_wifi_enabled` to 1, noting, if it was off, that this is Orither's doing. On a
+   network the user has not trusted, Android turns it straight back off and asks
+   them. The phone tells the computer (`asking`) and waits a minute.
 2. The phone finds adbd's TLS port through NSD (`_adb-tls-connect._tcp`), keeps the
    announcements from its own addresses that answer on loopback, and replies
    `{state: "ready", port}`.
@@ -233,28 +312,49 @@ there is no pairing code and no key to copy. adbd sees a connection from the pho
 itself, so this works over every route, the relay included.
 
 Wireless debugging stays on only for those seconds. The phone also turns it back
-off after 2 minutes, when the computer disconnects, and at the app's next start if
-the app stopped first. If the user answers Android after the phone gave up, the
-phone turns it off again, for the next 5 minutes.
+off after 2 minutes, and when the computer that opened it disconnects; another
+computer's `close` does not end it.
 
-When a phone connects without its engine, the computer tries once a minute for 15
-minutes while the phone has no Wi-Fi or adbd does not answer. Other failures show
-as a toast.
+**Orither only undoes its own change.** It puts Wireless debugging back off only while
+the setting is still as Orither left it: the moment anyone else changes it during an
+open, it is theirs. At the app's next start it undoes an open only if that open could
+still be under way (begun under 2½ minutes ago); before, it restored a saved value
+however old, turning off Wireless debugging the person had since turned on for another
+computer. If the person answers Android's question after the phone gave up waiting,
+the setting stays as they left it, and the phone tells the computers (`helper/retry`)
+so that they start the engine now; before, it turned Wireless debugging off whenever
+it came on in the next 5 minutes, including when the person turned it on for another
+computer. Android itself turns Wireless debugging off when the phone leaves that
+Wi-Fi network.
 
-**Android forgets a key after 7 days without use** (`adb_allowed_connection_time`).
-The computer records when it last reached each phone's adbd (`helper-contact`), and
-after 4 days does a quiet run: the same steps without a command. A quiet open never
-makes Android ask, so the phone only does it on a network that was trusted before.
-Android trusts networks by BSSID, which apps cannot read, so the phone tells them
-apart by a hash of the gateways, interface, domains and DHCP server.
+**Android forgets a computer 7 days after its last USB use** (`adb_allowed_connection_time`).
+Connections over Wi-Fi do not count: AOSP stamps a key's last use only for USB, so the
+4-day "quiet run" Orither used to do through Wireless debugging kept nothing alive, and
+is gone. Instead, once the app may write secure settings, it turns the limit off
+(`feature/helper/KeyLimit.kt`), after telling the person once: a notification, "Your
+computers stay allowed", or, if they get no notifications from Orither, the same words
+on its screen, which stay there with **Keep the 7-day limit**. That puts the limit back
+as it was. Orither turns the limit off again after Developer options were turned off
+and on, which resets it; if the person puts it back in Developer options themselves,
+Orither leaves it. The computer still records when it last reached each phone by cable
+(`helper-contact`), to tell an expired key from a revoked one.
+
+A quiet open (`{quiet: true}`) never makes Android ask, so the phone only does it on a
+network that was trusted before. Today's computers no longer ask for one. Android
+trusts networks by BSSID, which apps cannot read, so the phone tells them apart by a
+hash of the gateways, interface, domains and DHCP server.
 
 **Rehearsal.** For Android to ask while the user is holding the phone, rather than
 after a restart, the phone sends `helper/ready` when the user allows something on a
 new network. The computer then runs the steps without a command.
 
 Tried on a POCO F7 with Android 16, far from its computer: a stopped helper came
-back in about 6 seconds, with wireless debugging off before and after. Android's
-question on a new network, and a real restart, are not tested yet.
+back in about 6 seconds, with wireless debugging off before and after. On the
+Android 16 emulator, with the computer's adb unable to see it: back within 2 to 5
+seconds after the engine was killed, after `adb tcpip` and `adb usb`, after USB
+debugging was turned off, and after Developer options came back on; Android's question
+answered late, after a revoke, led to the refusal and its words. A real restart, and
+HyperOS, are not tested yet.
 
 ## Screen and Integrated Mode
 
@@ -665,7 +765,7 @@ Dates are in milliseconds. These are on the phone unless marked otherwise.
 | `screen` | `start {options,channels}`, `stop {session}`, `foreground`, `move {session,task}` | to computer: `handoff` | `attach {session,channel}` |
 | `speaker` | | | `play` |
 | `nearby` | | to computer: `address {address}` | |
-| `helper` | `status`, `open {quiet}`, `allow` | `close`; to computer: `ready`, `asking` | `connect {port}` |
+| `helper` | `status` (`watches`, `stopped {why,at,timeout,keys}`), `open {quiet}`, `allow` | `close`; to computer: `ready`, `asking`, `lost {why,at,timeout,keys}`, `retry` | `connect {port}` |
 | `calls` | `list`, `answer {id}`, `decline {id}`, `hangup {id}`, `dial {number}`, `contacts {query?,limit?}`, `place {data}`, `recents {limit?}` | to computer: `changed {calls}` | `picture {id}`, `contact-picture {id}` |
 
 The phone calls these on the computer:
@@ -685,7 +785,7 @@ The computer answers these calls from the UI itself:
 | `clipboard` | `state`, `enable`, `copy` | |
 | `hardware` | `devices`, `set`, `setup {id}` | `failed` |
 | `input` | `state` | `state {supported,active}` |
-| `helper` | | `waking`, `woke`, `rehearsing`, `rehearsed`, `failed {error}` |
+| `helper` | | `lost {why}`, `waking`, `woke`, `back {why}`, `rehearsing`, `rehearsed`, `failed {error}` |
 | `calls` | `audio {peer?}`, `pair {peer?}`, `route {to,peer?}` | `audio {state,where,detail}` |
 | `updates` | `status`, `check`, `download`, `install`, `open`, `auto {on}` | `status` |
 | `setup` | `devices`, `start {serial, invite?}` | `progress {serial, step}`, `done {serial, missing}`, `failed {serial, error}` |

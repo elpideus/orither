@@ -26,6 +26,10 @@ object Features {
     lateinit var engine: EngineClient
         private set
 
+    /** Starts the engine through a computer, watches it, and says why it stopped. */
+    internal lateinit var helper: Helper
+        private set
+
     /** Everything the user may want to allow, in the order to show it. */
     val access: List<Access> get() = installed.values.mapNotNull { it.access }
 
@@ -45,7 +49,7 @@ object Features {
             Apps(context, engine),
             Speaker(),
             Screen(context, engine),
-            Helper(context, engine),
+            Helper(context, engine).also { helper = it },
         ).associateBy { it.id }
     }
 
@@ -67,7 +71,7 @@ object Features {
     fun allowed() = installed.values.forEach { it.allowed() }
 
     /** Whether a computer can start the engine again without a cable. */
-    fun recovers(context: Context) = installed.values.filterIsInstance<Helper>().any { it.access.isGranted(context) }
+    fun recovers(context: Context) = helper.access.isGranted(context)
 
     private fun find(feature: String): Feature =
         installed[feature] ?: throw UnsupportedOperationException("unknown feature $feature")

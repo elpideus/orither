@@ -10,6 +10,8 @@ import dev.orither.R
 import dev.orither.engine.EngineClient
 import dev.orither.feature.Access
 import dev.orither.feature.Feature
+import dev.orither.feature.Features
+import dev.orither.feature.onScreen
 import dev.orither.feature.body
 import dev.orither.feature.text
 import dev.orither.feature.textOrNull
@@ -238,7 +240,8 @@ internal class Calls(private val context: Context, private val engine: EngineCli
         val (uri, mime) = checkNotNull(contacts.callAction(data)) { "That contact can't be called this way" }
         val view = listOf("-a", Intent.ACTION_VIEW, "-d", uri.toString(), "-t", mime)
         if (runCatching { engine.startActivity(view) }.getOrDefault(false)) return
-        // Without the engine Android may well block this, as Orither is in the background.
+        // Without the engine Android drops this, with no error, unless Orither is on the screen.
+        check(onScreen(context)) { Features.helper.missing("start an app's call from your computer") }
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }

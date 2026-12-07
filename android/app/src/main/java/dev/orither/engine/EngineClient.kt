@@ -11,6 +11,7 @@ import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -32,9 +33,38 @@ class EngineClient(context: Context) {
             ">$WORK_DIR/engine.log 2>&1 &"
 
     /** Whether the engine is running, and speaks this version of the protocol. */
-    suspend fun isRunning(): Boolean = withContext(Dispatchers.IO) {
-        runCatching { request(JSONObject().put("op", "hello")).getInt("version") == Protocol.VERSION }
-            .getOrDefault(false)
+    suspend fun isRunning(): Boolean = version() == Protocol.VERSION
+
+    /** The protocol version of the engine on the port, or null when none answers. An older one is still alive. */
+    suspend fun version(): Int? = withContext(Dispatchers.IO) {
+        runCatching { request(JSONObject().put("op", "hello")).getInt("version") }.getOrNull()
+    }
+
+    /** How debugging stood when the running engine started. */
+    suspend fun debugging(): Debugging = withContext(Dispatchers.IO) {
+        Debugging.fromJson(request(JSONObject().put("op", "debugging")).getJSONObject("debugging"))
+    }
+
+    /**
+     * Holds a connection to the engine until it ends, which is when the engine dies: the phone
+     * closes the socket the moment the process goes, so this costs nothing while it waits.
+     * [started] gets how debugging stood as that engine started. Throws when no engine answers.
+     */
+    suspend fun watch(started: (Debugging) -> Unit) = withContext(Dispatchers.IO) {
+        open().use { socket ->
+            val cancel = launchClosing(socket)
+            try {
+                Protocol.write(socket.getOutputStream(), JSONObject().put("op", "watch"))
+                started(Debugging.fromJson(checked(Protocol.read(socket.getInputStream())).getJSONObject("debugging")))
+                socket.soTimeout = 0
+                // The engine never writes again: the read ends with the connection.
+                runCatching { while (socket.getInputStream().read() >= 0) { /* nothing ever comes */ } }
+                // A cancelled watch closed the socket itself, which is no death.
+                ensureActive()
+            } finally {
+                cancel.dispose()
+            }
+        }
     }
 
     /** Runs commands about this app with the engine's rights. Returns those that failed. */
