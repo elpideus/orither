@@ -303,6 +303,17 @@ pub async fn send_paced_with(source: impl AsyncRead + Unpin, stream: Duplex, sen
     Ok(())
 }
 
+/// [`send_paced_with`] over any pair of streams, without ending them: for tests, and for
+/// a sender that bridges to the link itself.
+pub async fn pace_over(
+    source: impl AsyncRead + Unpin,
+    send: &mut (impl AsyncWrite + Unpin),
+    confirmations: impl AsyncRead + Unpin,
+    sending: impl Sending,
+) -> Result<()> {
+    pace(source, send, confirmations, sending).await
+}
+
 /// Everything [`send_paced_with`] does but ending the stream, with any streams.
 async fn pace(
     mut source: impl AsyncRead + Unpin,

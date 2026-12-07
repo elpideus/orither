@@ -4830,6 +4830,7 @@ dependencies = [
  "gtk",
  "libc",
  "orither-link",
+ "orither-monitor",
  "orither-viewer",
  "png",
  "reqwest",
@@ -4904,7 +4905,9 @@ dependencies = [
  "gstreamer",
  "gstreamer-app",
  "libc",
+ "orither-link",
  "reis",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]

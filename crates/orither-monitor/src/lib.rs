@@ -15,4 +15,6 @@ pub mod input;
 #[cfg(target_os = "linux")]
 pub mod portal;
 pub mod record;
+#[cfg(target_os = "linux")]
+pub mod session;
 pub mod sps;

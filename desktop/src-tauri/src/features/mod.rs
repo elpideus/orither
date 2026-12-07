@@ -6,6 +6,8 @@ mod clipboard;
 mod hardware;
 mod helper;
 mod input;
+#[cfg(all(target_os = "linux", feature = "monitor"))]
+mod monitor;
 mod nearby;
 mod notifications;
 pub mod screen;
@@ -131,7 +133,8 @@ pub struct Features {
 impl Features {
     pub fn install(phone: Phone) -> Self {
         let screen = screen::Screen::new(phone.clone());
-        let features: Vec<Arc<dyn Feature>> = vec![
+        #[allow(unused_mut)]
+        let mut features: Vec<Arc<dyn Feature>> = vec![
             nearby::Nearby::start(phone.clone()),
             transfer::Transfer::new(phone.clone()),
             clipboard::Clipboard::start(phone.clone()),
@@ -143,8 +146,10 @@ impl Features {
             input::RemoteInput::start(phone.clone()),
             Arc::new(updates::Handle(updates::Updates::start(phone.clone()))),
             Arc::new(setup::Handle(setup::Setup::new(phone.clone()))),
-            hardware::Hardware::new(phone),
+            hardware::Hardware::new(phone.clone()),
         ];
+        #[cfg(all(target_os = "linux", feature = "monitor"))]
+        features.push(monitor::WirelessMonitor::new(phone));
         let installed = features.into_iter().map(|feature| (feature.id(), feature)).collect();
         Self { installed: Arc::new(installed) }
     }
