@@ -184,7 +184,10 @@ impl Feature for WirelessMonitor {
             "video" => {
                 let top = rate::monitor_top(route).context("not over Bluetooth")?;
                 let picture = Picture { width, height, fps: FPS, kbps: top / 1000, encoder: None };
-                let video = tokio::task::spawn_blocking(move || monitor.video(picture)).await??;
+                let video = match tokio::task::spawn_blocking(move || monitor.video(picture)).await? {
+                    Ok(video) => video,
+                    Err(err) => return Err(tell_capture_failed(&self.phone, &incoming, "monitor", err)),
+                };
                 session::send_video(video, incoming.stream, top).await
             }
             "input" => {
@@ -235,6 +238,17 @@ impl Feature for WirelessMonitor {
     fn stopping(&self) {
         self.open.lock().unwrap().clear();
     }
+}
+
+/// Tells the phone why its pictures cannot start, where it would otherwise only see the stream
+/// end: `monitor.failed {kind, session, why}`, `kind` being `monitor` or `screens`. Phones before
+/// 0.6.1 ignore it; they know no other method of `monitor` than `ended`.
+pub(super) fn tell_capture_failed(phone: &Phone, incoming: &IncomingStream, kind: &str, err: anyhow::Error) -> anyhow::Error {
+    let why = format!("This computer could not capture its screen: {err:#}");
+    if let Ok(session) = phone.session_of(&incoming.peer) {
+        let _ = session.notify(ID, "failed", json!({ "kind": kind, "session": incoming.body["session"], "why": why }));
+    }
+    err
 }
 
 #[cfg(test)]

@@ -183,7 +183,10 @@ impl Feature for ComputerScreens {
         let top = rate::monitor_top(route).context(BLUETOOTH)?;
         // The screen's own size: the phone fits it to its own, and zooms.
         let picture = Picture { width: 0, height: 0, fps: FPS, kbps: top / 1000, encoder: None };
-        let video = tokio::task::spawn_blocking(move || screens.video(index, picture)).await??;
+        let video = match tokio::task::spawn_blocking(move || screens.video(index, picture)).await? {
+            Ok(video) => video,
+            Err(err) => return Err(super::monitor::tell_capture_failed(&self.phone, &incoming, ID, err)),
+        };
         tracing::info!("screen {} to the phone: {}x{} with {}", index + 1, video.width, video.height, video.encoder.name());
         session::send_video(video, incoming.stream, top).await
     }

@@ -21,6 +21,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::{
     capture::{Capture, Encoder, Frame, Settings},
+    sidecar::{Failure, Sidecar},
     input::{Eis, Gesture},
     portal::{Options as PortalOptions, Portal, Started},
     record::{Action, Record, Translate},
@@ -175,7 +176,7 @@ fn act(eis: &mut Eis, action: Action) {
     }
 }
 
-enum Control {
+pub(crate) enum Control {
     KeyFrame,
     Kbps(u32),
 }
@@ -190,54 +191,73 @@ pub struct Video {
 }
 
 impl Video {
+    /// Starts the pictures: in a program of its own when this Orither runs from an AppImage
+    /// ([`crate::sidecar`]), here otherwise.
     pub(crate) fn start(pipewire: std::os::fd::OwnedFd, node: u32, serial: Option<u64>, picture: Picture) -> Result<Self> {
+        if let Some(sidecar) = Sidecar::wanted() {
+            match sidecar.start(&pipewire, node, serial, picture) {
+                Ok(video) => return Ok(video),
+                Err(Failure::Ran(why)) => return Err(why),
+                Err(Failure::Absent(why)) => tracing::warn!("no capture helper, so the capture runs here: {why:#}"),
+            }
+        }
         let (frames_in, frames) = mpsc::channel();
         let (control, controls) = mpsc::channel();
         let (tell, told) = mpsc::channel();
         thread::Builder::new().name("monitor video".into()).spawn(move || {
-            let mut capture = match start_capture(pipewire, node, serial, picture) {
-                Ok(capture) => capture,
+            let (capture, first, size) = match open_capture(pipewire, node, serial, picture) {
+                Ok(opened) => opened,
                 Err(err) => return drop(tell.send(Err(err))),
             };
-            // The size the stream has, when it was not asked for: the first picture's.
-            let mut first = Vec::new();
-            let size = if picture.width > 0 && picture.height > 0 {
-                Ok((picture.width, picture.height))
-            } else {
-                first_pictures(&mut capture, &mut first)
-            };
-            match size {
-                Ok(size) => drop(tell.send(Ok((capture.encoder(), size)))),
-                Err(err) => return drop(tell.send(Err(err))),
-            }
+            let _ = tell.send(Ok((capture.encoder(), size)));
             for frame in first {
                 if frames_in.send(frame).is_err() {
                     return;
                 }
             }
-            loop {
-                while let Ok(control) = controls.try_recv() {
-                    match control {
-                        Control::KeyFrame => capture.key_frame(),
-                        Control::Kbps(kbps) => capture.set_kbps(kbps),
-                    }
-                }
-                match capture.next(Duration::from_millis(50)) {
-                    Ok(Some(frame)) => {
-                        if frames_in.send(frame).is_err() {
-                            return;
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(err) => {
-                        tracing::warn!("the monitor's pictures stopped: {err:#}");
-                        return;
-                    }
-                }
-            }
+            pump(capture, || controls.try_recv().ok(), |frame| frames_in.send(frame).is_ok());
         })?;
         let (encoder, (width, height)) = told.recv().map_err(|_| anyhow!("the capture did not start"))??;
         Ok(Self { frames, control, encoder, width, height })
+    }
+
+    /// A video whose pictures come from elsewhere, such as the capture helper.
+    pub(crate) fn from_parts(frames: Receiver<Frame>, control: Sender<Control>, encoder: Encoder, (width, height): (u32, u32)) -> Self {
+        Self { frames, control, encoder, width, height }
+    }
+}
+
+/// Starts the capture and learns its size: as asked, or else the first picture's, which it
+/// waits for. Returns what came out on the way.
+pub(crate) fn open_capture(pipewire: std::os::fd::OwnedFd, node: u32, serial: Option<u64>, picture: Picture) -> Result<(Capture, Vec<Frame>, (u32, u32))> {
+    let mut capture = start_capture(pipewire, node, serial, picture)?;
+    let mut first = Vec::new();
+    let size = if picture.width > 0 && picture.height > 0 { (picture.width, picture.height) } else { first_pictures(&mut capture, &mut first)? };
+    Ok((capture, first, size))
+}
+
+/// Hands each picture to `deliver` until it says no more or the capture ends, doing what
+/// `next_control` asks on the way.
+pub(crate) fn pump(mut capture: Capture, mut next_control: impl FnMut() -> Option<Control>, mut deliver: impl FnMut(Frame) -> bool) {
+    loop {
+        while let Some(control) = next_control() {
+            match control {
+                Control::KeyFrame => capture.key_frame(),
+                Control::Kbps(kbps) => capture.set_kbps(kbps),
+            }
+        }
+        match capture.next(Duration::from_millis(50)) {
+            Ok(Some(frame)) => {
+                if !deliver(frame) {
+                    return;
+                }
+            }
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!("the monitor's pictures stopped: {err:#}");
+                return;
+            }
+        }
     }
 }
 

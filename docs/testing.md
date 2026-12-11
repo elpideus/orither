@@ -97,6 +97,15 @@ cable. Start the test adb server from your own shell (`android.sh adb start-serv
 before this copy does: one it starts runs with the nested session's home, whose key the
 emulator does not know. Restarting that server pulls the cable out and plugs it back.
 
+To capture with the GStreamer a released AppImage carries, extract it
+(`--appimage-extract`, in a folder of its own) and run the example with that tree's
+`usr/lib` on `LD_LIBRARY_PATH` and `GST_PLUGIN_SYSTEM_PATH_1_0`,
+`GST_PLUGIN_PATH_1_0`, `GST_PLUGIN_SCANNER_1_0` and a registry of its own, as its
+`apprun-hooks/linuxdeploy-plugin-gstreamer.sh` sets them. With `APPDIR` set to the tree
+and `ORITHER_CAPTURE_HELPER` naming a copy of `orither-capture` given the bundle's RUNPATH
+(`patchelf --set-rpath '$ORIGIN/../lib'`), the capture goes through the helper as it does
+in the AppImage.
+
 To decode the captured H.264 on a device (`--dump <dir>` writes it) without installing
 an app:
 

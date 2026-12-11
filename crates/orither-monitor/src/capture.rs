@@ -62,21 +62,22 @@ impl Encoder {
         matches!(self, Encoder::Nvenc | Encoder::VaLowPower | Encoder::Va)
     }
 
-    /// The elements from raw pictures to H.264, as `gst-launch` writes them.
+    /// The elements from raw pictures to H.264, as `gst-launch` writes them, with only the
+    /// settings this GStreamer's encoder has. The AppImage carries Ubuntu 22.04's GStreamer 1.20,
+    /// whose NVENC knows none of 1.22's presets and tunings.
     pub fn launch(self, kbps: u32, fps: u32) -> String {
-        // About one frame of buffer: the decoder never waits for more than one picture.
-        let frame_kbits = (kbps / fps.max(1)).max(1);
         match self {
             // High rather than NVENC's own Baseline: CABAC, and every phone decodes it.
-            Encoder::Nvenc => format!(
-                "nvh264enc name=encoder preset=p1 tune=ultra-low-latency rc-mode=cbr bframes=0 gop-size=-1 \
-                 zerolatency=true rc-lookahead=0 repeat-sequence-header=true bitrate={kbps} vbv-buffer-size={frame_kbits} \
-                 ! video/x-h264,profile=high"
-            ),
+            Encoder::Nvenc => {
+                let generation = if has_property(self.name(), "tune") { Nvenc::Current } else { Nvenc::Before1_22 };
+                format!("nvh264enc name=encoder {} ! video/x-h264,profile=high", settable(self.name(), &nvenc(generation, kbps, fps)))
+            }
             Encoder::VaLowPower | Encoder::Va => format!(
                 "vapostproc ! video/x-raw(memory:VAMemory),format=NV12 ! {} name=encoder rate-control=cbr b-frames=0 \
-                 ref-frames=1 target-usage=7 key-int-max=1024 bitrate={kbps} cpb-size={frame_kbits}",
-                self.name()
+                 ref-frames=1 target-usage=7 key-int-max=1024 bitrate={kbps} cpb-size={}",
+                self.name(),
+                // About one frame of buffer, as for NVENC.
+                (kbps / fps.max(1)).max(1)
             ),
             // 4:2:0 in: given BGRA, videoconvert offers Y444 and x264 writes High 4:4:4
             // Predictive, which phone decoders refuse.
@@ -112,6 +113,66 @@ impl Encoder {
     }
 }
 
+/// NVENC's GStreamer element before 1.22 names its presets differently and has no tuning.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Nvenc {
+    Current,
+    Before1_22,
+}
+
+/// NVENC's settings: no B-frames, an unbounded GOP, the lowest latency, and about one frame of
+/// buffer, so that the decoder never waits for more than one picture.
+fn nvenc(generation: Nvenc, kbps: u32, fps: u32) -> Vec<(&'static str, String)> {
+    let frame_kbits = (kbps / fps.max(1)).max(1);
+    let mut wanted: Vec<(&'static str, String)> = match generation {
+        Nvenc::Current => vec![("preset", "p1".into()), ("tune", "ultra-low-latency".into()), ("rc-mode", "cbr".into())],
+        Nvenc::Before1_22 => vec![("preset", "low-latency-hp".into()), ("rc-mode", "cbr-ld-hq".into())],
+    };
+    wanted.extend([
+        ("bframes", "0".into()),
+        ("gop-size", "-1".into()),
+        ("zerolatency", "true".into()),
+        ("rc-lookahead", "0".into()),
+        ("repeat-sequence-header", "true".into()),
+        ("bitrate", kbps.to_string()),
+        ("vbv-buffer-size", frame_kbits.to_string()),
+    ]);
+    wanted
+}
+
+/// Whether this GStreamer's `element` has `property`.
+fn has_property(element: &str, property: &str) -> bool {
+    gst::ElementFactory::make(element).build().is_ok_and(|probe| probe.find_property(property).is_some())
+}
+
+/// The settings among `wanted` that this GStreamer's `element` takes, as `gst-launch` writes them:
+/// a property it lacks, or a value its list of choices lacks, would stop the whole pipeline.
+fn settable(element: &str, wanted: &[(&str, String)]) -> String {
+    let Ok(probe) = gst::ElementFactory::make(element).build() else { return String::new() };
+    let takes = |name: &str, value: &str| {
+        let Some(spec) = probe.find_property(name) else { return false };
+        match spec.downcast_ref::<gst::glib::ParamSpecEnum>() {
+            Some(choices) => choices.enum_class().value_by_nick(value).is_some(),
+            None => true,
+        }
+    };
+    let kept: Vec<String> = wanted.iter().filter(|(name, value)| takes(name, value)).map(|(name, value)| format!("{name}={value}")).collect();
+    let left: Vec<&str> = wanted.iter().filter(|(name, value)| !takes(name, value)).map(|(name, _)| *name).collect();
+    if !left.is_empty() {
+        tracing::debug!("{element} here has no {}", left.join(", "));
+    }
+    kept.join(" ")
+}
+
+/// How `pipewiresrc` is told which stream to read: by its serial where it knows serials
+/// (PipeWire 0.3.64 and later), else by the node's id, as PipeWire 0.3.48 in the AppImage wants.
+fn source_target(node: u32, serial: Option<u64>) -> String {
+    match serial {
+        Some(serial) if has_property("pipewiresrc", "target-object") => format!("target-object={serial}"),
+        _ => format!("path={node}"),
+    }
+}
+
 pub struct Settings {
     /// The size to ask for, which a virtual output takes on; 0 by 0 takes the stream's own,
     /// as a monitor that is plugged in has.
@@ -123,6 +184,7 @@ pub struct Settings {
 }
 
 /// One encoded picture, or the SPS/PPS that come before an IDR.
+#[derive(Debug, PartialEq)]
 pub struct Frame {
     pub data: Vec<u8>,
     /// Microseconds, from the pipeline's clock.
@@ -189,10 +251,7 @@ impl Capture {
     /// `target` is the node's serial when the portal gave one, else its id.
     pub fn start(pipewire: OwnedFd, node: u32, serial: Option<u64>, settings: &Settings) -> Result<Self> {
         init()?;
-        let target = match serial {
-            Some(serial) => format!("target-object={serial}"),
-            None => format!("path={node}"),
-        };
+        let target = source_target(node, serial);
         let size = if settings.width > 0 && settings.height > 0 {
             format!("width={},height={},", settings.width, settings.height)
         } else {
@@ -453,6 +512,29 @@ mod tests {
         assert_eq!(Encoder::by_name("nvh264enc"), Some(Encoder::Nvenc));
         assert_eq!(Encoder::by_name("valp"), Some(Encoder::VaLowPower));
         assert!(Encoder::X264.launch(8000, 60).contains("vbv-buf-capacity=16"));
-        assert!(Encoder::Nvenc.launch(12000, 60).contains("vbv-buffer-size=200"));
+    }
+
+    #[test]
+    fn nvenc_is_set_up_for_its_generation() {
+        let current = nvenc(Nvenc::Current, 12000, 60);
+        assert!(current.contains(&("vbv-buffer-size", "200".to_owned())));
+        assert!(current.contains(&("tune", "ultra-low-latency".to_owned())));
+        let before = nvenc(Nvenc::Before1_22, 12000, 60);
+        assert!(before.contains(&("preset", "low-latency-hp".to_owned())));
+        assert!(!before.iter().any(|(name, _)| *name == "tune"));
+    }
+
+    #[test]
+    fn settings_an_element_lacks_are_left_out() {
+        init().unwrap();
+        // Every GStreamer has `fakesink`, with a `sync` switch and a `state-error` list of choices.
+        let set = settable("fakesink", &[
+            ("sync", "false".to_owned()),
+            ("no-such-setting", "1".to_owned()),
+            ("state-error", "no-such-choice".to_owned()),
+            ("state-error", "none".to_owned()),
+        ]);
+        assert_eq!(set, "sync=false state-error=none");
+        assert_eq!(settable("no-such-element", &[("sync", "false".to_owned())]), "");
     }
 }
