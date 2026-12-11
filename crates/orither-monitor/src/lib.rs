@@ -20,4 +20,6 @@ pub mod record;
 pub mod screens;
 #[cfg(target_os = "linux")]
 pub mod session;
+#[cfg(target_os = "linux")]
+pub mod sidecar;
 pub mod sps;

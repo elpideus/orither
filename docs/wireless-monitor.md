@@ -266,6 +266,32 @@ Since then:
 Still not tried: the input stream from the phone to libei on the monitor in one piece
 (each part is tested), and anything on a real device.
 
+### In the AppImage
+
+0.6.0's AppImage captured nothing on the owner's KDE Plasma: the AppImage carries Ubuntu
+22.04's GStreamer 1.20 (WebKit needs the one it was built with), and with it:
+
+- `pipewiresrc` from PipeWire 0.3.48 has no `target-object`, and named by node id it still
+  cannot take KWin 6.8's buffers ("error alloc buffers: Invalid argument", then
+  not-negotiated);
+- its `nvh264enc` knows only NVENC's old presets, which driver 620 refuses ("Selected preset
+  not supported", rate control `cbr-ld-hq` unsupported);
+- it has no `vah264enc`, only gstreamer-vaapi.
+
+One process cannot hold two GStreamers, so in the AppImage (`APPDIR` set) the capture runs in
+`orither-capture` (`sidecar.rs`, bundled as a Tauri sidecar beside `orither`), started with an
+empty environment but for who and where it runs, and `LD_LIBRARY_PATH` set to the system's
+library folder, ahead of the RUNPATH (`$ORIGIN/../lib`) the bundler gives every sidecar. It
+captures with the system's GStreamer, as Orither from a package does, and sends the encoded
+pictures back on its standard output; key frames and bit rates go to its standard input. The
+portal's PipeWire descriptor is inherited. A system without GStreamer of its own gets the
+capture in-process, which fails as before, and the phone now hears why (`monitor.failed`)
+instead of trying five times and saying the computer could not be reached.
+
+The capture also sets only the encoder options the element in use has (`settable`), and names
+the stream by node id where `pipewiresrc` knows no serials, which helps the packages on older
+systems.
+
 ## Plan
 
 Estimates for one developer who knows the codebase, as in the design.

@@ -212,9 +212,27 @@ jobs:
           mkdir -p desktop/src-tauri/binaries
           cp "$helper" "desktop/src-tauri/binaries/orither-whatsapp-$triple"
 
+      # The capture of the computer's screens and its extra monitor in a program of its own: the
+      # AppImage's GStreamer is 22.04's, which cannot capture today's desktops, so in the AppImage
+      # Orither runs this on the system's GStreamer (crates/orither-monitor/src/sidecar.rs).
+      - name: The capture helper
+        env:
+          ORITHER_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cargo build --release --locked -p orither-monitor --bin orither-capture
+          helper=target/release/orither-capture
+          said=$("$helper" --version)
+          echo "$said"
+          if [ "$said" != "orither-capture $ORITHER_VERSION" ]; then
+            echo "::error::The capture helper says \"$said\". It should say \"orither-capture $ORITHER_VERSION\"."
+            exit 1
+          fi
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          cp "$helper" "desktop/src-tauri/binaries/orither-capture-$triple"
+
       - name: Build
         working-directory: desktop
-        run: pnpm tauri build --bundles deb,rpm,appimage --config src-tauri/adb.linux.conf.json --config src-tauri/sidecar.conf.json
+        run: pnpm tauri build --bundles deb,rpm,appimage --config src-tauri/adb.linux.conf.json --config src-tauri/sidecar.linux.conf.json
 
       # Names without the version, so the README's download links always reach the newest ones. An
       # AppImage also replaces itself when it updates, so a version in its name would soon be wrong.

@@ -195,6 +195,13 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    /** The computer says the pictures cannot start, and why: trying again would not help. */
+    fun failed(why: String) {
+        decoder?.stop()
+        decoder = null
+        fail(why)
+    }
+
     private fun fail(why: String) {
         Toast.makeText(this, why, Toast.LENGTH_LONG).show()
         finish()

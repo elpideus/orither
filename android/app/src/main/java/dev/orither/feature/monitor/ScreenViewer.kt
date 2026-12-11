@@ -69,6 +69,10 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
     /** Times in a row the pictures were started again by themselves, since the last that came. */
     private var resumes = 0
 
+    init {
+        current = this
+    }
+
     /**
      * Asks the computer for its screens and shows the first, or the one shown before. Asking
      * again gets the same session back while the computer keeps it, or a new one.
@@ -157,6 +161,14 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
         }
     }
 
+    /** The computer says the pictures cannot start, and why: trying again by itself would not help. */
+    fun refused(why: String) {
+        scope.launch {
+            resumes = MOST_RESUMES
+            problem = why
+        }
+    }
+
     /**
      * Starts the pictures again a few times, as the link comes back within a second or two when
      * it changes route, before saying [why] they stopped.
@@ -203,6 +215,7 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
 
     /** Ends the session: the computer stops sharing its screens. */
     fun close() {
+        if (current === this) current = null
         decoder?.stop()
         session?.let { session -> runCatching { Link.notify(peer, ID, "close", buildJsonObject { put("session", session) }) } }
         scope.cancel()
@@ -210,6 +223,9 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
 
     companion object {
         const val ID = "screens"
+
+        /** The viewer on screen, which the computer's word about its pictures goes to. */
+        @Volatile var current: ScreenViewer? = null
         private const val STOPPED = "The picture stopped. Tap to show it again."
         private const val DECODER_STOPS_WITHIN_MS = 1_000L
         private const val MOST_RESUMES = 5

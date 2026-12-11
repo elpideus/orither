@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.util.Log
 import dev.orither.feature.Features
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -97,8 +98,10 @@ object Link {
                 refresh()
                 Features.route(update.peer, update.route)
             }
+            // A computer newer than this app may send what it does not know: never worth a crash.
             is Update.Notice -> scope.launch {
-                Features.notice(update.feature, update.method, update.body, update.peer)
+                runCatching { Features.notice(update.feature, update.method, update.body, update.peer) }
+                    .onFailure { Log.w("Orither", "notice ${update.feature}.${update.method}: ${it.message}") }
             }
             is Update.Call -> scope.launch {
                 runCatching { Features.call(update.feature, update.method, update.body, update.peer) }
