@@ -60,6 +60,8 @@ enum Order {
     Video(Picture, Sender<Result<Video>>),
     /// The output's size now, as asked of the desktop at that moment.
     Follow { asked: Instant, size: (u32, u32) },
+    /// The monitor's resolutions are set up: changes to its size are the person's from here on.
+    Settled,
     Input(Record),
     /// The phone went away: let go of what it held.
     Release,
@@ -144,6 +146,7 @@ fn run(portal: &Portal, started: &Started, mut eis: Option<Eis>, orders: &Receiv
     let mut size: Option<(u32, u32)> = None;
     let mut region: Option<Region> = None;
     let mut offered = false;
+    let mut settled = false;
     loop {
         let order = if eis.is_some() { orders.recv_timeout(Duration::from_millis(20)) } else { orders.recv().map_err(|_| RecvTimeoutError::Disconnected) };
         match order {
@@ -156,15 +159,24 @@ fn run(portal: &Portal, started: &Started, mut eis: Option<Eis>, orders: &Receiv
                 if let Ok(video) = &video {
                     shown = Some(Shown { steer: video.control.clone(), size: (video.width, video.height), since: Instant::now() });
                     if !std::mem::replace(&mut offered, true) {
-                        let name = name.clone();
-                        let _ = thread::Builder::new().name("monitor modes".into()).spawn(move || kscreen::offer(&name));
+                        let (name, own, native) = (name.clone(), own.clone(), (video.width, video.height));
+                        let ready = move || drop(own.send(Order::Settled));
+                        let _ = thread::Builder::new().name("monitor modes".into()).spawn(move || kscreen::offer(&name, native, ready));
                     }
                 }
                 let _ = reply.send(video);
             }
+            Ok(Order::Settled) => {
+                settled = true;
+                // Whatever the person changed meanwhile.
+                if let (Some(region), Some(shown)) = (region, shown.as_ref()) {
+                    ask_size(&name, region, shown.size, own.clone());
+                }
+            }
             Ok(Order::Follow { asked, size: wanted }) => {
-                // An answer from before these pictures started may tell of the size before.
-                if let Some(shown) = shown.as_mut().filter(|shown| asked >= shown.since && shown.size != wanted) {
+                // Not while the resolutions are being set up, and not from an answer from before
+                // these pictures started, which may tell of the size before.
+                if let Some(shown) = shown.as_mut().filter(|shown| settled && asked >= shown.since && shown.size != wanted) {
                     tracing::info!("monitor: the desktop made it {}x{}, so the pictures follow", wanted.0, wanted.1);
                     if shown.steer.send(Control::Resize(wanted.0, wanted.1)).is_ok() {
                         shown.size = wanted;

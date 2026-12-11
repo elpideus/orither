@@ -45,6 +45,10 @@ const REFRESH: u32 = 60_000;
 const SMALLER: [f64; 3] = [0.8, 2.0 / 3.0, 0.5];
 /// KWin streams nothing smaller.
 const SMALLEST: u32 = 200;
+/// Sizes in pixels, width by height.
+type Sizes = Vec<(u32, u32)>;
+/// How long KWin may take to resize the output to the first pictures.
+const SETTLES_WITHIN: Duration = Duration::from_secs(3);
 
 /// Runs `kscreen-doctor` and returns what it printed, or nothing if it is not there, failed
 /// or took too long.
@@ -107,8 +111,11 @@ fn pixel_size_in(config: &Value, name: &str) -> Option<(u32, u32)> {
 /// The size of pictures of the output named `name`, as the person set it up: its resolution,
 /// upright when they turned it. None away from KDE.
 pub fn pixel_size(name: &str) -> Option<(u32, u32)> {
-    let config: Value = serde_json::from_str(&doctor(&["-j".into()])?).ok()?;
-    pixel_size_in(&config, name)
+    pixel_size_in(&config()?, name)
+}
+
+fn config() -> Option<Value> {
+    serde_json::from_str(&doctor(&["-j".into()])?).ok()
 }
 
 /// The resolutions of the phone's shape offered next to its own: smaller, both sides
@@ -202,37 +209,92 @@ fn strip_colours(line: &str) -> String {
 }
 
 /// What to tell `kscreen-doctor` so that output `id` lists `wanted` and keeps the person's
-/// own custom modes: all of them removed first, in a run of its own, then added. KWin drops
-/// custom modes from the list when its consumer resizes the output, and a list set again
-/// unchanged would not bring them back.
-fn commands(id: u64, existing: &[Custom], wanted: &[(u32, u32)]) -> (Vec<String>, Vec<String>) {
+/// own custom modes, but none of `ours` that is not wanted: all of them removed first, in a
+/// run of its own, then added. KWin drops custom modes from the list when its consumer
+/// resizes the output, and a list set again unchanged would not bring them back.
+fn commands(id: u64, existing: &[Custom], wanted: &[(u32, u32)], ours: &[(u32, u32)]) -> (Vec<String>, Vec<String>) {
     let remove = (0..existing.len()).rev().map(|index| format!("output.{id}.removeCustomMode.{index}")).collect();
-    let mut keep: Vec<Custom> = existing.iter().copied().filter(|custom| !wanted.contains(&(custom.width, custom.height))).collect();
+    let mut keep: Vec<Custom> = existing.iter().copied().filter(|custom| !ours.contains(&(custom.width, custom.height))).collect();
     keep.extend(wanted.iter().map(|&(width, height)| Custom { width, height, refresh: REFRESH, reduced: false }));
-    let add = keep
+    (remove, add(id, &keep))
+}
+
+/// The resolutions to give the output, and all of Orither's, to replace: smaller ones of the
+/// shape of the phone's own, which is the output's own mode once KWin resized it to the pictures.
+fn resolutions(native: (u32, u32)) -> (Sizes, Sizes) {
+    let wanted = smaller(native);
+    let mut ours = vec![native];
+    ours.extend(&wanted);
+    (wanted, ours)
+}
+
+/// The sizes of the output's modes, and of those KWin prefers, which after a resize is the
+/// size the consumer asked for.
+fn listed(output: &Value) -> (Sizes, Sizes) {
+    let modes = output["modes"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let size = |mode: &Value| {
+        let side = |name: &str| mode["size"][name].as_u64().and_then(|side| u32::try_from(side).ok());
+        Some((side("width")?, side("height")?))
+    };
+    let preferred = output["preferredModes"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let all = modes.iter().filter_map(size).collect();
+    let favourite = modes.iter().filter(|mode| preferred.contains(&mode["id"])).filter_map(size).collect();
+    (all, favourite)
+}
+
+/// What to tell `kscreen-doctor` so that output `id` lists `wanted`, given what it lists now and
+/// its custom modes: nothing when all are there; the missing ones added when none of them is a
+/// custom mode already, which leaves the mode in use alone; otherwise all custom modes removed,
+/// in a run of their own, and added again. KWin drops custom modes from its list when its
+/// consumer resizes the output (though it brings back those it remembers), and a list set again
+/// unchanged would not bring them back.
+fn changes(id: u64, listed: &[(u32, u32)], existing: &[Custom], wanted: &[(u32, u32)], ours: &[(u32, u32)]) -> (Vec<String>, Vec<String>) {
+    let missing: Vec<(u32, u32)> = wanted.iter().copied().filter(|size| !listed.contains(size)).collect();
+    if missing.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    if missing.iter().all(|size| !existing.iter().any(|custom| (custom.width, custom.height) == *size)) {
+        let fresh: Vec<Custom> = missing.iter().map(|&(width, height)| Custom { width, height, refresh: REFRESH, reduced: false }).collect();
+        return (Vec::new(), add(id, &fresh));
+    }
+    commands(id, existing, wanted, ours)
+}
+
+fn add(id: u64, modes: &[Custom]) -> Vec<String> {
+    modes
         .iter()
         .map(|custom| {
             let blanking = if custom.reduced { "reduced" } else { "full" };
             format!("output.{id}.addCustomMode.{}.{}.{}.{blanking}", custom.width, custom.height, custom.refresh)
         })
-        .collect();
-    (remove, add)
+        .collect()
 }
 
-/// Gives the output named `name` resolutions of its shape, smaller than its own, to pick in
-/// the display settings. Does nothing away from KDE.
-pub fn offer(name: &str) {
-    let Some(config) = doctor(&["-j".into()]).and_then(|json| serde_json::from_str::<Value>(&json).ok()) else { return };
-    let Some(output) = output(&config, name) else { return };
-    let (Some(id), Some(size)) = (output["id"].as_u64(), mode_size(output)) else { return };
+/// Gives the monitor the smaller resolutions of the shape of the phone's `native` size, to pick
+/// in the display settings, once its first pictures started at that size. Waits until KWin
+/// resized the output to them, as `kscreen-doctor` may tell of the size before, then says so
+/// with `ready`. KWin then puts back by itself the resolution the person chose last time, if
+/// any, which the monitor follows like any change. Away from KDE it only says it is ready.
+pub fn offer(name: &str, native: (u32, u32), ready: impl FnOnce()) {
+    let until = Instant::now() + SETTLES_WITHIN;
+    let found = loop {
+        let Some(found) = config().and_then(|now| output(&now, name).cloned()) else { return ready() };
+        if listed(&found).1.contains(&native) || Instant::now() >= until {
+            break found;
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    let Some(id) = found["id"].as_u64() else { return ready() };
     let existing = doctor(&["-o".into()]).map(|listing| customs(&listing, id)).unwrap_or_default();
-    let (remove, add) = commands(id, &existing, &smaller(size));
+    let (wanted, ours) = resolutions(native);
+    let (remove, add) = changes(id, &listed(&found).0, &existing, &wanted, &ours);
     if !remove.is_empty() {
         doctor(&remove);
     }
-    if doctor(&add).is_none() {
+    if !add.is_empty() && doctor(&add).is_none() {
         tracing::debug!("the monitor's other resolutions were not taken");
     }
+    ready();
 }
 
 #[cfg(test)]
@@ -273,10 +335,37 @@ mod tests {
     }
 
     #[test]
+    fn only_missing_resolutions_are_added() {
+        let (wanted, ours) = resolutions((1080, 2400));
+        let custom = |width, height| Custom { width, height, refresh: 59_940, reduced: false };
+        // A new monitor: all of them, added, nothing removed.
+        let (remove, add) = changes(4, &[(1080, 2400)], &[], &wanted, &ours);
+        assert!(remove.is_empty());
+        assert_eq!(add, ["output.4.addCustomMode.864.1920.60000.full", "output.4.addCustomMode.720.1600.60000.full", "output.4.addCustomMode.536.1200.60000.full"]);
+        // KWin brought them back as it remembered them: nothing to do, the person's choice in use.
+        let listed = [(1080, 2400), (864, 1920), (720, 1600), (536, 1200)];
+        let existing = [custom(864, 1920), custom(720, 1600), custom(536, 1200)];
+        assert_eq!(changes(4, &listed, &existing, &wanted, &ours), (Vec::new(), Vec::new()));
+        // Custom modes KWin no longer lists: set again, after a run that removes them.
+        let (remove, add) = changes(4, &[(1080, 2400)], &existing, &wanted, &ours);
+        assert_eq!(remove.len(), 3);
+        assert_eq!(add.len(), 3);
+    }
+
+    #[test]
+    fn the_phones_own_size_is_its_own_mode_and_the_rest_are_added() {
+        let (wanted, ours) = resolutions((2560, 1176));
+        assert_eq!(wanted, smaller((2560, 1176)));
+        // A custom mode of the phone's own size, left from before, goes: it would show twice.
+        assert_eq!(ours[0], (2560, 1176));
+        assert_eq!(&ours[1..], wanted);
+    }
+
+    #[test]
     fn the_persons_own_modes_stay() {
         let theirs = Custom { width: 1366, height: 768, refresh: 59_950, reduced: true };
         let ours = Custom { width: 1920, height: 864, refresh: 60_000, reduced: false };
-        let (remove, add) = commands(4, &[ours, theirs], &[(1920, 864), (1600, 720)]);
+        let (remove, add) = commands(4, &[ours, theirs], &[(1920, 864), (1600, 720)], &[(2400, 1080), (1920, 864), (1600, 720)]);
         assert_eq!(remove, ["output.4.removeCustomMode.1", "output.4.removeCustomMode.0"]);
         assert_eq!(
             add,

@@ -280,9 +280,20 @@ So (`kscreen.rs`, `session.rs`):
 - Once the pictures start, the output gets three custom modes of the phone's shape, 0.8,
   ⅔ and ½ of its size, both sides multiples of 8, through `kscreen-doctor`
   (`output.<id>.addCustomMode.<w>.<h>.60000.full`, by id: the output's name has dots in
-  it). The person's own custom modes stay. KWin drops custom modes from the list when its
-  consumer resizes the output, and a list set again unchanged would not bring them back,
-  so all are removed in one run and added in the next.
+  it). The person's own custom modes stay. Only missing ones are added: removing a custom
+  mode in use makes KWin list it twice. KWin drops custom modes from the list when its
+  consumer resizes the output and a list set again unchanged would not bring them back, so
+  when custom modes are there but not listed, all are removed in one run and added in the next.
+- KWin remembers the output (`kwinoutputconfig.json`): mode, custom modes, turn, scale. The
+  next monitor comes back at the person's last resolution, and when the pictures start at
+  the phone's size and KWin resizes the output, it puts that resolution back by itself. So
+  the monitor waits until KWin resized it (its preferred mode is the phone's size), adds the
+  missing modes, and only then follows changes; `kscreen-doctor` asked sooner tells of the
+  size before. The modes KWin works out (CVT) run just under 60 Hz (59.94, 59.953), and its
+  stream offers at most the refresh rate of the mode the output had when it was made, so
+  the capture asks for 60 fps, then each hundredth of a hertz down to 59, then 50, 48, 30, 25
+  and 24, of which PipeWire takes the first within the offer. Asking for exactly 60, 0.6.3's
+  monitor never started after the person had picked another resolution.
 - KWin replaces the libei device whenever outputs change. On a new region the monitor
   asks `kscreen-doctor -j` for the output's current mode and rotation (left and right
   turn it upright) and, if the pictures are another size, starts the pipeline again at
@@ -292,6 +303,9 @@ So (`kscreen.rs`, `session.rs`):
 - The phone shows a picture of another shape whole, centred on black, and turns its
   screen when the picture's shape turns (`MonitorActivity.fit`).
 - Pictures started again (the phone back after a drop) keep the size the person chose.
+- The nested session's KWin (virtual backend) streams a new mode at the refresh rate the
+  output started with, so a resolution changed while the monitor runs does not show the
+  frame-rate problem there: close the monitor and open it again to see it.
 
 ### In the AppImage
 
