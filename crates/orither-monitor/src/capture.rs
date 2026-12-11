@@ -252,6 +252,19 @@ pub struct Capture {
 /// two) would show the change that late. Repeated pictures encode to a few hundred bytes.
 const KEEPALIVE_MS: u32 = 100;
 
+/// The most pictures a second to ask for, best first: `fps`, then a hair less, to 1 Hz under
+/// it, then fewer. KWin streams an output at most at its refresh rate, which for the modes it
+/// works out itself (custom modes, a monitor's own) is often just under 60 Hz, 59.953 say:
+/// asking for exactly 60 then matches nothing and the stream never starts. PipeWire takes the
+/// first of these within what the output offers.
+fn frame_rates(fps: u32) -> String {
+    let mut rates = vec![format!("{fps}/1")];
+    let hundredths = fps * 100;
+    rates.extend((hundredths.saturating_sub(100)..hundredths).rev().map(|rate| format!("{rate}/100")));
+    rates.extend([50, 48, 30, 25, 24].into_iter().filter(|rate| *rate < fps.saturating_sub(1)).map(|rate| format!("{rate}/1")));
+    format!("(fraction){{ {} }}", rates.join(", "))
+}
+
 pub fn init() -> Result<()> {
     gst::init().context("GStreamer")
 }
@@ -268,12 +281,12 @@ impl Capture {
         };
         let description = format!(
             "pipewiresrc name=source fd={fd} {target} keepalive-time={KEEPALIVE_MS} always-copy=false do-timestamp=true \
-             ! video/x-raw,{size}max-framerate={fps}/1 \
+             ! video/x-raw,{size}max-framerate={rates} \
              ! {encoder} ! h264parse config-interval=-1 \
              ! video/x-h264,stream-format=byte-stream,alignment=au \
              ! appsink name=sink sync=false max-buffers=4 emit-signals=false",
             fd = pipewire.as_raw_fd(),
-            fps = settings.fps,
+            rates = frame_rates(settings.fps),
             encoder = settings.encoder.launch(settings.kbps, settings.fps),
         );
         tracing::debug!("monitor pipeline: {description}");
@@ -535,6 +548,19 @@ fn next_start(data: &[u8], from: usize) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asks_for_60_then_a_hair_less() {
+        let rates = frame_rates(60);
+        assert!(rates.starts_with("(fraction){ 60/1, 5999/100, 5998/100,"), "{rates}");
+        assert!(rates.ends_with("5901/100, 5900/100, 50/1, 48/1, 30/1, 25/1, 24/1 }"), "{rates}");
+        // GStreamer reads it as a list, which pipewiresrc offers PipeWire in this order.
+        gst::init().unwrap();
+        let caps: gst::Caps = format!("video/x-raw,max-framerate={rates}").parse().unwrap();
+        let list = caps.structure(0).unwrap().get::<gst::List>("max-framerate").unwrap();
+        assert_eq!(list.len(), 106);
+        assert_eq!(list.first().unwrap().get::<gst::Fraction>().unwrap(), gst::Fraction::new(60, 1));
+    }
 
     #[test]
     fn splits_sps_pps_from_an_idr() {
