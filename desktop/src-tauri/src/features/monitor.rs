@@ -2,7 +2,8 @@
 //! desktop makes one ([`orither_monitor`], through its portal and its own dialog), and its
 //! pictures go to the phone paced while touch comes back.
 //!
-//! The phone calls `monitor.start {width, height, density}` with its screen in pixels and
+//! The phone calls `monitor.offer` to learn whether this computer can make one (`{supported,
+//! why}`), then `monitor.start {width, height, density}` with its screen in pixels and
 //! gets `{session, width, height, scale}`, then opens `monitor.video {session}` (paced
 //! H.264, scrcpy's framing) and `monitor.input {session}` (16-byte records, see
 //! `orither_monitor::record`). `monitor.stop {session}` ends it; the computer says
@@ -11,7 +12,10 @@
 //! A link that drops keeps the monitor for [`GRACE`], so the windows on it stay put
 //! through a moment without Wi-Fi; the phone that asks again in time gets the same one.
 //!
-//! Behind the `monitor` cargo feature, and Linux only, until phase 1 is done.
+//! Over a USB cable (the `cable` feature) the pictures go at the highest bit rate and with the
+//! least delay, which makes motion on the phone the smoothest.
+//!
+//! Behind the `monitor` cargo feature, which is on by default, and Linux only.
 
 use std::{
     collections::HashMap,
@@ -26,6 +30,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use orither_link::{IncomingStream, PeerId, Route, rate};
 use orither_monitor::{
+    portal::{Failure, Portal},
     record::{Record, SIZE},
     session::{self, Monitor, Opened, Options, Picture},
 };
@@ -44,6 +49,8 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(120);
 /// How long a monitor outlives the link that dropped.
 const GRACE: Duration = Duration::from_secs(30);
 const FPS: u32 = 60;
+const NO_PORTAL: &str = "This computer's desktop cannot make an extra monitor. It needs KDE Plasma 6 or GNOME with a desktop portal that makes virtual monitors.";
+const REFUSED: &str = "Your computer did not allow the extra monitor. Try again, and allow it there.";
 
 struct Open {
     peer: PeerId,
@@ -70,7 +77,7 @@ impl WirelessMonitor {
         let session = self.phone.session_of(peer)?;
         let route = session.route();
         if rate::monitor_top(route).is_none() {
-            bail!("A monitor needs Wi-Fi or the internet: Bluetooth is too slow for it.");
+            bail!("A monitor needs Wi-Fi, a USB cable or the internet: Bluetooth is too slow for it.");
         }
         let number = |key: &str| body[key].as_u64().map(|value| value as u32);
         let (width, height) = fit(number("width").context("no width")?, number("height").context("no height")?, route);
@@ -83,7 +90,13 @@ impl WirelessMonitor {
         let app = self.phone.app.clone();
         let restore_token = preferences::read::<String>(&app, TOKEN);
         let options = Options { app_id: Some(APP_ID.into()), restore_token, answer_within: ANSWER_WITHIN };
-        let monitor = tokio::task::spawn_blocking(move || Monitor::open(options)).await??;
+        let monitor = tokio::task::spawn_blocking(move || Monitor::open(options)).await?.map_err(|err| {
+            match err.downcast_ref::<Failure>() {
+                Some(Failure::Refused) => anyhow!(REFUSED),
+                Some(_) => anyhow!(NO_PORTAL),
+                None => err,
+            }
+        })?;
         let Opened { name, restore_token } = monitor.opened.clone();
         // A token is good for one start, so each start leaves the next one.
         if let Some(token) = restore_token {
@@ -112,11 +125,11 @@ impl WirelessMonitor {
 }
 
 /// The phone's screen fitted to what the route carries: the long side at most 2560 pixels
-/// on the local network, 1920 over the internet and 1280 through a relay, both sides
+/// over a cable or the local network, 1920 over the internet and 1280 through a relay, both sides
 /// multiples of 8, the shape kept.
 fn fit(width: u32, height: u32, route: Route) -> (u32, u32) {
     let most = match route {
-        Route::Local => 2560,
+        Route::Cable | Route::Local => 2560,
         Route::Internet => 1920,
         Route::Relay | Route::Nearby => 1280,
     };
@@ -141,6 +154,14 @@ impl Feature for WirelessMonitor {
 
     async fn answer(&self, peer: &PeerId, method: &str, body: &Value) -> Option<Result<Value>> {
         match method {
+            "offer" => {
+                let supported = tokio::task::spawn_blocking(|| Portal::connect(None).map(|portal| portal.offer().virtual_monitor()))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(false);
+                Some(Ok(if supported { json!({ "supported": true }) } else { json!({ "supported": false, "why": NO_PORTAL }) }))
+            }
             "start" => Some(self.start(peer, body).await),
             "stop" => {
                 self.stop(body);
@@ -179,6 +200,14 @@ impl Feature for WirelessMonitor {
                 Ok(())
             }
             other => bail!("monitor takes no stream {other}"),
+        }
+    }
+
+    /// A phone that came back in time keeps its monitor, whatever it asks first.
+    fn connected(&self, session: &orither_link::Session) {
+        let peer = session.peer();
+        for open in self.open.lock().unwrap().values_mut().filter(|open| open.peer == peer) {
+            open.left = None;
         }
     }
 

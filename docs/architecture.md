@@ -64,8 +64,8 @@ Close code 1 means the pairing has ended, and the receiver forgets the peer.
 
 ### Routes
 
-Every path is classified as `Route::{Local, Nearby, Internet, Relay}`, and this is
-the order they are preferred in (`RoutePriority`). A path only replaces the
+Every path is classified as `Route::{Cable, Local, Nearby, Internet, Relay}`, and this
+is the order they are preferred in (`RoutePriority`). A path only replaces the
 current one on the same route if it is at least 5 ms quicker, which stops flapping.
 
 There is one exception. A direct internet path under 30 ms ranks above Bluetooth,
@@ -76,6 +76,42 @@ Only the QUIC client opens paths, and a new connection opens paths to every know
 address. That is what `orither/path/1` is for. When Bluetooth arrives under a
 running session, the dialing side holds a short connection open so iroh adds the
 Bluetooth path, and the session's selected path then moves over by itself.
+
+That last step has a limit, found while adding the cable (iroh 1.4,
+`remote_state.rs`): once a remote has a selected path, a new connection sends only
+on that path, and an address learnt later is recorded but never opened on the
+connections already running. So a path connection moves a session onto Bluetooth
+only while nothing else is selected; the cable does not rely on it (below).
+
+### USB cable
+
+A phone plugged in with USB debugging on is the best route there is: about a
+millisecond across, steady, and far more than Wi-Fi carries. The phone listens on
+`127.0.0.1:47184` (`Node::serve_cables`, next to the engine's 47183), and the computer
+reaches it through adb's forwarding (`features/cable.rs`: `adb forward tcp:0
+tcp:47184`, then a TCP connection to the port adb gives). The stream carries QUIC
+packets the way Bluetooth's does, under addresses of their own (`nearby::Kind::Cable`).
+Anything on the phone can connect to that port too and gains nothing: the link on top
+proves who is at the other end, and a stranger's stream is dropped as unpaired.
+
+The cable runs on an endpoint of its own, with the same key and nothing else on it:
+no network, no relay, and nothing published (`presets::Minimal`). Because iroh never
+moves a running connection onto an address it learns later, the dialing side opens a
+fresh session over the cable endpoint, which replaces the one over the network
+(`keep_using_cable`). When the cable ends, both sides close the cable's session at
+once rather than waiting the 30 s idle timeout, and the network's comes back within a
+second. Swapping sessions cuts the streams that were running, once at each plug and
+unplug, so the screens viewer and the second screen start their video again by
+themselves.
+
+The computer looks for phones every 3 s, and only while a linked phone has no cable:
+on Linux only while the system shows a USB device with an adb interface, so it never
+starts adb's server for nothing. Phones adb reaches over the network are left out. A
+phone whose app does not answer (an older version) is tried again 10 s later.
+`ORITHER_TEST_CABLE=1` skips the USB check, for the emulator.
+
+On the cable the screen starts at 16 Mbit/s and 2560 pixels, the camera at 8 Mbit/s,
+and the Wireless Monitor and the computer's screens at up to 40 Mbit/s.
 
 ### Bluetooth
 
@@ -309,6 +345,40 @@ person's own (`setup/stop-adb {pid}`, checked again just before, then SIGTERM, t
 SIGKILL after two seconds) or **Restart adb** when no other server is found
 (`setup/restart-adb`), since a server that started while another held the phone may
 not take it up when it comes free. Other systems report nothing yet.
+
+### Updating the phone's app
+
+`setup/phone-app {peer}` says which version a linked phone has (`system/about` →
+`app.version`, from this version on; older apps say nothing and count as behind), and
+`setup/update {peer}` installs the computer's, downloaded as for setup, wherever the
+phone is (`Setup::update`):
+
+1. An app that says `app.installs` gets the APK over the link, on the stream
+   `update/install {size}`. It checks it (`PackageManager.getPackageArchiveInfo`):
+   Orither, signed with the very key of the installed app, and no older, and answers
+   `{"checked": true}`. Then it hands it to the engine (`install {size}` and the
+   bytes), which writes it to `/data/local/tmp/orither/update.apk` and runs `pm
+   install -r`, as `adb install` does. Android checks the key again and refuses an
+   older version by itself. Installing ends the app, and with it the stream; a
+   failure comes back as a second line. The engine then starts the new version's
+   engine with its own secret, which ends it (`restartFromUpdate`, the app's launch
+   command with the new APK), so the update needs nothing from the computer after.
+   An engine that is not running, or older than protocol 11, answers `"helper":
+   false`, and the computer goes on to adb.
+2. Otherwise adb: over USB when this phone is on the cable (`helper::on_usb`, the
+   same check of the install as for starting the helper), or through the link with
+   wireless debugging opened for the moment when the phone allows **After
+   restarts** (`helper::through_wireless`, as below). `dumpsys package` first says
+   which version the phone has, since such an app does not. Without a cable the
+   install's answer often goes with the app it ended.
+3. The update counts once the phone is back with the new version, within four
+   minutes; then `helper::ensure_engine` replaces an engine that adb's install left
+   running the old code.
+
+The UI shows it in **Settings › Phones**, and hears `setup/updating {peer, step}`
+(`download`, `send`, `install`, `restart`), then `setup/updated {peer, version}` or
+`setup/update-failed {peer, error}`. A linked computer could already do far more
+than install Orither; installing only ever replaces Orither, with Orither.
 
 ### After a phone restart
 
@@ -925,6 +995,26 @@ permission to ask, text as Unicode keystrokes, and named keys as virtual keys. T
 typed while Ctrl, Alt or Win is held goes as the layout's own key, so shortcuts
 work. Windows keeps programs running as administrator out of reach.
 
+The phone's Ctrl, Alt and Super keys are held as a keyboard's are (`Held.kt`): down on
+the computer while a finger is on them, so Super alone opens the start menu or the
+launcher and Super with another key is a shortcut. Super goes down at once; Ctrl and
+Alt go down with the first thing that goes out while they are held, so that a quick
+tap of either sends nothing and arms it for the next key instead.
+
+The soft keyboard types into a field of its own (`KeyCatcher.kt`), described as plain
+text so that it suggests and corrects words, with `IME_FLAG_NO_PERSONALIZED_LEARNING`
+so it learns nothing from what may be passwords, and no capitals of its own. Every
+change the keyboard makes to that field reaches the computer as Backspaces back to
+where the old and new text part, then the rest; the computer's cursor is always at
+the end of what it was sent. A click, a key that moves the cursor (arrows, Enter, Tab)
+or a shortcut empties the field, as the computer's text is then somewhere else.
+
+`zoom {steps}` zooms the whole screen with the desktop's own magnifier: on KDE Meta,
+Ctrl and one wheel notch a step (KWin's zoom effect zooms in for the wheel turned up),
+on GNOME Super, Alt and `=` or `-`, on Windows Win and `+` or `-` (Magnifier). The phone
+sends it while **Zoom** is on and two fingers pinch, a step for each quarter the gap
+between them grows or shrinks. `open` answers `zoom: true` where the computer takes it.
+
 ## AI tools (MCP)
 
 Claude Code, Demido Studio or any AI tool that speaks MCP can use Orither, as far as
@@ -1033,7 +1123,8 @@ Dates are in milliseconds. These are on the phone unless marked otherwise.
 
 | Feature | Calls | Notices | Streams |
 | --- | --- | --- | --- |
-| `system` | `battery`, `about` | to computer: `battery` | `wallpaper` |
+| `system` | `battery`, `about` (with `app {version, installs}`) | to computer: `battery` | `wallpaper` |
+| `update` | | | `install {size}`: the APK, answered with JSON lines (see [Updating the phone's app](#updating-the-phones-app)) |
 | `sms` | `threads`, `messages {thread}` (read by the engine) | to computer: `received` | |
 | `whatsapp` | `chats`, `allow` | to computer: `changed` | |
 | `notifications` | `list`, `open {key,app,session?}`, `dismiss {key}` | to computer: `posted`, `removed {key}` | `picture {key}` |
@@ -1051,8 +1142,9 @@ The phone calls these on the computer:
 
 | Feature | Calls | Notices to the computer |
 | --- | --- | --- |
-| `input` | `open {ask?}` | `move {dx,dy}`, `button {button,down}`, `click {button}`, `scroll {dx,dy,end?}`, `text {text}`, `key {key,down?}` |
-| `monitor` (built with the `monitor` feature, Linux) | `start {width,height,density}` → `{session,width,height,scale}`, `stop {session}` | `stop {session}`; streams `video {session}` (paced H.264 from the computer) and `input {session}` (16-byte records), see [Wireless Monitor](wireless-monitor.md) |
+| `input` | `open {ask?}` → `{ready,zoom}` | `move {dx,dy}`, `button {button,down}`, `click {button}`, `scroll {dx,dy,end?}`, `text {text}`, `key {key,down?}`, `zoom {steps}` |
+| `monitor` (the `monitor` cargo feature, on by default; Linux) | `offer` → `{supported,why?}`, `start {width,height,density}` → `{session,width,height,scale}`, `stop {session}` | `stop {session}`; streams `video {session}` (paced H.264 from the computer) and `input {session}` (16-byte records), see [Wireless Monitor](wireless-monitor.md) |
+| `screens` (the same feature; Linux) | `offer` → `{supported,why?}`, `open` → `{session,screens:[{name,x,y,width,height}]}`, `close {session}` | `point {session,screen}`, `close {session}`; stream `video {session,screen}` (paced H.264 of that monitor at its own size) |
 
 The computer answers these calls from the UI itself:
 
@@ -1068,7 +1160,7 @@ The computer answers these calls from the UI itself:
 | `helper` | | `lost {why}`, `waking`, `woke`, `back {why}`, `rehearsing`, `rehearsed`, `failed {error}` |
 | `calls` | `audio {peer?}`, `pair {peer?}`, `route {to,peer?}` | `audio {state,where,detail}` |
 | `updates` | `status`, `check`, `download`, `install`, `open`, `auto {on}` | `status` |
-| `setup` | `devices`, `start {serial, invite?}` | `progress {serial, step}`, `done {serial, missing}`, `failed {serial, error}` |
+| `setup` | `devices`, `start {serial, invite?}`, `phone-app {peer}`, `update {peer}` | `progress {serial, step}`, `done {serial, missing}`, `failed {serial, error}`, `updating {peer, step}`, `updated {peer, version}`, `update-failed {peer, error}` |
 | `ai` | `state`, `enable {on}`, `choose {tool,choice}`, `answer {id,answer}`, `log`, `forget` | `asking`, `settled {id}`, `logged` |
 
 The UI loads media through the `orither://localhost/<feature>/<method>?b=<json>&p=<phone>`

@@ -38,8 +38,12 @@ private data class Battery(val level: Int, val charging: Boolean)
 @Serializable
 private data class Storage(val free: Long, val total: Long)
 
+/** This app's version, and that its helper can install an update from a computer (`update`). */
 @Serializable
-private data class Details(val model: String, val android: String, val storage: Storage)
+private data class App(val version: String, val installs: Boolean)
+
+@Serializable
+private data class Details(val model: String, val android: String, val storage: Storage, val app: App)
 
 /** What the computer shows about the phone itself. */
 internal class About(private val context: Context) : Feature {
@@ -98,7 +102,8 @@ internal class About(private val context: Context) : Feature {
     private fun details(): Details {
         val stats = StatFs(Environment.getDataDirectory().path)
         val name = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
-        return Details(name, Build.VERSION.RELEASE, Storage(stats.availableBytes, stats.totalBytes))
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        return Details(name, Build.VERSION.RELEASE, Storage(stats.availableBytes, stats.totalBytes), App(version, installs = true))
     }
 
     private fun wallpaper(): Bitmap {

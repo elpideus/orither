@@ -7,6 +7,11 @@
 //! passing the pairing link it shows so that setup does not replace it.
 //! It hears `setup.progress {serial, step}` for each step, then `setup.done {serial, missing}`
 //! with what Android kept off, or `setup.failed {serial, error}`.
+//!
+//! A linked phone's app is also updated with no cable at all: `setup.phone-app {peer}` says which
+//! version it has, and `setup.update {peer}` installs this computer's (see [`Setup::update`]). The
+//! UI hears `setup.updating {peer, step}`, then `setup.updated {peer, version}` or
+//! `setup.update-failed {peer, error}`.
 
 use std::{
     collections::HashSet,
@@ -17,12 +22,15 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use orither_link::Session;
+use orither_link::{PeerId, Session};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tauri::{Manager, async_runtime};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    time::{Instant, sleep, timeout},
+};
 
 use super::{Feature, Phone, helper};
 use crate::adb;
@@ -41,6 +49,14 @@ const LINK_WITHIN: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(500);
 /// How often setup asks whether a phone linked before is back, while it waits for the link.
 const RECHECK_LINKED: Duration = Duration::from_secs(2);
+/// How long the phone may take to check an update it was sent.
+const CHECK_WITHIN: Duration = Duration::from_secs(120);
+/// How long an update may take from installing to the phone being back with the new version:
+/// Play Protect's look, compiling, and the link finding its way again.
+const BACK_WITHIN: Duration = Duration::from_secs(240);
+const ABOUT_WITHIN: Duration = Duration::from_secs(5);
+const NO_WAY: &str = "Orither on this phone is too old to update itself, and this computer cannot reach it any other way. \
+Plug the phone in once and choose Update again, or allow After restarts in Orither on the phone. Later versions update with no cable.";
 
 /// A phone adb sees.
 #[derive(Serialize)]
@@ -60,11 +76,136 @@ pub struct Setup {
     phone: Phone,
     /// Phones being set up now, by serial.
     running: Mutex<HashSet<String>>,
+    /// Linked phones whose app is being updated now.
+    updating: Mutex<HashSet<PeerId>>,
+}
+
+/// How sending an update to the phone's own helper went, short of the phone coming back.
+enum Sent {
+    /// The phone has it, and installing ended the app as it should.
+    Installing,
+    /// The phone checked it and said no, or Android did: no other way would do better.
+    Refused(String),
+    /// The phone's helper could not take it, and adb might.
+    Failed(anyhow::Error),
 }
 
 impl Setup {
     pub fn new(phone: Phone) -> Arc<Self> {
-        Arc::new(Self { phone, running: Mutex::new(HashSet::new()) })
+        Arc::new(Self { phone, running: Mutex::new(HashSet::new()), updating: Mutex::new(HashSet::new()) })
+    }
+
+    fn tell_about(&self, peer: &PeerId, method: &str, mut body: Value) {
+        body["peer"] = json!(peer.to_string());
+        self.phone.tell_ui(ID, method, body);
+    }
+
+    /// Which version of the app a linked phone has, as far as it says: versions before this
+    /// feature say nothing, and count as older.
+    async fn phone_app(&self, peer: &PeerId) -> Result<Value> {
+        let session = self.phone.session_of(peer)?;
+        let about = session.call("system", "about", json!({})).await?;
+        let installed = about["app"]["version"].as_str().map(str::to_owned);
+        let ours = self.version();
+        let behind = installed.as_deref().is_none_or(|installed| outdated(Some(installed), &ours));
+        let updating = self.updating.lock().unwrap().contains(peer);
+        Ok(json!({ "installed": installed, "ours": ours, "outdated": behind, "updating": updating }))
+    }
+
+    async fn run_update(self: Arc<Self>, peer: PeerId) {
+        let result = self.update(&peer).await;
+        self.updating.lock().unwrap().remove(&peer);
+        match result {
+            Ok(version) => self.tell_about(&peer, "updated", json!({ "version": version })),
+            Err(err) => {
+                tracing::warn!("updating the app on {}: {err:#}", peer.fmt_short());
+                self.tell_about(&peer, "update-failed", json!({ "error": format!("{err:#}") }));
+            }
+        }
+    }
+
+    /// Installs this computer's version of the app on a linked phone, wherever it is. A phone
+    /// whose app has this feature gets the APK over the link, and its own helper installs it and
+    /// starts again from it. An older app cannot, and takes it from this computer's adb: over
+    /// USB when the phone is plugged in, or through the link with wireless debugging opened for
+    /// the moment, as when the helper starts after a restart. Installing ends the app, so it
+    /// worked once the phone is back with the new version.
+    async fn update(&self, peer: &PeerId) -> Result<String> {
+        let ours = self.version();
+        let session = self.phone.session_of(peer)?;
+        let about = session.call("system", "about", json!({})).await?;
+        if let Some(theirs) = about["app"]["version"].as_str()
+            && !outdated(Some(theirs), &ours)
+        {
+            bail!("Orither on the phone is up to date: it has {theirs}, and this computer {ours}.");
+        }
+        self.tell_about(peer, "updating", json!({ "step": "download" }));
+        let apk = self.apk().await?;
+
+        if about["app"]["installs"].as_bool() == Some(true) {
+            self.tell_about(peer, "updating", json!({ "step": "send" }));
+            match send_update(&session, &apk).await {
+                Sent::Installing => return self.back_updated(peer, &ours).await,
+                Sent::Refused(why) => bail!("The phone did not install the update: {why}"),
+                Sent::Failed(err) => tracing::info!("the phone's helper could not take the update, so adb will: {err:#}"),
+            }
+        }
+
+        let install = |serial: String| {
+            let apk = apk.clone();
+            let ours = ours.clone();
+            async move {
+                // A version from before the phone said which it has is known only to adb.
+                if let Some(installed) = installed_version(&serial).await
+                    && !outdated(Some(&installed), &ours)
+                {
+                    bail!("Orither on the phone is up to date: it has {installed}, and this computer {ours}.");
+                }
+                let said = adb_install(&serial, &apk, true, INSTALL_WITHIN).await?;
+                let said = if grants_refused(&said) { adb_install(&serial, &apk, false, INSTALL_WITHIN).await? } else { said };
+                // Without a cable the answer often goes with the app it ended; the phone coming
+                // back says whether it worked.
+                if said.contains("Failure") || said.contains("INSTALL_FAILED") {
+                    bail!(install_failure(&said));
+                }
+                Ok(())
+            }
+        };
+        if let Some(serial) = helper::on_usb(&session).await? {
+            self.tell_about(peer, "updating", json!({ "step": "install" }));
+            install(serial).await?;
+        } else if helper::recovers(&session).await? {
+            self.tell_about(peer, "updating", json!({ "step": "install" }));
+            helper::through_wireless(&session, install).await?;
+        } else {
+            bail!(NO_WAY);
+        }
+        self.back_updated(peer, &ours).await
+    }
+
+    /// Waits for the phone to come back with version `ours`, then sees that its helper runs.
+    async fn back_updated(&self, peer: &PeerId, ours: &str) -> Result<String> {
+        self.tell_about(peer, "updating", json!({ "step": "restart" }));
+        let deadline = Instant::now() + BACK_WITHIN;
+        while Instant::now() < deadline {
+            sleep(RECHECK_LINKED).await;
+            let Some(session) = self.phone.node.session(peer) else { continue };
+            let Ok(Ok(about)) = timeout(ABOUT_WITHIN, session.call("system", "about", json!({}))).await else { continue };
+            let Some(version) = about["app"]["version"].as_str().map(str::to_owned) else { continue };
+            if outdated(Some(&version), ours) {
+                continue;
+            }
+            // The phone's helper starts again from the update by itself; one updated by adb
+            // still runs the old one, which this computer replaces as it would after a restart.
+            let phone = self.phone.clone();
+            async_runtime::spawn(async move {
+                if let Err(err) = helper::ensure_engine(&phone, &session).await {
+                    tracing::info!("the helper after an update: {err:#}");
+                }
+            });
+            return Ok(version);
+        }
+        bail!("The phone did not come back with Orither {ours} within 4 minutes. Open Orither on the phone, then look again.")
     }
 
     fn version(&self) -> String {
@@ -174,22 +315,15 @@ impl Setup {
 
     /// What adb said about installing the app, granting its permissions or not.
     async fn try_install(&self, serial: &str, apk: &Path, grant: bool) -> Result<String> {
-        let apk = apk.to_string_lossy().into_owned();
-        let mut args = vec!["-s", serial, "install", "-r"];
-        if grant {
-            args.push("-g");
-        }
-        args.push(&apk);
-        let mut install = Box::pin(adb::run(&args));
-        let output = match timeout(CONFIRM_AFTER, &mut install).await {
-            Ok(output) => output?,
+        let mut install = Box::pin(adb_install(serial, apk, grant, INSTALL_WITHIN));
+        match timeout(CONFIRM_AFTER, &mut install).await {
+            Ok(said) => said,
             Err(_) => {
                 // Play Protect, or a phone that confirms installs over USB, is asking on the phone.
                 self.tell("progress", serial, json!({ "step": "confirm" }));
-                timeout(INSTALL_WITHIN, install).await.context("The phone did not finish installing Orither.")??
+                install.await
             }
-        };
-        Ok(format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)))
+        }
     }
 
     /// Links the phone to this computer through a pairing link opened on it, unless it is linked already.
@@ -270,6 +404,19 @@ impl Feature for Handle {
                 None => Err(anyhow::anyhow!("stop-adb needs a pid")),
             },
             "restart-adb" => adb::restart().await.map(|()| Value::Null),
+            "phone-app" => match peer_of(body) {
+                Ok(peer) => self.0.phone_app(&peer).await,
+                Err(err) => Err(err),
+            },
+            "update" => match peer_of(body) {
+                Ok(peer) => {
+                    if self.0.updating.lock().unwrap().insert(peer) {
+                        async_runtime::spawn(self.0.clone().run_update(peer));
+                    }
+                    Ok(Value::Null)
+                }
+                Err(err) => Err(err),
+            },
             "start" => {
                 let Some(serial) = body["serial"].as_str().map(str::to_owned) else { return Some(Err(anyhow::anyhow!("start needs a serial"))) };
                 let invite = body["invite"].as_str().map(str::to_owned);
@@ -281,6 +428,10 @@ impl Feature for Handle {
             _ => return None,
         })
     }
+}
+
+fn peer_of(body: &Value) -> Result<PeerId> {
+    body["peer"].as_str().context("no peer")?.parse().context("not a phone's id")
 }
 
 /// The phones adb lists. A phone over the network has an address for a serial; the ones Orither's
@@ -307,6 +458,66 @@ async fn devices() -> Result<Vec<Device>> {
         devices.push(Device { serial: serial.to_owned(), model, state, app, usb });
     }
     Ok(devices)
+}
+
+/// What adb said about installing `apk` on `serial`, granting its permissions or not.
+async fn adb_install(serial: &str, apk: &Path, grant: bool, within: Duration) -> Result<String> {
+    let apk = apk.to_string_lossy().into_owned();
+    let mut args = vec!["-s", serial, "install", "-r"];
+    if grant {
+        args.push("-g");
+    }
+    args.push(&apk);
+    let output = timeout(within, adb::run(&args)).await.context("The phone did not finish installing Orither.")??;
+    Ok(format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)))
+}
+
+/// Sends `apk` to the phone's `update` feature, which checks it and has its helper install it.
+/// The phone answers once it checked it, and again only if installing failed: installing ends
+/// the app, and with it the stream.
+async fn send_update(session: &Session, apk: &Path) -> Sent {
+    let sent = async {
+        let size = tokio::fs::metadata(apk).await?.len();
+        let mut stream = session.open("update", "install", json!({ "size": size })).await?;
+        let mut file = tokio::fs::File::open(apk).await?;
+        tokio::io::copy(&mut file, &mut stream.send).await?;
+        stream.send.finish()?;
+        anyhow::Ok(BufReader::new(stream.recv))
+    };
+    let mut answers = match sent.await {
+        Ok(answers) => answers,
+        Err(err) => return Sent::Failed(err),
+    };
+    let mut line = String::new();
+    match timeout(CHECK_WITHIN, answers.read_line(&mut line)).await {
+        Ok(Ok(read)) if read > 0 => {}
+        Ok(Ok(_)) => return Sent::Failed(anyhow::anyhow!("the phone said nothing about the update")),
+        Ok(Err(err)) => return Sent::Failed(err.into()),
+        Err(_) => return Sent::Failed(anyhow::anyhow!("the phone did not check the update in time")),
+    }
+    if let Some(stop) = checked(&line) {
+        return stop;
+    }
+    line.clear();
+    match timeout(INSTALL_WITHIN, answers.read_line(&mut line)).await {
+        Ok(Ok(read)) if read > 0 => {
+            let failed: Value = serde_json::from_str(&line).unwrap_or_default();
+            Sent::Refused(failed["error"].as_str().unwrap_or("installing failed").to_owned())
+        }
+        // The stream ended with the app it installed over: the phone coming back says the rest.
+        _ => Sent::Installing,
+    }
+}
+
+/// What the phone's first answer about an update means: nothing when it checked it and goes on.
+fn checked(line: &str) -> Option<Sent> {
+    let answer: Value = serde_json::from_str(line).unwrap_or_default();
+    if answer["checked"] == json!(true) {
+        return None;
+    }
+    let error = answer["error"].as_str().unwrap_or("the phone answered something else").to_owned();
+    // The phone's helper is not running, or too old for this: adb may still do it.
+    Some(if answer["helper"] == json!(false) { Sent::Failed(anyhow::anyhow!(error)) } else { Sent::Refused(error) })
 }
 
 /// Phones plugged in with USB debugging on that Orither's adb does not list, and while there are
@@ -455,6 +666,24 @@ PackageManager.INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS flag\n\tat com.android.se
         assert!(!xiaomi_input_off(b"Xiaomi\nPOCO\n1\n"));
         assert!(!xiaomi_input_off(b"Xiaomi\nRedmi\n\n"));
         assert!(!xiaomi_input_off(b"Google\ngoogle\n"));
+    }
+
+    #[test]
+    fn reads_what_the_phone_says_of_an_update() {
+        assert!(checked(r#"{"checked":true}"#).is_none());
+        let older = checked(r#"{"error":"that Orither (0.4.0) is older than this one (0.5.1)","helper":true}"#);
+        assert!(matches!(older, Some(Sent::Refused(why)) if why.contains("older")));
+        // Its helper cannot install it, so adb gets a try.
+        assert!(matches!(checked(r#"{"error":"not running","helper":false}"#), Some(Sent::Failed(_))));
+        assert!(matches!(checked("not json"), Some(Sent::Refused(_))));
+    }
+
+    #[test]
+    fn takes_a_phone_by_its_id() {
+        let id = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        assert_eq!(peer_of(&json!({ "peer": id })).unwrap().to_string(), id);
+        assert!(peer_of(&json!({})).is_err());
+        assert!(peer_of(&json!({ "peer": "nobody" })).is_err());
     }
 
     #[test]

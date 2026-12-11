@@ -24,6 +24,7 @@
 
     <string name="computer_waiting">Open Orither on your computer</string>
     <string name="computer_linked">Linked</string>
+    <string name="route_cable">Over the USB cable</string>
     <string name="route_local">On the same network</string>
     <string name="route_nearby">Over Bluetooth</string>
     <string name="route_internet">Over the internet</string>
@@ -121,4 +122,17 @@
     <string name="remote_key_control">Ctrl</string>
     <string name="remote_key_alt">Alt</string>
     <string name="remote_key_super">Super</string>
+    <string name="remote_zoom">Zoom</string>
+    <string name="screens_open">See %1$s\'s screens</string>
+    <string name="screens_open_about">And control it, as with a laptop\'s touchpad</string>
+    <string name="monitor_open">Use as a second screen</string>
+    <string name="monitor_open_about">Extends %1$s\'s desktop onto this phone. Smoothest over a USB cable</string>
+    <string name="screens_waiting">Waiting for your computer. If it asks, allow sharing its screens there.</string>
+    <string name="screens_starting">Starting the picture…</string>
+    <string name="screens_keyboard">Keys</string>
+    <string name="screens_screen">Screen %1$d</string>
+    <string name="monitor_resuming">Connecting again…</string>
+    <string name="monitor_lost">The computer could not be reached, so the extra monitor closed.</string>
+    <string name="monitor_waiting">Waiting for your computer. If it asks, allow the extra monitor there.</string>
+    <string name="remote_zoom_hint">Pinch with two fingers to zoom the computer\'s screen in or out. Move with one finger to look around.</string>
 </resources>

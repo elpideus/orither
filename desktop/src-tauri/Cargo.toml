@@ -13,7 +13,9 @@ name = "orither_desktop"
 path = "src/lib.rs"
 
 [features]
-# The Wireless Monitor (docs/wireless-monitor.md), off until phase 1 is done.
+default = ["monitor"]
+# The Wireless Monitor and the computer's screens on the phone (docs/wireless-monitor.md), on
+# Linux: they need GStreamer's development files to build.
 monitor = ["dep:orither-monitor"]
 
 [build-dependencies]

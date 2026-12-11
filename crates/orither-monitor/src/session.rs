@@ -45,6 +45,7 @@ pub struct Opened {
 /// The pictures a phone asks for.
 #[derive(Clone, Copy, Debug)]
 pub struct Picture {
+    /// The size, which a virtual monitor takes on. 0 by 0 is the stream's own size.
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -189,19 +190,31 @@ pub struct Video {
 }
 
 impl Video {
-    fn start(pipewire: std::os::fd::OwnedFd, node: u32, serial: Option<u64>, picture: Picture) -> Result<Self> {
-        let (width, height) = (picture.width, picture.height);
+    pub(crate) fn start(pipewire: std::os::fd::OwnedFd, node: u32, serial: Option<u64>, picture: Picture) -> Result<Self> {
         let (frames_in, frames) = mpsc::channel();
         let (control, controls) = mpsc::channel();
         let (tell, told) = mpsc::channel();
         thread::Builder::new().name("monitor video".into()).spawn(move || {
             let mut capture = match start_capture(pipewire, node, serial, picture) {
-                Ok(capture) => {
-                    let _ = tell.send(Ok(capture.encoder()));
-                    capture
-                }
+                Ok(capture) => capture,
                 Err(err) => return drop(tell.send(Err(err))),
             };
+            // The size the stream has, when it was not asked for: the first picture's.
+            let mut first = Vec::new();
+            let size = if picture.width > 0 && picture.height > 0 {
+                Ok((picture.width, picture.height))
+            } else {
+                first_pictures(&mut capture, &mut first)
+            };
+            match size {
+                Ok(size) => drop(tell.send(Ok((capture.encoder(), size)))),
+                Err(err) => return drop(tell.send(Err(err))),
+            }
+            for frame in first {
+                if frames_in.send(frame).is_err() {
+                    return;
+                }
+            }
             loop {
                 while let Ok(control) = controls.try_recv() {
                     match control {
@@ -223,14 +236,52 @@ impl Video {
                 }
             }
         })?;
-        let encoder = told.recv().map_err(|_| anyhow!("the capture did not start"))??;
+        let (encoder, (width, height)) = told.recv().map_err(|_| anyhow!("the capture did not start"))??;
         Ok(Self { frames, control, encoder, width, height })
     }
+}
+
+impl Video {
+    /// Takes the pictures for `within`, for tools that only count them: packets, bytes and
+    /// key frames.
+    pub fn drain(&self, within: Duration) -> (u64, u64, u64) {
+        let until = Instant::now() + within;
+        let (mut packets, mut bytes, mut keys) = (0, 0, 0);
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            match self.frames.recv_timeout(left) {
+                Ok(frame) => {
+                    packets += 1;
+                    bytes += frame.data.len() as u64;
+                    keys += u64::from(frame.key && !frame.config);
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        (packets, bytes, keys)
+    }
+}
+
+/// Waits for the first picture, keeping what came out on the way, and reads its size.
+fn first_pictures(capture: &mut Capture, kept: &mut Vec<Frame>) -> Result<(u32, u32)> {
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until {
+        if let Some(frame) = capture.next(Duration::from_millis(50))? {
+            let picture = !frame.config;
+            kept.push(frame);
+            if picture {
+                return capture.size().context("the pictures have no size");
+            }
+        }
+    }
+    Err(anyhow!("no picture came within 5 s"))
 }
 
 /// The first encoder that starts, in [`Encoder::ALL`]'s order unless one is given.
 /// OpenH264 is left out: it cannot keep up (docs/wireless-monitor.md).
 fn start_capture(pipewire: std::os::fd::OwnedFd, node: u32, serial: Option<u64>, picture: Picture) -> Result<Capture> {
+    // Before looking for encoders, which asks GStreamer's registry.
+    crate::capture::init()?;
     let candidates: Vec<Encoder> = match picture.encoder {
         Some(encoder) => vec![encoder],
         None => Encoder::ALL.into_iter().filter(|encoder| *encoder != Encoder::OpenH264 && encoder.present()).collect(),
@@ -242,7 +293,7 @@ fn start_capture(pipewire: std::os::fd::OwnedFd, node: u32, serial: Option<u64>,
         let settings = Settings { width: picture.width, height: picture.height, fps: picture.fps, kbps: picture.kbps, encoder };
         match Capture::start(fd, node, serial, &settings) {
             Ok(capture) => {
-                tracing::info!("monitor: {} at {}x{}", encoder.name(), picture.width, picture.height);
+                tracing::info!("monitor: {} at {}", encoder.name(), if picture.width > 0 { format!("{}x{}", picture.width, picture.height) } else { "the stream's own size".into() });
                 return Ok(capture);
             }
             Err(err) => {

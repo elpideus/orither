@@ -1,7 +1,7 @@
-//! A route over any byte stream between two devices that are close to each other,
-//! such as a Bluetooth socket. The platform finds and opens the stream; this only
-//! moves QUIC packets over it, which keeps them encrypted and authenticated even
-//! when the stream itself is neither.
+//! A route over any byte stream between two devices that are close to each other: a
+//! Bluetooth socket, or a USB cable through adb. The platform finds and opens the
+//! stream; this only moves QUIC packets over it, which keeps them encrypted and
+//! authenticated even when the stream itself is neither.
 
 use std::{
     collections::HashMap,
@@ -19,22 +19,56 @@ use iroh_base::CustomAddr;
 use n0_watcher::{Direct, Watchable};
 use noq_udp::RecvMeta;
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, split},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter, split},
     sync::mpsc,
 };
 
 use crate::store::PeerId;
 
-/// Tells these addresses apart from those of any other custom transport.
-const TRANSPORT_ID: u64 = u64::from_le_bytes(*b"oritherN");
 /// A slow link should lose packets like any network, not hoard them, or the
 /// connection's congestion control could not see that it is sending too much.
 const QUEUE: usize = 64;
+/// A cable carries far more than Bluetooth, and a few thousand packets queue for
+/// barely a millisecond on it.
+const CABLE_QUEUE: usize = 1024;
+
+const BUFFER: usize = 64 * 1024;
+
+/// The two kinds of byte stream, which rank apart and so have addresses of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// Bluetooth, or any other slow link.
+    Nearby,
+    /// A USB cable, through adb.
+    Cable,
+}
+
+impl Kind {
+    /// Tells these addresses apart from those of any other custom transport.
+    const fn transport_id(self) -> u64 {
+        match self {
+            Kind::Nearby => u64::from_le_bytes(*b"oritherN"),
+            Kind::Cable => u64::from_le_bytes(*b"oritherU"),
+        }
+    }
+
+    fn queue(self) -> usize {
+        match self {
+            Kind::Nearby => QUEUE,
+            Kind::Cable => CABLE_QUEUE,
+        }
+    }
+
+    /// The kind of link an address of these transports is on.
+    pub(crate) fn of(addr: &CustomAddr) -> Option<Self> {
+        [Kind::Nearby, Kind::Cable].into_iter().find(|kind| kind.transport_id() == addr.id())
+    }
+}
 
 /// The address of `peer` on a link. A link has one device at the other end, so
 /// its id says all there is to say.
-pub(crate) fn address(peer: &PeerId) -> CustomAddr {
-    CustomAddr::from_parts(TRANSPORT_ID, peer.as_bytes())
+pub(crate) fn address(kind: Kind, peer: &PeerId) -> CustomAddr {
+    CustomAddr::from_parts(kind.transport_id(), peer.as_bytes())
 }
 
 /// Tells the other end of a fresh stream who this is. A liar gains nothing:
@@ -56,6 +90,7 @@ type Links = Arc<Mutex<HashMap<CustomAddr, mpsc::Sender<Vec<u8>>>>>;
 
 #[derive(Debug)]
 pub(crate) struct Nearby {
+    kind: Kind,
     addrs: Watchable<Vec<CustomAddr>>,
     links: Links,
     arriving: mpsc::Sender<Packet>,
@@ -69,10 +104,11 @@ impl std::fmt::Debug for Packet {
 }
 
 impl Nearby {
-    pub(crate) fn new(me: &PeerId) -> Self {
-        let (arriving, inbox) = mpsc::channel(QUEUE);
+    pub(crate) fn new(me: &PeerId, kind: Kind) -> Self {
+        let (arriving, inbox) = mpsc::channel(kind.queue());
         Self {
-            addrs: Watchable::new(vec![address(me)]),
+            kind,
+            addrs: Watchable::new(vec![address(kind, me)]),
             links: Links::default(),
             arriving,
             inbox: Mutex::new(Some(inbox)),
@@ -80,22 +116,34 @@ impl Nearby {
     }
 
     pub(crate) fn has_link(&self, peer: &PeerId) -> bool {
-        self.links.lock().unwrap().contains_key(&address(peer))
+        self.links.lock().unwrap().contains_key(&address(self.kind, peer))
+    }
+
+    pub(crate) fn address(&self, peer: &PeerId) -> CustomAddr {
+        address(self.kind, peer)
     }
 
     /// Starts carrying packets to and from `peer` over `stream`, until it ends.
     pub(crate) fn attach(&self, peer: &PeerId, stream: impl AsyncRead + AsyncWrite + Send + 'static) {
-        let addr = address(peer);
-        let (queue, mut outgoing) = mpsc::channel::<Vec<u8>>(QUEUE);
+        let addr = address(self.kind, peer);
+        let kind = self.kind;
+        let (queue, mut outgoing) = mpsc::channel::<Vec<u8>>(kind.queue());
         self.links.lock().unwrap().insert(addr.clone(), queue.clone());
 
         let (links, arriving) = (self.links.clone(), self.arriving.clone());
-        let (mut reader, mut writer) = split(stream);
+        let (reader, writer) = split(stream);
+        // Packets go and come in batches, a call to the system each, not one apiece.
+        let (mut reader, mut writer) = (BufReader::with_capacity(BUFFER, reader), BufWriter::with_capacity(BUFFER, writer));
         let from = addr.clone();
         tokio::spawn(async move {
             let sending = async {
                 while let Some(frame) = outgoing.recv().await {
                     writer.write_all(&frame).await?;
+                    // What else is queued goes in the same write: a cable moves bursts of
+                    // video far better in one piece than packet by packet.
+                    while let Ok(more) = outgoing.try_recv() {
+                        writer.write_all(&more).await?;
+                    }
                     writer.flush().await?;
                 }
                 io::Result::Ok(())
@@ -110,7 +158,7 @@ impl Nearby {
                 io::Result::Ok(())
             };
             let ended = tokio::select! { ended = sending => ended, ended = receiving => ended };
-            tracing::info!("nearby link ended: {ended:?}");
+            tracing::info!("{kind:?} link ended: {ended:?}");
 
             let mut links = links.lock().unwrap();
             if links.get(&addr).is_some_and(|current| current.same_channel(&queue)) {
@@ -124,12 +172,13 @@ impl CustomTransport for Nearby {
     fn bind(&self) -> io::Result<Box<dyn CustomEndpoint>> {
         let inbox = self.inbox.lock().unwrap().take();
         let inbox = inbox.ok_or_else(|| io::Error::new(ErrorKind::AddrInUse, "already bound"))?;
-        Ok(Box::new(Bound { addrs: self.addrs.clone(), links: self.links.clone(), inbox }))
+        Ok(Box::new(Bound { kind: self.kind, addrs: self.addrs.clone(), links: self.links.clone(), inbox }))
     }
 }
 
 #[derive(Debug)]
 struct Bound {
+    kind: Kind,
     addrs: Watchable<Vec<CustomAddr>>,
     links: Links,
     inbox: mpsc::Receiver<Packet>,
@@ -141,7 +190,7 @@ impl CustomEndpoint for Bound {
     }
 
     fn create_sender(&self) -> Arc<dyn CustomSender> {
-        Arc::new(Sender { links: self.links.clone() })
+        Arc::new(Sender { kind: self.kind, links: self.links.clone() })
     }
 
     fn poll_recv(
@@ -168,12 +217,13 @@ impl CustomEndpoint for Bound {
 
 #[derive(Debug)]
 struct Sender {
+    kind: Kind,
     links: Links,
 }
 
 impl CustomSender for Sender {
     fn is_valid_send_addr(&self, addr: &CustomAddr) -> bool {
-        addr.id() == TRANSPORT_ID
+        addr.id() == self.kind.transport_id()
     }
 
     /// With no link to `destination` the packet is lost, as on any other network

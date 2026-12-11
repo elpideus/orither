@@ -39,6 +39,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const KEYBOARD: u32 = 1;
 pub const POINTER: u32 = 2;
 pub const TOUCHSCREEN: u32 = 4;
+/// The source types: a monitor that is plugged in, and one the desktop makes up.
+pub const MONITOR: u32 = 1;
 pub const VIRTUAL: u32 = 4;
 /// The cursor is drawn into the pictures. Metadata would save bandwidth, later.
 pub const CURSOR_EMBEDDED: u32 = 2;
@@ -77,6 +79,8 @@ pub enum Failure {
     Refused,
     /// The desktop has no VIRTUAL source or no RemoteDesktop portal.
     Unsupported,
+    /// The desktop has no ScreenCast portal that shares monitors.
+    NoScreens,
 }
 
 impl std::fmt::Display for Failure {
@@ -84,6 +88,7 @@ impl std::fmt::Display for Failure {
         f.write_str(match self {
             Failure::Refused => "the desktop's user refused",
             Failure::Unsupported => "the desktop cannot make a virtual monitor",
+            Failure::NoScreens => "the desktop cannot share its screens",
         })
     }
 }
@@ -116,12 +121,26 @@ pub struct Offer {
     pub screen_cast_version: u32,
     pub source_types: u32,
     pub device_types: u32,
+    pub cursor_modes: u32,
 }
 
 impl Offer {
     pub fn virtual_monitor(&self) -> bool {
         self.remote_desktop_version >= 2 && self.source_types & VIRTUAL != 0
     }
+
+    /// Whether the desktop shares its monitors with a remote desktop session, and remembers
+    /// that it may.
+    pub fn screens(&self) -> bool {
+        self.remote_desktop_version >= 2 && self.screen_cast_version >= 4 && self.source_types & MONITOR != 0 && self.device_types & POINTER != 0
+    }
+}
+
+/// How to open a session of the computer's own monitors.
+pub struct ScreenOptions<'a> {
+    pub restore_token: Option<&'a str>,
+    /// How long Start may wait for the user to answer the dialog.
+    pub answer_within: Duration,
 }
 
 impl Portal {
@@ -151,6 +170,7 @@ impl Portal {
             screen_cast_version: portal.get(SCREEN_CAST, "version").unwrap_or(0),
             source_types: portal.get(SCREEN_CAST, "AvailableSourceTypes").unwrap_or(0),
             device_types: portal.get(REMOTE_DESKTOP, "AvailableDeviceTypes").unwrap_or(0),
+            cursor_modes: portal.get(SCREEN_CAST, "AvailableCursorModes").unwrap_or(0),
         }
     }
 
@@ -236,6 +256,68 @@ impl Portal {
             streams,
             restore_token: text(&results, "restore_token"),
         })
+    }
+
+    /// Opens a remote desktop session of the monitors the person picks in the desktop's
+    /// dialog, every one of them a stream with the pointer drawn in, and of the pointer, which
+    /// [`Self::point_at`] puts on the monitor the phone shows. Typing and the trackpad go
+    /// through the `input` feature's session. The dialog shows only the first time; the
+    /// restore token, saved, skips it after.
+    pub fn start_screens(&mut self, options: &ScreenOptions) -> Result<Started> {
+        let offer = self.offer();
+        if !offer.screens() {
+            return Err(Failure::NoScreens.into());
+        }
+        let mut create = PropMap::new();
+        put(&mut create, "handle_token", self.token());
+        put(&mut create, "session_handle_token", self.token());
+        let results = self.request(REMOTE_DESKTOP, "CreateSession", (create,), CALL_TIMEOUT)?;
+        let session = text(&results, "session_handle").ok_or_else(|| anyhow!("no session handle"))?;
+        let session = Path::new(session).map_err(|err| anyhow!("odd session handle: {err}"))?;
+        let started = self.select_screens(&session, options, &offer);
+        if started.is_err() {
+            self.close(&session);
+        }
+        started
+    }
+
+    fn select_screens(&mut self, session: &Path<'static>, options: &ScreenOptions, offer: &Offer) -> Result<Started> {
+        let mut devices = PropMap::new();
+        put(&mut devices, "handle_token", self.token());
+        put(&mut devices, "types", POINTER);
+        put(&mut devices, "persist_mode", PERSIST_UNTIL_REVOKED);
+        if let Some(token) = options.restore_token {
+            put(&mut devices, "restore_token", token.to_owned());
+        }
+        self.request(REMOTE_DESKTOP, "SelectDevices", (session.clone(), devices), CALL_TIMEOUT)?;
+
+        // No persist options here: SelectDevices carries them for both.
+        let mut sources = PropMap::new();
+        put(&mut sources, "handle_token", self.token());
+        put(&mut sources, "types", MONITOR);
+        put(&mut sources, "multiple", true);
+        if offer.cursor_modes & CURSOR_EMBEDDED != 0 {
+            put(&mut sources, "cursor_mode", CURSOR_EMBEDDED);
+        }
+        self.request(SCREEN_CAST, "SelectSources", (session.clone(), sources), CALL_TIMEOUT)?;
+
+        let mut start = PropMap::new();
+        put(&mut start, "handle_token", self.token());
+        let results = self.request(REMOTE_DESKTOP, "Start", (session.clone(), "", start), options.answer_within)?;
+        let mut streams = results.get("streams").map(|value| streams(&value.0)).unwrap_or_default();
+        if streams.is_empty() {
+            bail!("the desktop shared no screen");
+        }
+        // Left to right, then top to bottom, as the person sees them on the desk.
+        streams.sort_by_key(|stream| stream.position.unwrap_or((i32::MAX, i32::MAX)));
+        Ok(Started { session: session.clone(), devices: 0, streams, restore_token: text(&results, "restore_token") })
+    }
+
+    /// Puts the pointer at `x`, `y` of stream `node`, in the stream's own logical pixels.
+    pub fn point_at(&self, session: &Path<'static>, node: u32, x: f64, y: f64) -> Result<()> {
+        let portal = self.bus.with_proxy(DESKTOP, DESKTOP_PATH, CALL_TIMEOUT);
+        portal.method_call::<(), _, _, _>(REMOTE_DESKTOP, "NotifyPointerMotionAbsolute", (session.clone(), PropMap::new(), node, x, y))?;
+        Ok(())
     }
 
     /// The PipeWire connection that can see this session's streams and nothing else.

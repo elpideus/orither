@@ -54,11 +54,11 @@ impl Nearby {
         }
     }
 
-    /// The phones with no Bluetooth link yet, unless a local network does better.
+    /// The phones with no Bluetooth link yet, unless a local network or a cable does better.
     fn worth_calling(&self) -> Vec<String> {
         let node = &self.phone.node;
         let peers = node.peers();
-        if peers.iter().any(|status| status.route == Some(Route::Local)) {
+        if peers.iter().any(|status| matches!(status.route, Some(Route::Local | Route::Cable))) {
             return Vec::new();
         }
         let addresses = self.addresses.lock().unwrap();

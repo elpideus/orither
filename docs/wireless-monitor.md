@@ -242,10 +242,29 @@ Tried end to end, without a real phone:
   `app_process` on the installed debug app): 981 pictures shown in 20 s, never more than
   60 ms apart, the bit rate following what the tunnel carried (4.3 up to 7.5 Mbit/s).
 
-Not tried yet: `MonitorActivity` itself with a paired computer (pairing the emulator with
-a test copy of Orither in the nested session), the input stream from the phone to libei
-in one piece (each part is tested: the record bytes on both sides, the translation, and
-libei on the monitor), and anything on a real device.
+Tried end to end on 11 December 2026, with the emulator linked to a test copy of Orither
+running inside the nested KDE session ([testing](testing.md#a-wireless-monitor)): the
+phone's Home offers **Use as a second screen** once the computer's `monitor.offer` says
+it can; KDE made a 1080×2400 output for the phone at scale 1.5 and NVENC encoded it; a
+window moved onto it showed on the phone. Over the USB cable route, and the monitor
+survived the cable being pulled and plugged back: the phone opened it again by itself and
+got the same output, its windows where they were, about 0.6 s later.
+
+Since then:
+
+- **The monitor is on by default** (the `monitor` cargo feature), and `monitor.offer`
+  says whether this desktop can make one, so other systems and desktops offer nothing.
+- **A USB route** ([architecture](architecture.md#usb-cable)): adb's forwarding as a
+  transport of its own, preferred over every other, which carries the monitor at up
+  to 40 Mbit/s.
+- **The computer's screens** (`screens`): the same capture and pacing, but of the
+  monitors that are plugged in, at their own size, through a remote desktop session of
+  `MONITOR` sources, and the pointer put on the screen the phone shows. Proved in the
+  nested session with two outputs: both listed left to right, the pointer landed at
+  the middle of each, each streamed at 1920×1080.
+
+Still not tried: the input stream from the phone to libei on the monitor in one piece
+(each part is tested), and anything on a real device.
 
 ## Plan
 

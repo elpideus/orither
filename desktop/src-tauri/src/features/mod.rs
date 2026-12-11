@@ -1,6 +1,7 @@
 //! The features that need code on the computer, not just in the UI. Adding one
 //! means writing a [`Feature`] and listing it in [`Features::install`].
 
+mod cable;
 mod calls;
 mod clipboard;
 mod hardware;
@@ -8,6 +9,8 @@ mod helper;
 mod input;
 #[cfg(all(target_os = "linux", feature = "monitor"))]
 mod monitor;
+#[cfg(all(target_os = "linux", feature = "monitor"))]
+mod screens;
 mod nearby;
 mod notifications;
 pub mod screen;
@@ -137,6 +140,7 @@ impl Features {
         #[allow(unused_mut)]
         let mut features: Vec<Arc<dyn Feature>> = vec![
             nearby::Nearby::start(phone.clone()),
+            cable::Cable::start(phone.clone()),
             transfer::Transfer::new(phone.clone()),
             clipboard::Clipboard::start(phone.clone()),
             whatsapp::WhatsApp::new(phone.clone(), notes.own()),
@@ -151,7 +155,10 @@ impl Features {
             crate::agents::Agents::new(phone.clone()),
         ];
         #[cfg(all(target_os = "linux", feature = "monitor"))]
-        features.push(monitor::WirelessMonitor::new(phone));
+        {
+            features.push(monitor::WirelessMonitor::new(phone.clone()));
+            features.push(screens::ComputerScreens::new(phone));
+        }
         let installed = features.into_iter().map(|feature| (feature.id(), feature)).collect();
         Self { installed: Arc::new(installed) }
     }

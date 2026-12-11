@@ -39,6 +39,9 @@ use crate::{features::Phone, preferences};
 const DESKTOP: &str = "org.freedesktop.portal.Desktop";
 const DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
 const REMOTE_DESKTOP: &str = "org.freedesktop.portal.RemoteDesktop";
+const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
+/// The app id the portal knows Orither by, as for the monitor and the screens.
+const APP_ID: &str = "dev.orither.desktop";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -75,6 +78,8 @@ const RIGHT: i32 = 0x111;
 const MIDDLE: i32 = 0x112;
 const RETURN: u32 = 0xff0d;
 const TAB: u32 = 0xff09;
+/// The portal's axes, for `NotifyPointerAxisDiscrete`.
+const VERTICAL: u32 = 0;
 
 const ASKING: &str = "Allow Orither on your computer to control it";
 const REFUSED: &str = "Your computer did not allow it. Tap to ask again.";
@@ -221,6 +226,13 @@ fn object(path: String) -> Result<Path<'static>> {
 impl Desktop {
     fn run(orders: &Receiver<Order>, phone: Phone, shared: &Arc<Shared>) -> Result<()> {
         let bus = Connection::new_session()?;
+        // Says who this is before anything else, as the monitor does. Without a desktop file of
+        // that name (an AppImage has `orither.desktop`) the portal refuses, and goes by the
+        // process's systemd scope as before.
+        let registry = bus.with_proxy(DESKTOP, DESKTOP_PATH, CALL_TIMEOUT);
+        if let Err(err) = registry.method_call::<(), _, _, _>(REGISTRY, "Register", (APP_ID, PropMap::new())) {
+            tracing::debug!("remote input as an unregistered app: {err}");
+        }
         let (tell, heard) = mpsc::channel();
         let responded = tell.clone();
         let on_response = move |(code, results): (u32, PropMap), _: &Connection, message: &Message| {
@@ -554,6 +566,30 @@ impl Desktop {
                     self.key(session, code, false);
                 }
             }
+            Input::Zoom { steps } => self.zoom(&session, steps, Magnifier::of_this_desktop()),
+        }
+    }
+
+    /// Zooms with the desktop's own shortcut, holding only the modifiers the phone does not
+    /// hold already, and letting go of only those.
+    fn zoom(&mut self, session: &Path<'static>, steps: i32, magnifier: Magnifier) {
+        let (modifiers, step) = zoom_keys(magnifier, steps);
+        let pressing: Vec<i32> = modifiers.iter().copied().filter(|code| !self.pressed.keys.contains(code)).collect();
+        for code in &pressing {
+            self.key(session.clone(), *code, true);
+        }
+        for _ in 0..steps.unsigned_abs() {
+            match step {
+                ZoomStep::Key(code) => {
+                    self.key(session.clone(), code, true);
+                    self.key(session.clone(), code, false);
+                }
+                // One event a step: KWin zooms a step for each axis event, however far it goes.
+                ZoomStep::Wheel(notch) => self.notify("NotifyPointerAxisDiscrete", (session.clone(), PropMap::new(), VERTICAL, notch)),
+            }
+        }
+        for code in pressing.iter().rev() {
+            self.key(session.clone(), *code, false);
         }
     }
 
@@ -581,6 +617,42 @@ impl Desktop {
         let Pressed { keys, buttons } = std::mem::take(&mut self.pressed);
         keys.into_iter().for_each(|code| self.key(session.clone(), code, false));
         buttons.into_iter().for_each(|code| self.button(session.clone(), code, false));
+    }
+}
+
+/// Which shortcut zooms the screen: KWin's zoom effect takes Meta+Ctrl and the wheel, and
+/// GNOME's magnifier Super+Alt and = or -. Other desktops are taken for KDE's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Magnifier {
+    Kwin,
+    Gnome,
+}
+
+impl Magnifier {
+    fn of_this_desktop() -> Self {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        if desktop.split(':').any(|name| name.eq_ignore_ascii_case("GNOME")) { Self::Gnome } else { Self::Kwin }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ZoomStep {
+    Key(i32),
+    /// Wheel notches, negative up.
+    Wheel(i32),
+}
+
+/// The modifiers to hold, and what to do once a step, to zoom in for positive `steps`.
+fn zoom_keys(magnifier: Magnifier, steps: i32) -> (&'static [i32], ZoomStep) {
+    const CONTROL: i32 = 29;
+    const ALT: i32 = 56;
+    const META: i32 = 125;
+    const MINUS: i32 = 12;
+    const EQUAL: i32 = 13;
+    match magnifier {
+        // The wheel turned up, away from the person, zooms in, as Ctrl and the wheel do in a page.
+        Magnifier::Kwin => (&[META, CONTROL], ZoomStep::Wheel(if steps > 0 { -1 } else { 1 })),
+        Magnifier::Gnome => (&[META, ALT], ZoomStep::Key(if steps > 0 { EQUAL } else { MINUS })),
     }
 }
 
@@ -693,6 +765,14 @@ mod tests {
         ];
         let codes: HashSet<i32> = keys.into_iter().chain((1..=12).map(Key::Function)).map(keycode).collect();
         assert_eq!(codes.len(), keys.len() + 12);
+    }
+
+    #[test]
+    fn zooms_with_each_desktops_own_shortcut() {
+        assert_eq!(zoom_keys(Magnifier::Kwin, 2), (&[keycode(Key::Meta), keycode(Key::Control)][..], ZoomStep::Wheel(-1)));
+        assert_eq!(zoom_keys(Magnifier::Kwin, -1).1, ZoomStep::Wheel(1));
+        assert_eq!(zoom_keys(Magnifier::Gnome, 1), (&[keycode(Key::Meta), keycode(Key::Alt)][..], ZoomStep::Key(13)));
+        assert_eq!(zoom_keys(Magnifier::Gnome, -3).1, ZoomStep::Key(12));
     }
 
     #[test]

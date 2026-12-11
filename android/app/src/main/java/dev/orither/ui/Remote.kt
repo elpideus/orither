@@ -7,8 +7,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,16 +31,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -64,7 +69,7 @@ private val ARROWS = listOf(
     Triple("ArrowDown", R.drawable.ic_arrow_down, R.string.remote_key_down),
     Triple("ArrowRight", R.drawable.ic_arrow_right, R.string.remote_key_right),
 )
-private val STICKY = listOf(
+private val MODIFIERS = listOf(
     RemoteInput.CONTROL to R.string.remote_key_control,
     RemoteInput.ALT to R.string.remote_key_alt,
     RemoteInput.META to R.string.remote_key_super,
@@ -83,10 +88,17 @@ internal fun Remote(peer: Peer, onClose: () -> Unit) {
     val trackpad = remember(input) { Trackpad(input) }
     val catcher = remember(input) { KeyCatcher(view.context, input) }
     val scope = rememberCoroutineScope()
+    var zooming by remember(trackpad) { mutableStateOf(false) }
     ResizeForKeyboard()
     BackHandler(onBack = onClose)
     LaunchedEffect(input) { input.stayOpen() }
-    DisposableEffect(catcher) { onDispose { catcher.dismiss() } }
+    DisposableEffect(catcher) {
+        input.onElsewhere = catcher::forget
+        onDispose {
+            input.releaseKeys()
+            catcher.dismiss()
+        }
+    }
     // Touching brings back a keyboard the user put away, and asks again after a no.
     val touched = {
         catcher.summon()
@@ -95,6 +107,7 @@ internal fun Remote(peer: Peer, onClose: () -> Unit) {
     val note = when {
         !peer.online -> stringResource(R.string.remote_offline)
         input.problem != null -> input.problem.orEmpty()
+        input.ready && zooming -> stringResource(R.string.remote_zoom_hint)
         input.ready -> stringResource(R.string.remote_hint)
         else -> stringResource(R.string.remote_waiting)
     }
@@ -107,7 +120,14 @@ internal fun Remote(peer: Peer, onClose: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         Arrangement.spacedBy(8.dp),
     ) {
-        Bar(peer, ready = peer.online && input.ready, onClose)
+        Bar(peer, ready = peer.online && input.ready, onClose) {
+            if (input.canZoom) {
+                Toggle(stringResource(R.string.remote_zoom), R.drawable.ic_zoom, on = zooming) {
+                    zooming = !zooming
+                    trackpad.zooming = zooming
+                }
+            }
+        }
         Tile(Modifier.weight(1f).fillMaxWidth().trackpad(trackpad, touched), shape = Shapes.Tile) {
             AndroidView({ catcher }, Modifier.size(1.dp))
             Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
@@ -120,7 +140,7 @@ internal fun Remote(peer: Peer, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Bar(peer: Peer, ready: Boolean, onClose: () -> Unit) {
+internal fun Bar(peer: Peer, ready: Boolean, onClose: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         // Never takes focus, which would take the soft keyboard with it.
         IconButton(onClose, Modifier.focusProperties { canFocus = false }) {
@@ -137,18 +157,46 @@ private fun Bar(peer: Peer, ready: Boolean, onClose: () -> Unit) {
                 )
             }
         }
+        trailing()
     }
 }
 
-/** The keys a phone keyboard lacks. Ctrl, Alt and Super hold for the next key. */
+/** A switch with an icon and a word, that never takes focus, which would take the soft keyboard with it. */
 @Composable
-private fun Keys(input: RemoteInput) {
+internal fun Toggle(label: String, @DrawableRes icon: Int, on: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .height(40.dp)
+            .focusProperties { canFocus = false }
+            .semantics {
+                role = Role.Switch
+                stateDescription = if (on) "on" else "off"
+            },
+        shape = Shapes.Small,
+        color = if (on) Palette.Accent else Palette.Surface,
+        contentColor = if (on) Palette.OnAccent else Palette.Text,
+        border = BorderStroke(1.dp, Palette.Border),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Glyph(icon, size = 18.dp, tint = LocalContentColor.current)
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * The keys a phone keyboard lacks. Ctrl, Alt and Super are held on the computer for as long
+ * as a finger holds them; a quick tap of Ctrl or Alt holds it for the next key instead.
+ */
+@Composable
+internal fun Keys(input: RemoteInput, modifier: Modifier = Modifier) {
     // Two rows, so every key keeps a full-size target at any phone width and font size.
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), Arrangement.spacedBy(8.dp)) {
             Key(stringResource(R.string.remote_key_escape)) { input.press("Escape") }
             Key(stringResource(R.string.remote_key_tab)) { input.press("Tab") }
-            STICKY.forEach { (name, label) -> Key(stringResource(label), armed = name in input.armed) { input.toggle(name) } }
+            MODIFIERS.forEach { (name, label) -> HoldKey(stringResource(label), name, input) }
         }
         Row(Modifier.fillMaxWidth().height(48.dp), Arrangement.spacedBy(8.dp)) {
             ARROWS.forEach { (name, icon, label) -> Key(stringResource(label), icon = icon) { input.press(name) } }
@@ -156,10 +204,65 @@ private fun Keys(input: RemoteInput) {
     }
 }
 
+/**
+ * Ctrl, Alt or Super: down on the computer while a finger is on it, whatever else the
+ * fingers do meanwhile. Lit while held, and while armed for the next key.
+ */
+@Composable
+private fun RowScope.HoldKey(label: String, name: String, input: RemoteInput) {
+    val view = LocalView.current
+    val held = name in input.holding
+    val armed = name in input.armed
+    val on = held || armed
+    val shape = Shapes.Small
+    Box(
+        Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(shape)
+            .background(if (on) Palette.Accent else Palette.Surface)
+            .border(1.dp, Palette.Border, shape)
+            .focusProperties { canFocus = false }
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                stateDescription = when {
+                    held -> "held"
+                    armed -> "on for the next key"
+                    else -> "off"
+                }
+                // A screen reader's double tap is a quick tap of the key.
+                onClick {
+                    input.hold(name)
+                    input.letGo(name)
+                    true
+                }
+            }
+            .pointerInput(name, input) {
+                awaitEachGesture {
+                    val finger = awaitFirstDown(requireUnconsumed = false).id
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    input.hold(name)
+                    try {
+                        // Until that finger lifts, wherever it slid to.
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.id == finger && it.pressed })
+                    } finally {
+                        input.letGo(name)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (on) Palette.OnAccent else Palette.Text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
 /** A key that never takes focus, which would take the soft keyboard with it. */
 @Composable
-private fun RowScope.Key(label: String, armed: Boolean? = null, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
-    val on = armed == true
+private fun RowScope.Key(label: String, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier
@@ -168,13 +271,11 @@ private fun RowScope.Key(label: String, armed: Boolean? = null, @DrawableRes ico
             .focusProperties { canFocus = false }
             .semantics {
                 contentDescription = label
-                // Ctrl, Alt and Super stay pressed for the next key, so they read as switches.
-                role = if (armed != null) Role.Switch else Role.Button
-                if (armed != null) stateDescription = if (on) "on" else "off"
+                role = Role.Button
             },
         shape = Shapes.Small,
-        color = if (on) Palette.Accent else Palette.Surface,
-        contentColor = if (on) Palette.OnAccent else Palette.Text,
+        color = Palette.Surface,
+        contentColor = Palette.Text,
         border = BorderStroke(1.dp, Palette.Border),
     ) {
         Box(contentAlignment = Alignment.Center) {

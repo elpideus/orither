@@ -8,6 +8,8 @@ use iroh::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::nearby::Kind;
+
 /// Keeps a same-route path from flapping over jitter.
 const WORTHWHILE_GAIN: Duration = Duration::from_millis(5);
 
@@ -19,6 +21,8 @@ const QUICK_DIRECT: Duration = Duration::from_millis(30);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Route {
+    /// Over a USB cable, through adb: the quickest, and steady.
+    Cable,
     /// Directly over the same local network.
     Local,
     /// Over a link between the two devices, such as Bluetooth.
@@ -33,7 +37,7 @@ impl Route {
     pub(crate) fn of(addr: &Addr) -> Self {
         match addr {
             Addr::Ip(addr) => Self::of_ip(addr.ip()),
-            Addr::Custom(_) => Self::Nearby,
+            Addr::Custom(addr) => Self::of_link(Kind::of(addr)),
             Addr::Relay(..) => Self::Relay,
         }
     }
@@ -41,8 +45,15 @@ impl Route {
     pub(crate) fn of_transport(addr: &TransportAddr) -> Self {
         match addr {
             TransportAddr::Ip(addr) => Self::of_ip(addr.ip()),
-            TransportAddr::Custom(_) => Self::Nearby,
+            TransportAddr::Custom(addr) => Self::of_link(Kind::of(addr)),
             _ => Self::Relay,
+        }
+    }
+
+    fn of_link(kind: Option<Kind>) -> Self {
+        match kind {
+            Some(Kind::Cable) => Self::Cable,
+            _ => Self::Nearby,
         }
     }
 
@@ -99,6 +110,7 @@ mod tests {
 
     #[test]
     fn routes_rank_as_intended() {
+        assert!(Route::Cable < Route::Local);
         assert!(Route::Local < Route::Nearby);
         assert!(Route::Nearby < Route::Internet);
         assert!(Route::Internet < Route::Relay);
@@ -110,6 +122,16 @@ mod tests {
         assert!(Route::Internet.standing(Duration::from_millis(15)) < bluetooth);
         assert!(bluetooth < Route::Internet.standing(Duration::from_millis(60)));
         assert!(Route::Local.standing(Duration::from_millis(60)) < Route::Internet.standing(Duration::from_millis(5)));
+        assert!(Route::Cable.standing(Duration::from_millis(20)) < Route::Local.standing(Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn a_cable_is_told_from_bluetooth_by_its_address() {
+        let peer = iroh::SecretKey::generate().public();
+        let cable = TransportAddr::Custom(crate::nearby::address(Kind::Cable, &peer));
+        let bluetooth = TransportAddr::Custom(crate::nearby::address(Kind::Nearby, &peer));
+        assert_eq!(Route::of_transport(&cable), Route::Cable);
+        assert_eq!(Route::of_transport(&bluetooth), Route::Nearby);
     }
 
     #[test]

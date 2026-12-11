@@ -13,6 +13,7 @@ import android.view.Surface
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -69,6 +70,9 @@ class MonitorDecoder(
                 queue(bytes, pts, if (config) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else if (flags and KEY != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
             }
         } catch (_: EOFException) {
+        } catch (e: IOException) {
+            // The stream closed under it: stop() did, or the link went away.
+            if (!stopped) Log.i(TAG, "the video stopped: ${e.message}")
         } finally {
             close()
         }

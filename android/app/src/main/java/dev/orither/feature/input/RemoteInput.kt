@@ -2,6 +2,7 @@ package dev.orither.feature.input
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,7 +51,8 @@ class Coalesced {
  * feature. Everything goes out as a notice, in order, from the main thread. Motion
  * and scrolling go once a frame, and anything else first sends what motion is due.
  *
- * Ctrl, Alt and Meta are sticky, as Shift is on a phone keyboard: [toggle] arms one,
+ * Ctrl, Alt and Super are held as long as a finger holds them ([hold], [letGo], see
+ * [Held]). A quick tap of Ctrl or Alt arms it instead, as Shift is on a phone keyboard,
  * and the next key or text goes out with it held.
  */
 class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}) : TrackpadOutput, Typist {
@@ -64,6 +66,22 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
 
     var armed by mutableStateOf(emptySet<String>())
         private set
+
+    /** The keys a finger holds now. */
+    var holding by mutableStateOf(emptySet<String>())
+        private set
+
+    /** Whether the computer zooms its screen when asked, which older versions cannot. */
+    var canZoom by mutableStateOf(false)
+        private set
+
+    /**
+     * Runs when the computer's text cursor may have moved away from what was typed: after a
+     * click, a key that moves it, or a shortcut. The keyboard then forgets its word.
+     */
+    var onElsewhere: () -> Unit = {}
+
+    private val held = Held(::key) { tapped -> armed = if (tapped in armed) armed - tapped else armed + tapped }
 
     private val main = Handler(Looper.getMainLooper())
     private val motion = Coalesced()
@@ -83,22 +101,49 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
     /** With [ask] false the computer only says how things stand, and asks the user nothing. */
     suspend fun open(ask: Boolean) {
         val answer = runCatching { Link.call(peer, FEATURE, "open", buildJsonObject { put("ask", ask) }) }
-        ready = answer.getOrNull()?.jsonObject?.get("ready")?.jsonPrimitive?.booleanOrNull == true
+        val said = answer.getOrNull()?.jsonObject
+        ready = said?.get("ready")?.jsonPrimitive?.booleanOrNull == true
+        if (said?.get("zoom")?.jsonPrimitive?.booleanOrNull == true) canZoom = true
         problem = answer.exceptionOrNull()?.let { it.message ?: it.toString() }
     }
 
-    fun toggle(modifier: String) {
-        armed = if (modifier in armed) armed - modifier else armed + modifier
+    /** A finger went down on one of the phone's Ctrl, Alt or Super keys. */
+    fun hold(modifier: String) {
+        sendMotion()
+        held.press(modifier, SystemClock.uptimeMillis())
+        holding = held.keys
+    }
+
+    fun letGo(modifier: String) {
+        sendMotion()
+        held.release(modifier, SystemClock.uptimeMillis())
+        holding = held.keys
+    }
+
+    /** Lets go of every key held, as the trackpad goes away. */
+    fun releaseKeys() {
+        held.releaseAll()
+        holding = held.keys
+        armed = emptySet()
     }
 
     override fun move(dx: Float, dy: Float) {
+        held.flush()
         motion.add(dx, dy)
         soon()
     }
 
     override fun scroll(dx: Float, dy: Float) {
+        held.flush()
         scrolling.add(dx, dy)
         soon()
+    }
+
+    /** Zooms the computer's screen in by [steps], or out for fewer than none. */
+    override fun zoom(steps: Int) {
+        if (steps == 0) return
+        sendMotion()
+        send("zoom", buildJsonObject { put("steps", steps) })
     }
 
     override fun scrollEnded() {
@@ -112,37 +157,55 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
 
     override fun click(button: String) {
         sendMotion()
+        held.flush()
         onClick()
         send("click", buildJsonObject { put("button", button) })
+        onElsewhere()
     }
 
     override fun button(button: String, down: Boolean) {
         sendMotion()
+        held.flush()
         if (down) onClick()
         send("button", buildJsonObject {
             put("button", button)
             put("down", down)
         })
+        if (!down) onElsewhere()
     }
 
     override fun type(text: String) = withArmed { send("text", buildJsonObject { put("text", text) }) }
 
-    override fun press(key: String) = withArmed { key(key) }
+    override fun press(key: String) {
+        withArmed { key(key) }
+        if (key in MOVES_THE_CURSOR) onElsewhere()
+    }
 
-    override fun erase(count: Int) = repeat(count) { key("Backspace") }
+    override fun erase(count: Int) {
+        sendMotion()
+        held.flush()
+        repeat(count) { key("Backspace") }
+    }
 
     private fun key(name: String, down: Boolean? = null) = send("key", buildJsonObject {
         put("key", name)
         down?.let { put("down", it) }
     })
 
-    /** Holds the armed modifiers around [action], and disarms them. */
+    /**
+     * Holds the armed modifiers around [action], and disarms them, after putting down those a
+     * finger holds. A modifier a finger holds is down already and stays so.
+     */
     private fun withArmed(action: () -> Unit) {
-        val held = armed
+        sendMotion()
+        held.flush()
+        val extra = armed.filterNot(held::isDown)
+        val shortcut = armed.isNotEmpty() || held.keys.isNotEmpty()
         armed = emptySet()
-        held.forEach { key(it, down = true) }
+        extra.forEach { key(it, down = true) }
         action()
-        held.forEach { key(it, down = false) }
+        extra.forEach { key(it, down = false) }
+        if (shortcut) onElsewhere()
     }
 
     private fun soon() {
@@ -173,6 +236,11 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         const val ALT = "Alt"
         const val META = "Meta"
         private const val FEATURE = "input"
+
+        /** Keys after which the computer's text cursor is somewhere the keyboard knows nothing of. */
+        private val MOVES_THE_CURSOR = setOf(
+            "Enter", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown",
+        )
         private const val FRAME_MS = 8L
         private const val CHECK_EVERY_MS = 2_000L
     }

@@ -41,6 +41,15 @@
   font-size: 13px;
 }
 
+.settings-phone-step {
+  color: var(--accent);
+}
+
+.settings-phone-problem {
+  color: var(--danger);
+  max-width: 60ch;
+}
+
 .settings-options {
   display: flex;
   flex-direction: column;

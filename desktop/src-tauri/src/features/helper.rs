@@ -13,6 +13,7 @@
 use std::{
     collections::HashMap,
     env, fmt,
+    future::Future,
     net::Ipv4Addr,
     path::PathBuf,
     process::Output,
@@ -277,21 +278,61 @@ async fn open(session: &Session) -> Result<u16> {
 /// Reaches the phone's adbd at the `port` it opened, carried by the link, and runs
 /// `command` there. The phone then closes its wireless debugging again.
 async fn through_link(session: &Session, port: u16, command: Option<&str>) -> Result<()> {
+    reach(session, port, |serial| async move {
+        match command {
+            Some(command) => shell(&serial, command).await,
+            None => Ok(()),
+        }
+    })
+    .await
+}
+
+/// Reaches the phone's adbd at the `port` it opened, carried by the link, and hands `act` the
+/// serial adb knows it by for the moment. The phone then closes its wireless debugging again.
+async fn reach<T, F, Fut>(session: &Session, port: u16, act: F) -> Result<T>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let serial = listener.local_addr()?.to_string();
     let carrying = async_runtime::spawn(carry(listener, session.clone(), port));
     let reached = async {
         log_in(&serial).await?;
-        match command {
-            Some(command) => shell(&serial, command).await,
-            None => Ok(()),
-        }
+        act(serial.clone()).await
     }
     .await;
     let _ = adb(&["disconnect", &serial]).await;
     carrying.abort();
     let _ = session.notify("helper", "close", json!({}));
     reached
+}
+
+/// Runs `act` with this computer's adb reaching the phone with no cable: the phone opens its
+/// wireless debugging for the moment, and the link carries adb to it, as for starting the helper
+/// after a restart. Only for a phone that allows it (`After restarts`, [`recovers`]).
+pub async fn through_wireless<T, F, Fut>(session: &Session, act: F) -> Result<T>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let _alone = STARTING.lock().await;
+    let port = open(session).await?;
+    reach(session, port, act).await
+}
+
+/// Whether the phone lets this computer's adb in over wireless debugging, through the link.
+pub async fn recovers(session: &Session) -> Result<bool> {
+    Ok(status(session).await?.recovers)
+}
+
+/// The serial adb knows this phone by on USB, when it is plugged in and allows this computer.
+pub async fn on_usb(session: &Session) -> Result<Option<String>> {
+    let status = status(session).await?;
+    Ok(match usb(&status.model, &status.launch).await? {
+        Usb::Ready(serial) => Some(serial),
+        Usb::Unauthorized | Usb::Absent => None,
+    })
 }
 
 /// Carries each connection adb makes to `listener` to the phone's adbd.

@@ -8,10 +8,11 @@ import { spring } from "../core/motion";
 const FRONT = -40;
 
 /** How far out each way of reaching a phone puts it, as a share of the orrery's radius. */
-const ORBIT: Record<Route | "away", number> = { local: 0.42, nearby: 0.64, internet: 0.86, relay: 0.86, away: 0.86 };
+const ORBIT: Record<Route | "away", number> = { cable: 0.42, local: 0.42, nearby: 0.64, internet: 0.86, relay: 0.86, away: 0.86 };
 const RINGS = [0.42, 0.64, 0.86];
 
 export const ROUTE_WORDS: Record<Route, string> = {
+  cable: "USB cable",
   local: "Same Wi-Fi",
   nearby: "Bluetooth",
   internet: "Over the internet",

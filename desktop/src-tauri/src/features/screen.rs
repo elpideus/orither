@@ -47,6 +47,8 @@ const ALIGNMENT: u32 = 8;
 /// these stay at what a route usually manages rather than at its best.
 fn quality(route: Route) -> (u32, u32) {
     match route {
+        // A phone's encoder at its own size, with room to spare on the cable.
+        Route::Cable => (16_000_000, 2560),
         Route::Local => (8_000_000, 1920),
         Route::Internet => (6_000_000, 1920),
         Route::Relay => (4_000_000, 1920),

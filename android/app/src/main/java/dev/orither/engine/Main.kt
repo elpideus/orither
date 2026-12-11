@@ -68,6 +68,10 @@ private const val XIAOMI_INPUT_SETTING = "persist.security.adbinput"
 
 private val WORK_DIR = File("/data/local/tmp/orither")
 private val LOG = File(WORK_DIR, "capture.log")
+/** An update of the app on its way to `pm`, in the shell's own folder, which `pm` can read. */
+private val UPDATE = File(WORK_DIR, "update.apk")
+/** The largest APK the engine takes. Orither's is well under a tenth of it. */
+private const val UPDATE_AT_MOST = 512L * 1024 * 1024
 
 /**
  * A running scrcpy server and the sockets it accepted, waiting to be attached, and
@@ -200,10 +204,59 @@ private class Engine(private val secret: ByteArray) {
                     relay(client, socket)
                     return
                 }
+                "install" -> {
+                    install(client.getInputStream(), request.getLong("size"))
+                    // Most likely nobody reads this: installing ended the app that asked.
+                    runCatching { Protocol.write(output, reply.put("installed", true)) }
+                    restartFromUpdate()
+                    return
+                }
                 else -> error("unknown operation $op")
             }
         }.onFailure { reply.put("error", it.message ?: it.toString()) }
         Protocol.write(output, reply)
+    }
+
+    /**
+     * Installs the update of this app that follows the request, [size] bytes of APK, as `adb
+     * install` would. The app checked it first: Orither, signed with its own key, and no older.
+     * Android checks the key again, and refuses an older version by itself.
+     */
+    private fun install(input: InputStream, size: Long) {
+        require(size in 1..UPDATE_AT_MOST) { "an update of $size bytes" }
+        UPDATE.outputStream().use { file ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            var left = size
+            while (left > 0) {
+                val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                check(read >= 0) { "the update was cut short" }
+                file.write(buffer, 0, read)
+                left -= read
+            }
+        }
+        try {
+            val (status, said) = output(listOf("pm", "install", "-r", UPDATE.path))
+            check(status == 0 && "Success" in said) { said.trim().take(500) }
+        } finally {
+            UPDATE.delete()
+        }
+    }
+
+    /**
+     * Starts the engine of the version just installed, the way a computer starts it over adb, which
+     * ends this one: its own APK is gone, and the new app may speak a newer protocol. The secret
+     * stays, so the app needs nothing from a computer to reach the new engine.
+     */
+    private fun restartFromUpdate() {
+        val (_, said) = output(listOf("pm", "path", PACKAGE))
+        val apk = said.lines().firstNotNullOfOrNull { it.trim().removePrefix("package:").takeIf { path -> path.endsWith("base.apk") } }
+            ?: return
+        val engine = Main::class.java.name.removeSuffix(".Main")
+        // As the app's launch command: the class name split by a variable, so that `pkill` ends
+        // this engine and not the shell that runs it.
+        val launch = "E=$engine; pkill -f \"\$E[.]Main\"; CLASSPATH=$apk setsid nohup app_process / \$E.Main " +
+            "${secret.toHexString()} >$WORK_DIR/engine.log 2>&1 &"
+        ProcessBuilder("sh", "-c", launch).redirectErrorStream(true).redirectOutput(File("/dev/null")).start()
     }
 
     /** Runs permission commands for this app and returns the ones that failed. */

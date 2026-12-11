@@ -1,7 +1,7 @@
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { Bell, MousePointer2, Plus, Power, Settings as Gear } from "lucide-react";
+import { Bell, Download, MousePointer2, Plus, Power, Settings as Gear } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { Feature } from "../../core/feature";
 import { call, select, unpair, useNotice, usePeers, usePhone, type PeerStatus } from "../../core/link";
@@ -69,8 +69,69 @@ function RemoteControl() {
   );
 }
 
+/** The app on a linked phone, as the computer's `setup.phone-app` says. `installed` is null for versions that do not say. */
+interface PhoneApp {
+  installed: string | null;
+  ours: string;
+  outdated: boolean;
+  updating: boolean;
+}
+
+const UPDATE_STEPS: Record<string, string> = {
+  download: "Getting the app…",
+  send: "Sending it to the phone…",
+  install: "Installing it…",
+  restart: "Waiting for the phone to come back…",
+};
+
+/** The phone's app version, and updating it to this computer's over the link, with or without a cable. */
+function usePhoneApp(phone: PeerStatus) {
+  const [app, setApp] = useState<PhoneApp>();
+  const [step, setStep] = useState<string>();
+  const [problem, setProblem] = useState<string>();
+  const load = useCallback(() => {
+    if (!phone.online) return;
+    call<PhoneApp>("setup", "phone-app", { peer: phone.id }).then(
+      (found) => {
+        setApp(found);
+        if (found.updating) setStep((now) => now ?? "install");
+      },
+      () => setApp(undefined),
+    );
+  }, [phone.id, phone.online]);
+  useEffect(load, [load]);
+  const mine = (body: { peer: string }) => body.peer === phone.id;
+  useNotice<{ peer: string; step: string }>("setup", "updating", (body) => {
+    if (!mine(body)) return;
+    setStep(body.step);
+    setProblem(undefined);
+  }, { everyPhone: true });
+  useNotice<{ peer: string }>("setup", "updated", (body) => {
+    if (!mine(body)) return;
+    setStep(undefined);
+    load();
+  }, { everyPhone: true });
+  useNotice<{ peer: string; error: string }>("setup", "update-failed", (body) => {
+    if (!mine(body)) return;
+    setStep(undefined);
+    setProblem(body.error);
+    load();
+  }, { everyPhone: true });
+  const update = () => {
+    setProblem(undefined);
+    setStep("download");
+    call("setup", "update", { peer: phone.id }).catch((error: string) => {
+      setStep(undefined);
+      setProblem(error);
+    });
+  };
+  return { app, step, problem, update };
+}
+
 function PhoneRow({ phone, focused }: { phone: PeerStatus; focused: boolean }) {
   const [armed, setArmed] = useState(false);
+  const { app, step, problem, update } = usePhoneApp(phone);
+  const version = app?.installed ? ` · Orither ${app.installed}` : "";
   return (
     <motion.li className="settings-phone" layout="position" exit={{ opacity: 0, transition: timing.popOut }}>
       <PhoneMark phone={phone} focused={focused} size={30} />
@@ -78,9 +139,18 @@ function PhoneRow({ phone, focused }: { phone: PeerStatus; focused: boolean }) {
         <strong>{phone.device.name}</strong>
         <p className="dim">
           {routeWords(phone)} · linked {when(phone.paired_at * 1000)}
+          {version}
         </p>
+        {step && <p className="settings-phone-step">{UPDATE_STEPS[step] ?? "Updating…"}</p>}
+        {problem && <p className="settings-phone-problem">{problem}</p>}
       </div>
       <div className="settings-phone-actions">
+        {phone.online && app?.outdated && !step && (
+          <Button onClick={update} title={`Installs Orither ${app.ours} on the phone, over the cable or with none`}>
+            <Download size={15} />
+            {app.installed ? `Update to ${app.ours}` : "Update the app"}
+          </Button>
+        )}
         {!focused && (
           <Button kind="quiet" onClick={() => select(phone.id)}>
             Show
