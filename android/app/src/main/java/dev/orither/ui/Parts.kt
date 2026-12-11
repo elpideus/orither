@@ -66,7 +66,7 @@ private val RINGS = listOf(0.42f, 0.64f, 0.86f)
 /** How far out each way of reaching a computer puts it, as on the desktop's orrery. */
 internal fun orbitOf(route: String?, online: Boolean): Float = when {
     !online -> RINGS[2]
-    route == "local" -> RINGS[0]
+    route == "local" || route == "cable" -> RINGS[0]
     route == "nearby" -> RINGS[1]
     else -> RINGS[2]
 }

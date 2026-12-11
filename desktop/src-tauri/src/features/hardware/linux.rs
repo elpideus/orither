@@ -375,6 +375,7 @@ async fn camera(phone: &Phone, session: Session) -> Result<()> {
 /// 500 kbit/s, and a picture that outruns the link arrives ever later.
 fn camera_options(route: Route) -> Vec<String> {
     let bit_rate = match route {
+        Route::Cable => 8_000_000,
         Route::Local => 4_000_000,
         Route::Internet | Route::Relay => 2_500_000,
         Route::Nearby => 350_000,

@@ -112,7 +112,13 @@ pub enum Input {
     Text(String),
     /// Pressed and released when `down` is `None`, held or let go otherwise.
     Key { key: Key, down: Option<bool> },
+    /// Zooms the whole screen in by `steps`, or out when there are fewer than none, with
+    /// the desktop's own magnifier.
+    Zoom { steps: i32 },
 }
+
+/// The most zoom steps one notice takes, so that a phone cannot hold the keys down for long.
+const MOST_ZOOM_STEPS: i32 = 10;
 
 impl Input {
     /// Reads a notice, or `None` when it is not one of input's.
@@ -126,12 +132,16 @@ impl Input {
             "scroll" => Self::Scroll { dx: number("dx"), dy: number("dy"), end: body["end"].as_bool().unwrap_or(false) },
             "text" => Self::Text(body["text"].as_str()?.to_owned()),
             "key" => Self::Key { key: Key::named(body["key"].as_str()?)?, down: body["down"].as_bool() },
+            "zoom" => {
+                let steps = body["steps"].as_i64()?.clamp(-i64::from(MOST_ZOOM_STEPS), i64::from(MOST_ZOOM_STEPS)) as i32;
+                (steps != 0).then_some(Self::Zoom { steps })?
+            }
             _ => return None,
         })
     }
 }
 
-const METHODS: [&str; 6] = ["move", "button", "click", "scroll", "text", "key"];
+const METHODS: [&str; 7] = ["move", "button", "click", "scroll", "text", "key", "zoom"];
 
 pub struct RemoteInput {
     remote: platform::Remote,
@@ -158,13 +168,13 @@ impl Feature for RemoteInput {
 
     /// `open` gets the desktop ready, asking the user if it has to. With `ask` false
     /// it only reports, so a phone can check now and then without asking again
-    /// someone who just said no.
+    /// someone who just said no. `zoom` says that this version takes `zoom` notices.
     async fn answer(&self, _peer: &PeerId, method: &str, body: &Value) -> Option<Result<Value>> {
         if method != "open" {
             return None;
         }
         let ask = body["ask"].as_bool().unwrap_or(true);
-        Some(self.remote.open(ask).await.map(|()| json!({ "ready": true })).map_err(|error| anyhow!(error)))
+        Some(self.remote.open(ask).await.map(|()| json!({ "ready": true, "zoom": true })).map_err(|error| anyhow!(error)))
     }
 
     fn notice(&self, peer: &PeerId, method: &str, body: &Value) -> bool {
@@ -202,6 +212,14 @@ mod tests {
         let chord = Input::Key { key: Key::Control, down: Some(true) };
         assert_eq!(Input::read("key", &json!({ "key": "Control", "down": true })), Some(chord));
         assert_eq!(Input::read("key", &json!({ "key": "F12" })), Some(Input::Key { key: Key::Function(12), down: None }));
+        assert_eq!(Input::read("zoom", &json!({ "steps": -2 })), Some(Input::Zoom { steps: -2 }));
+    }
+
+    #[test]
+    fn zoom_takes_a_few_steps_at_a_time() {
+        assert_eq!(Input::read("zoom", &json!({ "steps": 400 })), Some(Input::Zoom { steps: MOST_ZOOM_STEPS }));
+        assert_eq!(Input::read("zoom", &json!({ "steps": 0 })), None);
+        assert_eq!(Input::read("zoom", &json!({ "steps": 1.5 })), None);
     }
 
     #[test]

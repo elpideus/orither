@@ -3,26 +3,34 @@ package dev.orither.feature.monitor
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import dev.orither.R
 import dev.orither.link.Link
 import dev.orither.link.LinkService
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -39,11 +47,15 @@ import kotlinx.serialization.json.put
  */
 class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var view: SurfaceView
+    private lateinit var note: TextView
     private var peer: String? = null
     private var session: Long? = null
     private var decoder: MonitorDecoder? = null
     private var input: MonitorInput? = null
     private var wifi: WifiManager.WifiLock? = null
+
+    /** Times in a row the monitor was opened again by itself, since its last picture. */
+    private var resumes = 0
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,7 +69,18 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         view = SurfaceView(this)
-        setContentView(view)
+        // Until the first picture: the computer may be asking its user.
+        note = TextView(this).apply {
+            setText(R.string.monitor_waiting)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(64, 0, 64, 0)
+        }
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(note, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        })
         WindowCompat.getInsetsController(window, view).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -98,13 +121,37 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         val video = Link.open(peer, ID, "video", body).receiveVideo()
         val decoder = MonitorDecoder(holder.surface, ParcelFileDescriptor.AutoCloseInputStream(video)) { width, height ->
             Log.i(TAG, "the monitor is ${width}x$height")
+            runOnUiThread {
+                note.visibility = View.GONE
+                resumes = 0
+            }
         }.also { decoder = it }
         thread(name = "monitor video", isDaemon = true) {
             decoder.run()
-            runOnUiThread { if (!isFinishing) finish() }
+            runOnUiThread { if (!isFinishing && this.decoder === decoder) resume(peer, holder) }
         }
         val socket = withContext(Dispatchers.IO) { Link.open(peer, ID, "input", body).socket() }
         input = MonitorInput(ParcelFileDescriptor.AutoCloseOutputStream(socket))
+    }
+
+    /**
+     * The pictures stopped while the monitor stays: the link moved to or from a cable, or was
+     * away for a moment. The computer keeps the monitor for a while, so opening it again gets
+     * the same one back, with its windows where they were.
+     */
+    private fun resume(peer: String, holder: SurfaceHolder) {
+        decoder = null
+        input?.close()
+        input = null
+        if (resumes >= MOST_RESUMES) return fail(getString(R.string.monitor_lost))
+        resumes++
+        note.setText(R.string.monitor_resuming)
+        note.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            delay(RESUME_AFTER_MS)
+            if (isFinishing || !holder.surface.isValid) return@launch
+            runCatching { open(peer, holder) }.onFailure { resume(peer, holder) }
+        }
     }
 
     /** The whole window in physical pixels, under the bars too, which are hidden. */
@@ -155,6 +202,8 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     companion object {
         private const val TAG = "MonitorActivity"
+        private const val MOST_RESUMES = 5
+        private const val RESUME_AFTER_MS = 800L
         const val ID = "monitor"
         const val EXTRA_PEER = "peer"
 

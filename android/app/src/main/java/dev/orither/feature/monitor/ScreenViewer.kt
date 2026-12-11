@@ -1,0 +1,218 @@
+package dev.orither.feature.monitor
+
+import android.os.ParcelFileDescriptor
+import android.view.Surface
+import android.view.SurfaceHolder
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.orither.link.Link
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+
+/** One of the computer's monitors, as it described it. */
+data class ComputerScreen(val name: String?, val width: Int, val height: Int)
+
+/**
+ * One computer's screens on this phone, through its `screens` feature: which there are, which
+ * one shows, and its pictures on a surface. Only one screen streams at a time; picking another
+ * stops this one's video, moves the computer's pointer onto the new one and streams that.
+ * Everything here runs on the main thread, apart from the decoder's own.
+ */
+class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
+    var screens by mutableStateOf<List<ComputerScreen>>(emptyList())
+        private set
+
+    var shown by mutableIntStateOf(0)
+        private set
+
+    /** The shown screen's width and height, from the computer, then from its pictures. */
+    var size by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+
+    /** Whether the computer has not answered yet: it may be asking its user. */
+    var waiting by mutableStateOf(true)
+        private set
+
+    /** Whether pictures are coming. */
+    var playing by mutableStateOf(false)
+        private set
+
+    /** What went wrong, in the computer's words or ours. A touch tries again. */
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var session: Long? = null
+    private var surface: Surface? = null
+    private var starting: Job? = null
+    private var decoder: MonitorDecoder? = null
+    private var decoding: Thread? = null
+
+    /** Times in a row the pictures were started again by themselves, since the last that came. */
+    private var resumes = 0
+
+    /**
+     * Asks the computer for its screens and shows the first, or the one shown before. Asking
+     * again gets the same session back while the computer keeps it, or a new one.
+     */
+    fun open() {
+        val first = session == null
+        waiting = first
+        problem = null
+        scope.launch {
+            runCatching { Link.call(peer, ID, "open") as JsonObject }
+                .onSuccess { answer ->
+                    session = answer["session"]!!.jsonPrimitive.long
+                    screens = answer["screens"]!!.jsonArray.map {
+                        val screen = it.jsonObject
+                        ComputerScreen(
+                            screen["name"]?.jsonPrimitive?.takeIf { name -> name.isString }?.content,
+                            screen["width"]?.jsonPrimitive?.intOrNull ?: 16,
+                            screen["height"]?.jsonPrimitive?.intOrNull ?: 9,
+                        )
+                    }
+                    if (shown >= screens.size) shown = 0
+                    play(shown, point = first)
+                }
+                .onFailure { if (first) problem = it.message ?: it.toString() else failed(it.message ?: it.toString()) }
+            waiting = false
+        }
+    }
+
+    /** Shows screen [index], from 0, with the computer's pointer in its middle. */
+    fun show(index: Int) {
+        if (index == shown && playing) return
+        shown = index
+        play(index, point = true)
+    }
+
+    /** After a problem: opens again what it can. */
+    fun retry() {
+        if (waiting) return
+        resumes = 0
+        open()
+    }
+
+    private fun play(index: Int, point: Boolean) {
+        val session = session ?: return
+        val surface = surface ?: return
+        problem = null
+        starting?.cancel()
+        starting = scope.launch {
+            stopDecoder()
+            val body = buildJsonObject {
+                put("session", session)
+                put("screen", index)
+            }
+            if (point) runCatching { Link.notify(peer, ID, "point", body) }
+            screens.getOrNull(index)?.let { size = it.width to it.height }
+            val video = runCatching { Link.open(peer, ID, "video", body).receiveVideo() }
+                .getOrElse {
+                    failed(it.message ?: it.toString())
+                    return@launch
+                }
+            // Another screen was picked meanwhile.
+            runCatching { ensureActive() }.onFailure {
+                video.close()
+                return@launch
+            }
+            val decoder = MonitorDecoder(surface, ParcelFileDescriptor.AutoCloseInputStream(video)) { width, height ->
+                scope.launch {
+                    size = width to height
+                    resumes = 0
+                }
+            }
+            this@ScreenViewer.decoder = decoder
+            playing = true
+            decoding = thread(name = "screen video", isDaemon = true) {
+                decoder.run()
+                scope.launch {
+                    // It ended by itself: the link moved to or from a cable, went away for a
+                    // moment, or the computer stopped sharing.
+                    if (this@ScreenViewer.decoder === decoder) {
+                        this@ScreenViewer.decoder = null
+                        playing = false
+                        failed(STOPPED)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Starts the pictures again a few times, as the link comes back within a second or two when
+     * it changes route, before saying [why] they stopped.
+     */
+    private fun failed(why: String) {
+        if (resumes >= MOST_RESUMES) {
+            problem = why
+            return
+        }
+        resumes++
+        scope.launch {
+            delay(RESUME_AFTER_MS)
+            if (decoder == null && starting?.isActive != true) open()
+        }
+    }
+
+    /** Stops the pictures, and waits until the decoder let go of the surface. */
+    private suspend fun stopDecoder() {
+        val decoder = decoder ?: return
+        val decoding = decoding
+        this.decoder = null
+        this.decoding = null
+        playing = false
+        decoder.stop()
+        withContext(Dispatchers.IO) { decoding?.join(DECODER_STOPS_WITHIN_MS) }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surface = holder.surface
+        play(shown, point = false)
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        starting?.cancel()
+        decoder?.stop()
+        decoding?.join(DECODER_STOPS_WITHIN_MS)
+        decoder = null
+        decoding = null
+        playing = false
+        surface = null
+    }
+
+    /** Ends the session: the computer stops sharing its screens. */
+    fun close() {
+        decoder?.stop()
+        session?.let { session -> runCatching { Link.notify(peer, ID, "close", buildJsonObject { put("session", session) }) } }
+        scope.cancel()
+    }
+
+    companion object {
+        const val ID = "screens"
+        private const val STOPPED = "The picture stopped. Tap to show it again."
+        private const val DECODER_STOPS_WITHIN_MS = 1_000L
+        private const val MOST_RESUMES = 5
+        private const val RESUME_AFTER_MS = 800L
+    }
+}

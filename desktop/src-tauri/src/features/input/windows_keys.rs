@@ -33,6 +33,8 @@ pub const VK_F1: u16 = 0x70;
 pub const VK_NUMLOCK: u16 = 0x90;
 pub const VK_RCONTROL: u16 = 0xa3;
 pub const VK_RMENU: u16 = 0xa5;
+pub const VK_OEM_PLUS: u16 = 0xbb;
+pub const VK_OEM_MINUS: u16 = 0xbd;
 
 /// What a wheel notch is worth to Windows.
 pub const WHEEL_DELTA: f64 = 120.0;
@@ -94,6 +96,12 @@ pub fn extended(vk: u16) -> bool {
             | VK_RCONTROL
             | VK_RMENU
     )
+}
+
+/// The key that zooms with Magnifier while the Windows key is held: plus (the `=` key, which
+/// carries `+` on most layouts) to zoom in, minus to zoom out. The first one starts Magnifier.
+pub fn zoom_key(steps: i32) -> u16 {
+    if steps > 0 { VK_OEM_PLUS } else { VK_OEM_MINUS }
 }
 
 /// Holding one of these makes text a shortcut, which applications look for as keys
@@ -176,6 +184,13 @@ impl Carry {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn plus_zooms_in_and_minus_out() {
+        assert_eq!(zoom_key(3), VK_OEM_PLUS);
+        assert_eq!(zoom_key(-1), VK_OEM_MINUS);
+    }
+
     use super::*;
 
     const KEYS: [Key; 18] = [

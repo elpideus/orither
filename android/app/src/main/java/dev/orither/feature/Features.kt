@@ -15,6 +15,7 @@ import dev.orither.feature.notifications.Notifications
 import dev.orither.feature.screen.Screen
 import dev.orither.feature.sms.Messages
 import dev.orither.feature.system.About
+import dev.orither.feature.update.Update
 import dev.orither.feature.whatsapp.WhatsApp
 import dev.orither.link.LinkStream
 import dev.orither.link.Peer
@@ -52,6 +53,7 @@ object Features {
             Screen(context, engine),
             Helper(context, engine).also { helper = it },
             Monitor(),
+            Update(context, engine),
         ).associateBy { it.id }
     }
 

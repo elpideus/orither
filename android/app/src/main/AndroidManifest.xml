@@ -155,6 +155,14 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:theme="@style/Theme.Orither" />
 
+        <!-- The computer's screens, and the phone as its trackpad: turns with the phone, keeping the picture. -->
+        <activity
+            android:name=".feature.monitor.ScreensActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Orither" />
+
         <receiver
             android:name=".link.BootReceiver"
             android:exported="false">

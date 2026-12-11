@@ -40,6 +40,21 @@ class EngineClient(context: Context) {
         runCatching { request(JSONObject().put("op", "hello")).getInt("version") }.getOrNull()
     }
 
+    /**
+     * Has the engine install [apk], an update of this app it was checked to be. On success Android
+     * ends this app on the way, so this seldom returns; it throws what `pm` said otherwise.
+     */
+    suspend fun install(apk: File) = withContext(Dispatchers.IO) {
+        open().use { socket ->
+            socket.soTimeout = INSTALL_WITHIN_MS
+            val output = socket.getOutputStream()
+            Protocol.write(output, JSONObject().put("op", "install").put("size", apk.length()))
+            apk.inputStream().use { it.copyTo(output, BUFFER) }
+            output.flush()
+            checked(Protocol.read(socket.getInputStream()))
+        }
+    }
+
     /** How debugging stood when the running engine started. */
     suspend fun debugging(): Debugging = withContext(Dispatchers.IO) {
         Debugging.fromJson(request(JSONObject().put("op", "debugging")).getJSONObject("debugging"))
@@ -255,6 +270,9 @@ private const val CONNECT_WITHIN_MS = 2_000
 private const val HELLO_WITHIN_MS = 5_000
 /** Long enough for the slowest operation, a capture making its display or a phone full of texts. */
 private const val ANSWER_WITHIN_MS = 60_000
+/** Installing takes Play Protect's look and a dex compile, which on a slow phone is minutes. */
+private const val INSTALL_WITHIN_MS = 300_000
+private const val BUFFER = 64 * 1024
 
 /** An app as it runs on the phone, in the task that holds its screens. */
 data class RunningApp(val task: Int, val packageName: String)

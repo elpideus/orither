@@ -32,7 +32,7 @@ use tokio::{
 
 use crate::{
     frame::{self, Frame, PROTOCOL},
-    nearby::{self, Nearby},
+    nearby::{self, Kind, Nearby},
     pairing::{self, Invite},
     route::{Route, RoutePriority},
     session::{Duplex, Session},
@@ -51,6 +51,10 @@ const RING_PATIENCE: Duration = Duration::from_secs(5);
 const PING_PATIENCE: Duration = Duration::from_secs(2);
 const PATH_PATIENCE: Duration = Duration::from_secs(3);
 const NEARBY_CHECK: Duration = Duration::from_secs(10);
+/// How often a cable is looked at, to move the session onto it and off it again.
+const CABLE_CHECK: Duration = Duration::from_secs(1);
+/// A session over a cable comes up in milliseconds, or not at all.
+const CABLE_DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_STEPS: [u64; 6] = [1, 2, 5, 10, 30, 60];
 const MAX_STREAMS: u32 = 4096;
 /// Sent when closing a connection from a device we are not paired with. Only the
@@ -81,7 +85,8 @@ pub struct NodeConfig {
     /// Holds the device key and the paired device list.
     pub data_dir: PathBuf,
     pub device: Device,
-    /// Stays off every network, leaving only links from [`Node::add_nearby`].
+    /// Stays off every network, leaving only links from [`Node::add_nearby`] and
+    /// [`Node::add_cable`].
     pub offline: bool,
 }
 
@@ -148,7 +153,13 @@ pub struct Node {
 
 struct Inner {
     endpoint: Endpoint,
+    /// The same device, on cables only. A session over a cable is a connection of its own,
+    /// which replaces the session over the network while the cable lasts: a connection with a
+    /// path already chosen never tries an address it learns later, so the network's session
+    /// could not move onto the cable.
+    cable_endpoint: Endpoint,
     nearby: Arc<Nearby>,
+    cable: Arc<Nearby>,
     store: Store,
     device: Device,
     events: mpsc::UnboundedSender<Event>,
@@ -173,10 +184,24 @@ impl Node {
             .max_idle_timeout(Some(IDLE_TIMEOUT.try_into().context("idle timeout")?))
             .max_concurrent_bidi_streams(VarInt::from_u32(MAX_STREAMS))
             .build();
-        let nearby = Arc::new(Nearby::new(&id));
+        let nearby = Arc::new(Nearby::new(&id, Kind::Nearby));
+        let cable = Arc::new(Nearby::new(&id, Kind::Cable));
+        let alpns = vec![ALPN.to_vec(), RING_ALPN.to_vec(), PATH_ALPN.to_vec()];
+        // Nothing on the network, and nothing published: the main endpoint publishes this
+        // device's addresses under the same key.
+        let cable_endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(secret.clone())
+            .alpns(alpns.clone())
+            .transport_config(transport.clone())
+            .clear_ip_transports()
+            .clear_relay_transports()
+            .add_custom_transport(cable.clone())
+            .bind()
+            .await
+            .context("starting the cable endpoint")?;
         let mut builder = Endpoint::builder(presets::N0)
             .secret_key(secret)
-            .alpns(vec![ALPN.to_vec(), RING_ALPN.to_vec(), PATH_ALPN.to_vec()])
+            .alpns(alpns)
             .transport_config(transport)
             .add_custom_transport(nearby.clone())
             .path_selector(Arc::new(RoutePriority));
@@ -196,7 +221,9 @@ impl Node {
         let node = Self {
             inner: Arc::new(Inner {
                 endpoint,
+                cable_endpoint,
                 nearby,
+                cable,
                 store,
                 device: config.device,
                 events,
@@ -209,7 +236,9 @@ impl Node {
         };
 
         let acceptor = node.clone();
-        tokio::spawn(async move { acceptor.accept_loop().await });
+        tokio::spawn(async move { acceptor.accept_loop(false).await });
+        let acceptor = node.clone();
+        tokio::spawn(async move { acceptor.accept_loop(true).await });
         for peer in node.inner.store.peers() {
             node.watch(peer.id);
         }
@@ -278,24 +307,73 @@ impl Node {
 
     /// Adds a byte stream to a nearby device as another route to it, for as long
     /// as the stream lasts. Returns who is at the other end.
-    pub async fn add_nearby(
-        &self,
-        mut stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
-    ) -> Result<PeerId> {
+    pub async fn add_nearby(&self, stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static) -> Result<PeerId> {
+        self.add_link(Kind::Nearby, stream).await
+    }
+
+    /// Adds a byte stream over a USB cable (adb's forwarding) as the best route to the
+    /// device at the other end, for as long as the stream lasts. Returns who that is.
+    pub async fn add_cable(&self, stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static) -> Result<PeerId> {
+        self.add_link(Kind::Cable, stream).await
+    }
+
+    async fn add_link(&self, kind: Kind, mut stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static) -> Result<PeerId> {
         let peer = timeout(DIAL_TIMEOUT, nearby::introduce(&mut stream, self.id())).await.context("timed out")??;
         ensure!(self.inner.store.get(&peer).is_some(), "not paired with this device");
-        self.inner.nearby.attach(&peer, stream);
+        let fresh = !self.link(kind).has_link(&peer);
+        self.link(kind).attach(&peer, stream);
         self.inner.wake.notify_waiters();
-        if self.id() < peer {
-            let node = self.clone();
-            tokio::spawn(async move { node.keep_using_nearby(peer).await });
+        match kind {
+            Kind::Nearby if self.id() < peer => {
+                let node = self.clone();
+                tokio::spawn(async move { node.keep_using_nearby(peer).await });
+            }
+            Kind::Cable if fresh => {
+                let node = self.clone();
+                tokio::spawn(async move { node.keep_using_cable(peer).await });
+            }
+            _ => {}
         }
         Ok(peer)
+    }
+
+    fn link(&self, kind: Kind) -> &Nearby {
+        match kind {
+            Kind::Nearby => &self.inner.nearby,
+            Kind::Cable => &self.inner.cable,
+        }
     }
 
     /// Whether a stream from [`Self::add_nearby`] still reaches `peer`.
     pub fn has_nearby(&self, peer: &PeerId) -> bool {
         self.inner.nearby.has_link(peer)
+    }
+
+    /// Whether a stream from [`Self::add_cable`] still reaches `peer`.
+    pub fn has_cable(&self, peer: &PeerId) -> bool {
+        self.inner.cable.has_link(peer)
+    }
+
+    /// Takes cables on `address`, a loopback port that adb's forwarding reaches from the
+    /// computer, until the node shuts down. Anything on this device can connect to it as
+    /// well, and gains nothing: the link on top proves who is at the other end.
+    pub async fn serve_cables(&self, address: std::net::SocketAddr) -> Result<()> {
+        let listener = tokio::net::TcpListener::bind(address).await.with_context(|| format!("listening on {address}"))?;
+        let node = self.clone();
+        tokio::spawn(async move {
+            while !node.inner.endpoint.is_closed() {
+                let Ok((stream, _)) = listener.accept().await else { continue };
+                let _ = stream.set_nodelay(true);
+                let node = node.clone();
+                tokio::spawn(async move {
+                    match node.add_cable(stream).await {
+                        Ok(peer) => tracing::info!("cable to {}", peer.fmt_short()),
+                        Err(err) => tracing::debug!("a cable that led nowhere: {err:#}"),
+                    }
+                });
+            }
+        });
+        Ok(())
     }
 
     /// Call after the network changed so that peers reconnect right away.
@@ -305,6 +383,7 @@ impl Node {
     }
 
     pub async fn shutdown(&self) {
+        self.inner.cable_endpoint.close().await;
         self.inner.endpoint.close().await;
     }
 
@@ -361,6 +440,7 @@ impl Node {
                 }
                 continue;
             }
+            tracing::debug!("reaching {}: {}", peer.fmt_short(), if self.id() < peer { "dialing" } else { "ringing" });
             let attempt = if self.id() < peer { self.dial(peer).await } else { self.ring(peer).await };
             match attempt {
                 Ok(()) => failures = 0,
@@ -381,12 +461,12 @@ impl Node {
         }
     }
 
-    /// Moves the session onto a nearby link whenever that beats its route. Only the
-    /// side that opened a connection can add paths to it.
+    /// Moves the session onto a nearby link whenever that beats its route. Only the side
+    /// that opened a connection can add paths to it, and only while it has chosen none.
     async fn keep_using_nearby(self, peer: PeerId) {
         while self.inner.nearby.has_link(&peer) && !self.inner.endpoint.is_closed() {
             if self.session(&peer).is_some_and(|session| session.route() > Route::Nearby)
-                && let Err(err) = self.open_nearby_path(peer).await
+                && let Err(err) = self.open_link_path(peer).await
             {
                 tracing::debug!("nearby path to {}: {err:#}", peer.fmt_short());
             }
@@ -394,7 +474,48 @@ impl Node {
         }
     }
 
-    async fn open_nearby_path(&self, peer: PeerId) -> Result<()> {
+    /// While the cable lasts, the session runs over it: the device that dials sessions opens
+    /// one on the cable endpoint, which replaces the session over the network. When the cable
+    /// ends, so does its session, at once rather than when it times out, and the network's
+    /// comes back.
+    async fn keep_using_cable(self, peer: PeerId) {
+        let dials = self.id() < peer;
+        while self.inner.cable.has_link(&peer) && !self.inner.endpoint.is_closed() {
+            // With no session at all, `keep_connected` dials, over the cable first.
+            let elsewhere = self.session(&peer).is_some_and(|session| !session.on_cable());
+            if dials && elsewhere {
+                match self.dial_cable(peer).await {
+                    Ok(()) => tracing::info!("the session to {} is on the cable", peer.fmt_short()),
+                    Err(err) if err.is::<Refused>() => return self.forget(peer),
+                    Err(err) => tracing::debug!("session over the cable to {}: {err:#}", peer.fmt_short()),
+                }
+            }
+            sleep(CABLE_CHECK).await;
+        }
+        // By where it runs, not by its route: with the cable gone, its path is no longer chosen.
+        if let Some(session) = self.session(&peer).filter(Session::on_cable) {
+            tracing::info!("the cable to {} ended", peer.fmt_short());
+            session.close(VarInt::from_u32(0), "unplugged");
+            self.inner.wake.notify_waiters();
+        }
+    }
+
+    async fn dial_cable(&self, peer: PeerId) -> Result<()> {
+        let address = EndpointAddr::new(peer).with_addrs([TransportAddr::Custom(self.inner.cable.address(&peer))]);
+        // The greeting too: a cable pulled out meanwhile answers nothing.
+        timeout(CABLE_DIAL_TIMEOUT, async {
+            let conn = self.inner.cable_endpoint.connect(address, ALPN).await?;
+            let greeted = self.greet(peer, conn.clone(), true).await;
+            if conn.close_reason().as_ref().is_some_and(is_refusal) {
+                bail!(Refused);
+            }
+            greeted
+        })
+        .await
+        .context("timed out")?
+    }
+
+    async fn open_link_path(&self, peer: PeerId) -> Result<()> {
         let connecting = self.inner.endpoint.connect(self.address(peer), PATH_ALPN);
         let conn = timeout(DIAL_TIMEOUT, connecting).await.context("timed out")??;
         sleep(PATH_PATIENCE).await;
@@ -406,7 +527,7 @@ impl Node {
     fn address(&self, peer: PeerId) -> EndpointAddr {
         let address = EndpointAddr::new(peer);
         if self.inner.nearby.has_link(&peer) {
-            return address.with_addrs([TransportAddr::Custom(nearby::address(&peer))]);
+            return address.with_addrs([TransportAddr::Custom(self.inner.nearby.address(&peer))]);
         }
         address
     }
@@ -418,10 +539,13 @@ impl Node {
     }
 
     async fn dial(&self, peer: PeerId) -> Result<()> {
+        if self.inner.cable.has_link(&peer) && self.dial_cable(peer).await.is_ok() {
+            return Ok(());
+        }
         let conn = timeout(DIAL_TIMEOUT, self.inner.endpoint.connect(self.address(peer), ALPN))
             .await
             .context("timed out")??;
-        let greeted = self.greet(peer, conn.clone()).await;
+        let greeted = self.greet(peer, conn.clone(), false).await;
         if conn.close_reason().as_ref().is_some_and(is_refusal) {
             bail!(Refused);
         }
@@ -454,26 +578,28 @@ impl Node {
         self.inner.wake.notify_waiters();
     }
 
-    async fn greet(&self, peer: PeerId, conn: Connection) -> Result<()> {
+    /// `cable` says the connection runs on the cable endpoint.
+    async fn greet(&self, peer: PeerId, conn: Connection, cable: bool) -> Result<()> {
         let (mut send, mut recv) = conn.open_bi().await?;
         let hello = Frame::Hello { v: PROTOCOL, device: self.inner.device.clone() };
         frame::write(&mut send, &hello).await?;
         let reply = timeout(DIAL_TIMEOUT, frame::read::<Frame>(&mut recv)).await.context("no reply")??;
-        self.admit(peer, conn, send, recv, reply)
+        self.admit(peer, conn, send, recv, reply, cable)
     }
 
-    async fn accept_loop(self) {
-        while let Some(incoming) = self.inner.endpoint.accept().await {
+    async fn accept_loop(self, cable: bool) {
+        let endpoint = if cable { self.inner.cable_endpoint.clone() } else { self.inner.endpoint.clone() };
+        while let Some(incoming) = endpoint.accept().await {
             let node = self.clone();
             tokio::spawn(async move {
-                if let Err(err) = node.handle_incoming(incoming).await {
+                if let Err(err) = node.handle_incoming(incoming, cable).await {
                     tracing::debug!("incoming connection: {err:#}");
                 }
             });
         }
     }
 
-    async fn handle_incoming(self, incoming: Incoming) -> Result<()> {
+    async fn handle_incoming(self, incoming: Incoming, cable: bool) -> Result<()> {
         let conn = incoming.accept()?.await?;
         let peer = conn.remote_id();
         if self.inner.store.get(&peer).is_none() {
@@ -492,7 +618,7 @@ impl Node {
         let hello = timeout(DIAL_TIMEOUT, frame::read::<Frame>(&mut recv)).await.context("no hello")??;
         let reply = Frame::Hello { v: PROTOCOL, device: self.inner.device.clone() };
         frame::write(&mut send, &reply).await?;
-        self.admit(peer, conn, send, recv, hello)
+        self.admit(peer, conn, send, recv, hello, cable)
     }
 
     /// Validates the peer's hello and installs the connection as its session.
@@ -503,6 +629,7 @@ impl Node {
         send: SendStream,
         recv: RecvStream,
         hello: Frame,
+        cable: bool,
     ) -> Result<()> {
         let Frame::Hello { v, device } = hello else {
             return Err(anyhow!("expected a hello"));
@@ -517,7 +644,7 @@ impl Node {
             self.inner.store.put(peer.clone())?;
         }
 
-        let session = Session::spawn(id, conn, send, recv, self.inner.events.clone());
+        let session = Session::spawn(id, conn, send, recv, self.inner.events.clone(), cable);
         let (reporter, events) = (session.clone(), self.inner.events.clone());
         tokio::spawn(async move { reporter.report_routes(events).await });
         let replaced = self.inner.sessions.lock().unwrap().insert(id, session.clone());
@@ -652,6 +779,95 @@ mod tests {
         let gave_up = timeout(Duration::from_millis(200), session.call("echo", "ping", json!({}))).await;
         assert!(gave_up.is_err());
         assert_eq!(session.waiting(), 0);
+        one.shutdown().await;
+        two.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_cable_carries_the_session_as_its_own_route() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, mut one_events) = offline_node("one", &dir).await;
+        let (two, mut two_events) = offline_node("two", &dir).await;
+        introduce(&one, &two);
+        introduce(&two, &one);
+        let (near, far) = duplex(1 << 16);
+        let (joined_one, joined_two) = tokio::join!(one.add_cable(near), two.add_cable(far));
+        assert_eq!(joined_one.unwrap(), two.id());
+        assert_eq!(joined_two.unwrap(), one.id());
+        assert!(one.has_cable(&two.id()) && !one.has_nearby(&two.id()));
+        let (session, _) = timeout(Duration::from_secs(30), async {
+            tokio::join!(next_session(&one, &mut one_events), next_session(&two, &mut two_events))
+        })
+        .await
+        .expect("sessions over the cable");
+        assert_eq!(session.route(), Route::Cable);
+        one.shutdown().await;
+        two.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_cable_over_tcp_is_taken_on_a_served_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let (phone, mut phone_events) = offline_node("phone", &dir).await;
+        let (computer, mut computer_events) = offline_node("computer", &dir).await;
+        introduce(&phone, &computer);
+        introduce(&computer, &phone);
+        // As adb's forwarding would reach it, on a port the system picks.
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = probe.local_addr().unwrap();
+        drop(probe);
+        phone.serve_cables(address).await.unwrap();
+        let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        assert_eq!(computer.add_cable(stream).await.unwrap(), phone.id());
+        let (session, _) = timeout(Duration::from_secs(30), async {
+            tokio::join!(next_session(&computer, &mut computer_events), next_session(&phone, &mut phone_events))
+        })
+        .await
+        .expect("sessions over the cable");
+        assert_eq!(session.route(), Route::Cable);
+        phone.shutdown().await;
+        computer.shutdown().await;
+    }
+
+    /// Waits until `node`'s session to `peer` runs over `route`.
+    async fn until_route(node: &Node, peer: &PeerId, route: Route, within: Duration) -> bool {
+        timeout(within, async {
+            while node.session(peer).is_none_or(|session| session.route() != route) {
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    #[tokio::test]
+    async fn a_session_moves_onto_a_cable_plugged_in_and_back_when_it_is_pulled_out() {
+        let _ = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).with_test_writer().try_init();
+        let dir = tempfile::tempdir().unwrap();
+        let (one, two, _session, _two_events) = linked(&dir).await;
+        assert!(until_route(&one, &two.id(), Route::Nearby, Duration::from_secs(10)).await);
+
+        // A cable through something that can be pulled out, as adb's forwarding can.
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let phone_port = probe.local_addr().unwrap();
+        drop(probe);
+        two.serve_cables(phone_port).await.unwrap();
+        let plug = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let plug_port = plug.local_addr().unwrap();
+        let cable = tokio::spawn(async move {
+            let (mut computer, _) = plug.accept().await.unwrap();
+            let mut phone = tokio::net::TcpStream::connect(phone_port).await.unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut computer, &mut phone).await;
+        });
+        let stream = tokio::net::TcpStream::connect(plug_port).await.unwrap();
+        assert_eq!(one.add_cable(stream).await.unwrap(), two.id());
+        assert!(until_route(&one, &two.id(), Route::Cable, Duration::from_secs(10)).await, "the session moved onto the cable");
+        assert!(until_route(&two, &one.id(), Route::Cable, Duration::from_secs(10)).await);
+
+        cable.abort();
+        // Well within the connection's 30 s idle timeout.
+        assert!(until_route(&one, &two.id(), Route::Nearby, Duration::from_secs(10)).await, "the session came back");
+        assert!(!one.has_cable(&two.id()));
         one.shutdown().await;
         two.shutdown().await;
     }

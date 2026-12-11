@@ -251,6 +251,23 @@ impl Desktop {
                     self.key(vk, false);
                 }
             }
+            // Magnifier's own shortcut, with the Windows key held only if the phone does not
+            // hold it already.
+            Input::Zoom { steps } => {
+                let held = self.keys.contains(&keys::VK_LWIN);
+                let key = keys::zoom_key(steps);
+                let mut events = Vec::new();
+                if !held {
+                    events.push(keyboard(keys::VK_LWIN, false));
+                }
+                for _ in 0..steps.unsigned_abs() {
+                    events.extend([keyboard(key, false), keyboard(key, true)]);
+                }
+                if !held {
+                    events.push(keyboard(keys::VK_LWIN, true));
+                }
+                self.send(&events);
+            }
         }
     }
 
@@ -409,6 +426,8 @@ mod tests {
             (keys::VK_NUMLOCK, windows::VK_NUMLOCK),
             (keys::VK_RCONTROL, windows::VK_RCONTROL),
             (keys::VK_RMENU, windows::VK_RMENU),
+            (keys::VK_OEM_PLUS, windows::VK_OEM_PLUS),
+            (keys::VK_OEM_MINUS, windows::VK_OEM_MINUS),
         ];
         assert!(pairs.iter().all(|(ours, theirs)| ours == theirs));
         assert_eq!(keys::WHEEL_DELTA, f64::from(WHEEL_DELTA));

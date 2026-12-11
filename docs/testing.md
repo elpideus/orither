@@ -79,6 +79,23 @@ a variable), `shot` takes a screenshot through KWin, `stop` stops only its own
 processes. `allow` pre-authorizes an app id in KDE's `kde-authorized` table, so the
 portal starts without its dialog; without it the dialog opens in the nested session.
 The spike's options and findings are in [wireless-monitor.md](wireless-monitor.md).
+`start 1920x1080 2` starts two outputs side by side, for the computer's screens:
+`monitor.sh run target/debug/examples/screens 1 3` opens them, puts the pointer on the
+second and captures it for 3 s.
+
+To try the monitor and the screens from the phone, link the emulator with a test copy
+first (USB setup in `desktop.sh`, which can click), stop it, and start the same build
+inside the nested session with that copy's profile, so it stays linked:
+
+```bash
+P=~/.cache/orither-testbed/desktop/profile tools/testbed/monitor.sh run env XDG_CONFIG_HOME=$P/config XDG_DATA_HOME=$P/data XDG_CACHE_HOME=$P/cache XDG_STATE_HOME=$P/state ANDROID_HOME=$HOME/Android/Sdk ORITHER_TEST_CABLE=1 target/debug/orither
+```
+
+`ANDROID_HOME` lets it find the real adb past the session's shim, and
+`ORITHER_TEST_CABLE=1` lets it take the emulator, which has no USB, for a phone on a
+cable. Start the test adb server from your own shell (`android.sh adb start-server`)
+before this copy does: one it starts runs with the nested session's home, whose key the
+emulator does not know. Restarting that server pulls the cable out and plugs it back.
 
 To decode the captured H.264 on a device (`--dump <dir>` writes it) without installing
 an app:
@@ -192,6 +209,25 @@ Things to know:
   of one AVD need `-read-only`. Until this check, Orither once ran the helper's launch
   command on another session's emulator, so still keep each test computer's adb to the
   emulators it is meant for.
+
+### Updating the phone's app
+
+To have something to update to, build the phone app posing as a newer version, and a
+desktop posing as the same one (its own target folder keeps the real build):
+
+```bash
+(cd android && ./gradlew :app:assembleDebug -PoritherVersion=0.5.2)
+```
+
+```bash
+TAURI_CONFIG='{"version":"0.5.2"}' CARGO_TARGET_DIR=target/v052 cargo build -p orither-desktop --features tauri/custom-protocol
+```
+
+Start that desktop with `ORITHER_PHONE_APK=<the 0.5.2 APK>`, and with `ANDROID_HOME`
+pointing at a folder whose `platform-tools/adb` only exits 1, so that nothing reaches
+the phone but the link: **Settings › Phones** then offers **Update to 0.5.2**, and
+the phone's helper installs it. Without the fake adb and with the emulator on the
+test server, an app from before this feature is updated over "USB".
 
 ### Start by itself
 

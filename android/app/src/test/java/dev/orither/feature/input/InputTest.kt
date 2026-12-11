@@ -71,6 +71,10 @@ private class Recorded : TrackpadOutput {
     override fun button(button: String, down: Boolean) {
         events += "$button ${if (down) "down" else "up"}"
     }
+
+    override fun zoom(steps: Int) {
+        events += "zoom $steps"
+    }
 }
 
 class TrackpadTest {
@@ -171,6 +175,33 @@ class TrackpadTest {
     }
 
     @Test
+    fun aPinchZoomsWhenZoomingIsOn() {
+        trackpad.zooming = true
+        trackpad.down(1, 100f, 100f, 0)
+        trackpad.down(2, 140f, 100f, 5)
+        // The gap grows from 40 to 80 dp: three steps of 1.25 (1.95 times), not yet four.
+        (1..10).forEach { trackpad.move(2, 140f + it * 4f, 100f, 5 + it * 8L) }
+        // And back to a little under 40: as many steps out.
+        (1..11).forEach { trackpad.move(2, 180f - it * 4f, 100f, 100 + it * 8L) }
+        trackpad.up(1, 300)
+        trackpad.up(2, 305)
+        val steps = out.events.filter { it.startsWith("zoom") }.map { it.removePrefix("zoom ").toInt() }
+        assertEquals(3, steps.filter { it > 0 }.sum())
+        assertEquals(-3, steps.filter { it < 0 }.sum())
+        assertEquals(0f to 0f, out.scrolled)
+        // No right click either: the fingers travelled.
+        assertEquals(steps.size, out.events.size)
+    }
+
+    @Test
+    fun twoFingersStillScrollWhenZoomingIsOff() {
+        trackpad.down(1, 100f, 100f, 0)
+        trackpad.down(2, 140f, 100f, 5)
+        (1..10).forEach { trackpad.move(2, 140f + it * 4f, 100f, 5 + it * 8L) }
+        assertTrue(out.events.none { it.startsWith("zoom") })
+    }
+
+    @Test
     fun cancellingLetsGoOfADrag() {
         trackpad.down(1, 0f, 0f, 0)
         trackpad.up(1, 60)
@@ -180,24 +211,15 @@ class TrackpadTest {
     }
 }
 
-class ComposerTest {
+class EditTest {
     @Test
     fun aRewrittenWordSendsOnlyWhatChanged() {
-        val composer = Composer()
-        assertEquals(Edit(0, "h"), composer.compose("h"))
-        assertEquals(Edit(0, "el"), composer.compose("hel"))
-        assertEquals(Edit(2, "y"), composer.compose("hy"))
-        assertEquals(Edit(1, "ey "), composer.commit("hey "))
-        assertEquals(Edit(0, "next"), composer.commit("next"))
-    }
-
-    @Test
-    fun finishingKeepsWhatWasSent() {
-        val composer = Composer()
-        composer.compose("ok")
-        composer.finish()
-        assertEquals("", composer.sent)
-        assertEquals(Edit(0, "a"), composer.compose("a"))
+        assertEquals(Edit(0, "h"), edit("", "h"))
+        assertEquals(Edit(0, "el"), edit("h", "hel"))
+        assertEquals(Edit(2, "y"), edit("hel", "hy"))
+        assertEquals(Edit(1, "ey "), edit("hy", "hey "))
+        // A suggestion picked for the word before: back to where they part, then the rest.
+        assertEquals(Edit(3, "he "), edit("teh ", "the "))
     }
 
     @Test
@@ -217,5 +239,60 @@ class KeyNameTest {
         assertEquals("F12", keyName(KeyEvent.KEYCODE_F12))
         assertNull(keyName(KeyEvent.KEYCODE_BACK))
         assertNull(keyName(KeyEvent.KEYCODE_A))
+    }
+}
+
+class HeldTest {
+    private val sent = mutableListOf<String>()
+    private val tapped = mutableListOf<String>()
+    private val held = Held({ name, down -> sent += "$name ${if (down) "down" else "up"}" }) { tapped += it }
+
+    @Test
+    fun aTapOfSuperIsAPressAndARelease() {
+        held.press(RemoteInput.META, 0)
+        assertEquals(listOf("Meta down"), sent)
+        held.release(RemoteInput.META, 80)
+        assertEquals(listOf("Meta down", "Meta up"), sent)
+        assertEquals(emptyList(), tapped)
+    }
+
+    @Test
+    fun aTapOfControlArmsItAndSendsNothing() {
+        held.press(RemoteInput.CONTROL, 0)
+        held.release(RemoteInput.CONTROL, 120)
+        assertEquals(emptyList(), sent)
+        assertEquals(listOf(RemoteInput.CONTROL), tapped)
+    }
+
+    @Test
+    fun controlGoesDownWithTheFirstThingThatGoesOutAndUpWhenLetGo() {
+        held.press(RemoteInput.CONTROL, 0)
+        held.press(RemoteInput.ALT, 10)
+        held.flush()
+        held.flush()
+        held.release(RemoteInput.ALT, 50)
+        held.release(RemoteInput.CONTROL, 60)
+        assertEquals(listOf("Control down", "Alt down", "Alt up", "Control up"), sent)
+        assertEquals(emptyList(), tapped)
+    }
+
+    @Test
+    fun holdingAltAloneIsAPressWhenLetGo() {
+        held.press(RemoteInput.ALT, 0)
+        held.release(RemoteInput.ALT, Held.TAP_MS + 200)
+        assertEquals(listOf("Alt down", "Alt up"), sent)
+        assertEquals(emptyList(), tapped)
+    }
+
+    @Test
+    fun nothingStaysDownWhenTheKeysGoAway() {
+        held.press(RemoteInput.META, 0)
+        held.press(RemoteInput.CONTROL, 5)
+        held.flush()
+        held.releaseAll()
+        assertEquals(setOf("Meta up", "Control up"), sent.drop(2).toSet())
+        assertEquals(emptySet(), held.keys)
+        held.release(RemoteInput.META, 100)
+        assertEquals(4, sent.size)
     }
 }

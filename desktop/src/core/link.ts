@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-export type Route = "local" | "nearby" | "internet" | "relay";
+export type Route = "cable" | "local" | "nearby" | "internet" | "relay";
 
 export interface PeerStatus {
   id: string;

@@ -29,6 +29,10 @@ use tokio::{
 
 static BRIDGE: OnceLock<Bridge> = OnceLock::new();
 
+/// Where the computer's adb forwarding lands on the phone (`adb forward tcp:0 tcp:47184`),
+/// next to the engine's 47183.
+const CABLE_PORT: std::net::SocketAddr = std::net::SocketAddr::V4(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 47184));
+
 pub struct Bridge {
     pub runtime: Runtime,
     pub node: Node,
@@ -82,6 +86,10 @@ impl Bridge {
         let device = Device { name, kind: DeviceKind::Phone };
         let config = NodeConfig { data_dir, device, offline: false };
         let (node, events) = runtime.block_on(Node::start(config))?;
+        // A computer with the phone on its USB cable reaches this through adb's forwarding.
+        if let Err(err) = runtime.block_on(node.serve_cables(CABLE_PORT)) {
+            tracing::warn!("no cables: {err:#}");
+        }
 
         let (kotlin, deliveries) = std::sync::mpsc::channel();
         std::thread::Builder::new()

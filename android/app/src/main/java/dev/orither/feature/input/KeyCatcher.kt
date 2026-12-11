@@ -2,7 +2,9 @@ package dev.orither.feature.input
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.text.Editable
 import android.text.InputType
+import android.text.Selection
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
@@ -23,10 +25,14 @@ interface Typist {
 }
 
 /**
- * An invisible view that holds the soft keyboard and hands what it types to
- * [typist]. It describes itself as a password field shown in clear, so that
- * keyboards type character by character instead of composing words, and copes
- * with those that compose all the same.
+ * An invisible view that holds the soft keyboard and hands what it types to [typist].
+ *
+ * It describes itself as an ordinary text field, so the keyboard suggests words and corrects
+ * them as it would anywhere, but learns nothing from it: what goes to a computer may be a
+ * password. It capitalizes nothing by itself, since it cannot know where a sentence starts on
+ * the computer, and a command in a terminal starts with a small letter. The field holds what was typed since the computer's text
+ * cursor last went somewhere this cannot know ([forget]), and every change the keyboard makes
+ * to it reaches the computer as Backspaces and text ([Connection]).
  */
 @SuppressLint("ViewConstructor")
 class KeyCatcher(context: Context, private val typist: Typist) : View(context) {
@@ -34,6 +40,8 @@ class KeyCatcher(context: Context, private val typist: Typist) : View(context) {
 
     /** Whether the keyboard should come back when the window does. */
     private var wanted = true
+
+    private var connection: Connection? = null
 
     init {
         isFocusable = true
@@ -43,16 +51,15 @@ class KeyCatcher(context: Context, private val typist: Typist) : View(context) {
     override fun onCheckIsTextEditor() = true
 
     override fun onCreateInputConnection(attributes: EditorInfo): InputConnection {
-        attributes.inputType = InputType.TYPE_CLASS_TEXT or
-            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        attributes.inputType = InputType.TYPE_CLASS_TEXT
         attributes.imeOptions = EditorInfo.IME_ACTION_NONE or
             EditorInfo.IME_FLAG_NO_ENTER_ACTION or
             EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_FLAG_NO_FULLSCREEN
+            EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         attributes.initialSelStart = 0
         attributes.initialSelEnd = 0
-        return Connection(this, typist)
+        return Connection(this, typist, keyboard).also { connection = it }
     }
 
     /** Brings the keyboard up, unless it is up already. */
@@ -68,6 +75,20 @@ class KeyCatcher(context: Context, private val typist: Typist) : View(context) {
         keyboard.hideSoftInputFromWindow(windowToken, 0)
     }
 
+    /** Whether the keyboard is meant to be up, as [summon] and [dismiss] left it. */
+    val summoned: Boolean get() = wanted
+
+    /**
+     * The computer's text cursor moved somewhere else, or a shortcut went out: the word being
+     * typed and the text before it are no longer what the computer has there.
+     */
+    fun forget() {
+        val connection = connection ?: return
+        if (!connection.forget()) return
+        // Not from inside the keyboard's own call, which may still be running.
+        post { keyboard.restartInput(this) }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // The keyboard only comes for a view that is in a window and focused.
@@ -80,7 +101,12 @@ class KeyCatcher(context: Context, private val typist: Typist) : View(context) {
     }
 
     /** A hardware keyboard's keys. Back and anything without a name stay the system's. */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = handled(event, typist) || super.onKeyDown(keyCode, event)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!handled(event, typist)) return super.onKeyDown(keyCode, event)
+        // Typed past the field, which no longer matches the computer.
+        forget()
+        return true
+    }
 }
 
 /** Keys that keyboards send as events rather than text, by the names the computer knows. */
@@ -130,60 +156,99 @@ internal fun edit(from: String, to: String): Edit {
 }
 
 /**
- * The word a keyboard is still composing, as far as the computer has it. A keyboard
- * may rewrite that word at every step, so each step goes out as an [Edit].
+ * Takes the keyboard's edits on a field of its own, the way a text editor would, and after
+ * each one (or each batch of them) sends the computer what turns the text it has into the
+ * field's: Backspaces back to where the two part, then the rest. The computer's cursor is
+ * always at the end of what it was sent, so that holds wherever the keyboard edits.
  */
-class Composer {
-    var sent = ""
-        private set
+private class Connection(
+    private val view: View,
+    private val typist: Typist,
+    private val keyboard: InputMethodManager,
+) : BaseInputConnection(view, true) {
+    private val field: Editable = Editable.Factory.getInstance().newEditable("")
 
-    fun compose(text: String): Edit = edit(sent, text).also { sent = text }
+    /** What the computer has, as far as this field goes. */
+    private var sent = ""
+    private var batch = 0
 
-    fun commit(text: String): Edit = edit(sent, text).also { sent = "" }
+    override fun getEditable(): Editable = field
 
-    fun finish() {
+    /** Empties the field. Returns whether there was anything to forget. */
+    fun forget(): Boolean {
+        val had = field.isNotEmpty() || sent.isNotEmpty()
+        removeComposingSpans(field)
+        field.clear()
+        Selection.setSelection(field, 0)
         sent = ""
-    }
-}
-
-/**
- * Takes the keyboard's edits. The field it edits stays empty apart from the word in
- * composition, so keyboards send Backspace as a key event and never try to correct
- * text the computer already has.
- */
-private class Connection(view: View, private val typist: Typist) : BaseInputConnection(view, false) {
-    private val composer = Composer()
-
-    private fun send(edit: Edit) {
-        if (edit.erase > 0) typist.erase(edit.erase)
-        if (edit.type.isNotEmpty()) typist.type(edit.type)
+        return had
     }
 
-    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        send(composer.compose(text?.toString().orEmpty()))
+    /** Sends what changed, unless the keyboard is in the middle of a batch. */
+    private fun <T> then(result: T): T {
+        if (batch == 0) sync()
+        return result
+    }
+
+    private fun sync() {
+        val now = field.toString()
+        if (now != sent) {
+            val change = edit(sent, now)
+            sent = now
+            if (change.erase > 0) typist.erase(change.erase)
+            if (change.type.isNotEmpty()) typist.type(change.type)
+        }
+        // A long run of typing needs no more than its last few words for suggestions.
+        if (field.length > LONGEST && forget()) {
+            view.post { keyboard.restartInput(view) }
+            return
+        }
+        keyboard.updateSelection(
+            view,
+            Selection.getSelectionStart(field),
+            Selection.getSelectionEnd(field),
+            getComposingSpanStart(field),
+            getComposingSpanEnd(field),
+        )
+    }
+
+    override fun beginBatchEdit(): Boolean {
+        batch++
         return true
     }
 
-    override fun finishComposingText(): Boolean {
-        composer.finish()
-        return true
+    override fun endBatchEdit(): Boolean {
+        if (batch > 0) batch--
+        if (batch == 0) sync()
+        return batch > 0
     }
 
-    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        send(composer.commit(text?.toString().orEmpty()))
-        return true
-    }
+    override fun setComposingText(text: CharSequence?, newCursorPosition: Int) = then(super.setComposingText(text, newCursorPosition))
 
-    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-        repeat(beforeLength) { typist.press("Backspace") }
-        repeat(afterLength) { typist.press("Delete") }
-        return true
-    }
+    override fun setComposingRegion(start: Int, end: Int) = then(super.setComposingRegion(start, end))
+
+    override fun finishComposingText() = then(super.finishComposingText())
+
+    override fun commitText(text: CharSequence?, newCursorPosition: Int) = then(super.commitText(text, newCursorPosition))
+
+    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) = then(super.deleteSurroundingText(beforeLength, afterLength))
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) =
-        deleteSurroundingText(beforeLength, afterLength)
+        then(super.deleteSurroundingTextInCodePoints(beforeLength, afterLength))
+
+    override fun setSelection(start: Int, end: Int) = then(super.setSelection(start, end))
 
     override fun sendKeyEvent(event: KeyEvent): Boolean {
+        // Backspace on text the field has takes it out of the field too, which sends it.
+        val erasing = event.keyCode == KeyEvent.KEYCODE_DEL && Selection.getSelectionStart(field) > 0
+        if (erasing) {
+            if (event.action == KeyEvent.ACTION_DOWN) then(super.deleteSurroundingTextInCodePoints(1, 0))
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && keyName(event.keyCode) == null && event.getUnicodeChar(event.metaState) > 0) {
+            // A character as a key: typed into the field like any other.
+            return commitText(String(Character.toChars(event.getUnicodeChar(event.metaState))), 1)
+        }
         handled(event, typist)
         return true
     }
@@ -193,11 +258,9 @@ private class Connection(view: View, private val typist: Typist) : BaseInputConn
         return true
     }
 
-    override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence = composer.sent.takeLast(length)
+    override fun performContextMenuAction(id: Int) = false
 
-    override fun getTextAfterCursor(length: Int, flags: Int): CharSequence = ""
-
-    override fun getSelectedText(flags: Int): CharSequence? = null
-
-    override fun setComposingRegion(start: Int, end: Int) = false
+    private companion object {
+        const val LONGEST = 2_000
+    }
 }

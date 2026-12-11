@@ -5,7 +5,7 @@
 # `env -i` with scratch XDG dirs. A portal session here adds a virtual output to this KWin only;
 # its dialogs and notifications open here, never on the real desktop.
 #
-#   monitor.sh start [WxH]        main output size, default 1920x1200
+#   monitor.sh start [WxH] [N]    main output size, default 1920x1200, and N outputs side by side
 #   monitor.sh run <cmd> [args]   runs a command inside the session (Wayland, bus, PipeWire)
 #   monitor.sh allow <app id>     pre-authorizes remote desktop for an app id (KDE's
 #                                 "kde-authorized" table), so Start shows no dialog
@@ -35,7 +35,7 @@ in_session() { env -i $(session_env) "$@"; }
 
 case "$1" in
 start)
-  size=${2:-1920x1200}
+  size=${2:-1920x1200}; outputs=${3:-1}
   [ -n "$(mine)" ] && { echo "already running: $(mine | tr '\n' ' ')"; exit 1; }
   mkdir -p "$STATE/shim" $P/home $P/config/wireplumber $P/data $P/cache $P/state $P/runtime; chmod 700 $P/runtime
   for tool in adb pactl pkexec; do printf '#!/bin/sh\nexit 1\n' > "$STATE/shim/$tool"; chmod +x "$STATE/shim/$tool"; done
@@ -54,7 +54,7 @@ start)
   sleep 0.5
   setsid env -i $(session_env) wireplumber --profile policy > "$STATE/wireplumber.log" 2>&1 < /dev/null &
   setsid env -i $(session_env) QT_FORCE_STDERR_LOGGING=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 \
-    kwin_wayland --virtual --width "${size%x*}" --height "${size#*x}" --socket $SOCKET --no-lockscreen --no-global-shortcuts \
+    kwin_wayland --virtual --width "${size%x*}" --height "${size#*x}" --output-count "$outputs" --socket $SOCKET --no-lockscreen --no-global-shortcuts \
     > "$STATE/kwin.log" 2>&1 < /dev/null & echo $! > "$STATE/kwin.pid"
   for _ in $(seq 50); do [ -S $P/runtime/$SOCKET ] && break; sleep 0.2; done
   [ -S $P/runtime/$SOCKET ] || { echo "KWin did not start, see $STATE/kwin.log"; exit 1; }

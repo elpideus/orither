@@ -91,6 +91,8 @@ impl BitRate {
 /// should not run at all: a Bluetooth link carries a fraction of one picture a second.
 pub fn monitor_top(route: Route) -> Option<u32> {
     match route {
+        // USB 2's adb forwarding carries 150 Mbit/s and more; a phone's decoder is the limit.
+        Route::Cable => Some(40_000_000),
         Route::Local => Some(20_000_000),
         Route::Internet => Some(8_000_000),
         Route::Relay => Some(4_000_000),
@@ -181,6 +183,7 @@ mod tests {
     #[test]
     fn the_monitor_stays_off_bluetooth() {
         assert_eq!(monitor_top(Route::Nearby), None);
+        assert!(monitor_top(Route::Cable) > monitor_top(Route::Local));
         assert!(monitor_top(Route::Local) > monitor_top(Route::Internet));
         assert!(monitor_top(Route::Internet) > monitor_top(Route::Relay));
     }

@@ -63,15 +63,22 @@ Every update is signed, and Orither installs only updates signed with its own
 key. **Download updates automatically** in Settings turns the downloads off.
 
 The .deb and .rpm packages update themselves too, when you restart Orither.
-Installing asks for your password, as with any system package. The Android app
-does not update itself yet: plug the phone in and use **Set up** again (it
-installs the matching version), or install the new APK over the old one.
+Installing asks for your password, as with any system package.
+
+The Android app is updated from the computer, with or without a cable:
+**Settings › Phones** shows which version each phone has, and **Update** installs
+the computer's version over the link, wherever the phone is. Orither on the phone
+checks that it is Orither, signed with the same key and not older, and its helper
+installs it. An app older than this feature cannot do that yet, so for it the
+computer uses the USB cable when the phone is plugged in, or wireless debugging
+through the link when **After restarts** is allowed on the phone; otherwise plug it
+in once. Installing the new APK over the old one on the phone works too.
 
 ## What it does
 
 | | |
 | --- | --- |
-| **Linking** | Scan a QR code or type a short code. The link survives restarts and changing networks. |
+| **Linking** | Scan a QR code or type a short code. The link survives restarts and changing networks, and moves onto the USB cable whenever the phone is plugged in with USB debugging on: the quickest way, for the screen above all. |
 | **Messages** | Read SMS threads. One-time codes get a copy button, and pop up as they arrive. |
 | **Several phones** | Link as many of your phones as you like. One is in focus, and the others are a click away on the orbit at the top of the window. Calls and notifications come in from all of them. |
 | **WhatsApp** | WhatsApp Web, WhatsApp's own, as a page of Orither: every chat, to read, answer and send files. The home page shows the latest chats from the phone. Or, if you choose it in Settings, Orither's own WhatsApp client: chats drawn by Orither, linked to your phone as a device of its own, with no browser behind them. WhatsApp's terms name unofficial apps among the things that can get an account banned, so it is off unless you choose it. |
@@ -84,7 +91,9 @@ installs the matching version), or install the new APK over the old one.
 | **Send to computer** | A Quick Settings button moves the app you're using on the phone to a window on the computer, where you left off. A tap sends it to the computer you used last, and a long press lets you choose. Closing the window gives it back to the phone. |
 | **Notifications** | The phone's notifications show up on the computer. A click opens the app in a window of its own, on the page the notification leads to, as a tap on the phone would. WhatsApp's open the chat in Orither's WhatsApp page instead. Dismiss one on either device and it goes from both. |
 | **Hardware** | The phone's speaker and microphone appear as audio devices on the computer, and its camera as a webcam. |
-| **Trackpad and keyboard** | The phone becomes the computer's trackpad and keyboard: the keyboard stays up, and the space above it is the trackpad. |
+| **Trackpad and keyboard** | The phone becomes the computer's trackpad and keyboard: the keyboard stays up, suggesting words as it types, and the space above it is the trackpad. Ctrl, Alt and Super stay pressed for as long as you hold them, so Super alone opens the start menu and Super with another key is a shortcut. With **Zoom** on, pinching zooms the computer's screen. |
+| **Second screen** | The phone becomes another monitor of the computer: windows move onto it, and touch works on it. Over Wi-Fi, and smoothest over a USB cable. KDE Plasma 6 and GNOME. |
+| **The computer's screens** | See the computer's monitors on the phone, one at a time, pick another with its number, and control the computer with the phone as its trackpad, the keyboard a tap away. Linux. |
 | **AI tools** | Claude Code, Demido Studio or any AI tool that speaks MCP can use Orither: read the phone's notifications, texts, calls and files, and act on them each time you allow it. Off until you turn it on. |
 
 ## Getting started
@@ -261,7 +270,14 @@ devices can only reach each other through the relay.
 - **Trackpad and keyboard:** Linux on Wayland or X11 through the desktop's remote
   control permission, which the computer asks for once. Typing uses the computer's
   keyboard layout, so characters it lacks are skipped. On Windows it works without
-  asking, but cannot reach programs running as administrator.
+  asking, but cannot reach programs running as administrator. Zoom uses the
+  desktop's own magnifier: KWin's Zoom effect on KDE, the magnifier on GNOME, and
+  Magnifier on Windows.
+- **Second screen and the computer's screens:** Linux only so far, through the
+  desktop's screen sharing, which asks once on the computer (twice for the screens:
+  their sharing, and control). The second screen needs KDE Plasma 6 or GNOME. Both
+  were tried in a nested KDE session with the Android emulator, not yet on a real
+  phone; the AppImage carries only the H.264 encoders of the system it is built on.
 - **Xiaomi phones:** HyperOS may stop Orither in the background unless **Autostart**
   is on. The app shows a shortcut to that setting on these phones.
 - **Also untested:** scanning with the phone's camera (the QR code itself is tested

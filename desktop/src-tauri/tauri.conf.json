@@ -59,7 +59,10 @@
         "recommends": [
           "adb",
           "pulseaudio-utils",
-          "bluez"
+          "bluez",
+          "gstreamer1.0-pipewire",
+          "gstreamer1.0-plugins-ugly",
+          "gstreamer1.0-plugins-bad"
         ],
         "section": "utils"
       },
@@ -71,7 +74,9 @@
         "recommends": [
           "android-tools",
           "pulseaudio-utils",
-          "bluez"
+          "bluez",
+          "pipewire-gstreamer",
+          "gstreamer1-plugins-bad-free"
         ]
       }
     },

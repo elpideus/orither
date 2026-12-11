@@ -1,4 +1,5 @@
-//! The phone or tablet as an extra monitor for this computer.
+//! The phone or tablet as an extra monitor for this computer, and the computer's own
+//! monitors seen from the phone ([`screens`]).
 //!
 //! On Linux the desktop makes the monitor itself: a RemoteDesktop portal session with a
 //! ScreenCast source of the VIRTUAL type adds an output that windows can be moved to
@@ -15,6 +16,8 @@ pub mod input;
 #[cfg(target_os = "linux")]
 pub mod portal;
 pub mod record;
+#[cfg(target_os = "linux")]
+pub mod screens;
 #[cfg(target_os = "linux")]
 pub mod session;
 pub mod sps;

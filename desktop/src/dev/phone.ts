@@ -459,6 +459,23 @@ mockIPC(
           const state = wanted === "unauthorized" ? "unauthorized" : "ready";
           return { adb: true, devices: [{ serial: "R5CT1234", model: "Galaxy S24", state, app: wanted === "installed" ? "0.1.1" : null }] };
         }
+        // The POCO's app is a version behind, the Galaxy's from before phones said theirs.
+        if (feature === "setup" && method === "phone-app") {
+          const installed = body.peer === "poco" ? "0.5.0" : null;
+          return { installed, ours: "0.5.1", outdated: true, updating: false };
+        }
+        if (feature === "setup" && method === "update") {
+          const peer = body.peer as string;
+          const steps = ["download", "send", "restart"];
+          steps.forEach((step, at) => setTimeout(() => void emit("notice", { feature: "setup", method: "updating", body: { peer, step }, peer: null }), at * 1200));
+          setTimeout(() => {
+            const failed = peer === "work" && params.has("updatefails");
+            void emit("notice", failed
+              ? { feature: "setup", method: "update-failed", body: { peer, error: "Orither on this phone is too old to update itself, and this computer cannot reach it any other way. Plug the phone in once and choose Update again, or allow After restarts in Orither on the phone. Later versions update with no cable." }, peer: null }
+              : { feature: "setup", method: "updated", body: { peer, version: "0.5.1" }, peer: null });
+          }, steps.length * 1200);
+          return null;
+        }
         if (feature === "gallery" && method === "items") return gallery(body.offset as number, body.limit as number);
         if (feature === "notifications" && method === "list") return notifications[phone] ?? [];
         if (feature === "calls" && method === "list") return { calls: calls[phone] ?? [] };

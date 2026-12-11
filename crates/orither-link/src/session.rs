@@ -86,6 +86,8 @@ pub struct Session {
 
 struct Inner {
     peer: PeerId,
+    /// Whether the connection runs on the cable endpoint, which is all it can run on.
+    cable: bool,
     conn: Connection,
     outbox: mpsc::UnboundedSender<Frame>,
     waiters: Waiters,
@@ -95,6 +97,11 @@ struct Inner {
 impl Session {
     pub fn peer(&self) -> PeerId {
         self.inner.peer
+    }
+
+    /// Whether this session runs over a USB cable.
+    pub fn on_cable(&self) -> bool {
+        self.inner.cable
     }
 
     /// Sends a request and waits for the answer.
@@ -203,11 +210,13 @@ impl Session {
         mut send: SendStream,
         mut recv: RecvStream,
         events: mpsc::UnboundedSender<Event>,
+        cable: bool,
     ) -> Self {
         let (outbox, mut outgoing) = mpsc::unbounded_channel();
         let session = Self {
             inner: Arc::new(Inner {
                 peer,
+                cable,
                 conn,
                 outbox,
                 waiters: Mutex::new(HashMap::new()),

@@ -65,6 +65,9 @@ import dev.orither.R
 import dev.orither.feature.Access
 import dev.orither.feature.Features
 import dev.orither.feature.helper.Why
+import dev.orither.feature.monitor.MonitorActivity
+import dev.orither.feature.monitor.ScreenViewer
+import dev.orither.feature.monitor.ScreensActivity
 import dev.orither.feature.screen.HandoffTile
 import dev.orither.link.Link
 import dev.orither.link.Peer
@@ -72,6 +75,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 private const val ENGINE_CHECK_MS = 4_000L
 private const val UNLINK_ARMED_MS = 4_000L
@@ -128,6 +134,7 @@ internal fun Home(peers: List<Peer>, addComputer: () -> Unit, openRemote: (Peer)
                 R.drawable.ic_pointer,
                 enabled = computer.online,
             ) { openRemote(computer) }
+            Offered(computer)
         }
         Tile(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
@@ -178,8 +185,51 @@ private fun Header(peers: List<Peer>, front: Peer?) {
     }
 }
 
+/**
+ * What else the computer in front can do with this phone, as it says itself: show its screens
+ * here, and take the phone as one more screen. Older versions and other systems say nothing,
+ * and nothing shows.
+ */
+@Composable
+private fun Offered(computer: Peer) {
+    val context = LocalContext.current
+    var screens by remember(computer.id) { mutableStateOf(false) }
+    var monitor by remember(computer.id) { mutableStateOf(false) }
+    LaunchedEffect(computer.id, computer.online) {
+        if (!computer.online) return@LaunchedEffect
+        screens = offered(computer.id, ScreenViewer.ID)
+        monitor = offered(computer.id, MonitorActivity.ID)
+    }
+    if (!computer.online || (!screens && !monitor)) return
+    Tile(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            if (screens) {
+                Item(
+                    R.drawable.ic_computer,
+                    stringResource(R.string.screens_open, computer.device.name),
+                    stringResource(R.string.screens_open_about),
+                    onClick = { ScreensActivity.start(context, computer.id) },
+                )
+            }
+            if (monitor) {
+                Item(
+                    R.drawable.ic_screen,
+                    stringResource(R.string.monitor_open),
+                    stringResource(R.string.monitor_open_about, computer.device.name),
+                    onClick = { MonitorActivity.start(context, computer.id) },
+                )
+            }
+        }
+    }
+}
+
+private suspend fun offered(peer: String, feature: String): Boolean = runCatching {
+    Link.call(peer, feature, "offer").jsonObject["supported"]?.jsonPrimitive?.booleanOrNull == true
+}.getOrDefault(false)
+
 @StringRes
 internal fun routeTitle(route: String?): Int = when (route) {
+    "cable" -> R.string.route_cable
     "local" -> R.string.route_local
     "nearby" -> R.string.route_nearby
     "internet" -> R.string.route_internet

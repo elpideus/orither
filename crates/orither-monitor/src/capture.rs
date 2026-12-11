@@ -113,6 +113,8 @@ impl Encoder {
 }
 
 pub struct Settings {
+    /// The size to ask for, which a virtual output takes on; 0 by 0 takes the stream's own,
+    /// as a monitor that is plugged in has.
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -191,15 +193,18 @@ impl Capture {
             Some(serial) => format!("target-object={serial}"),
             None => format!("path={node}"),
         };
+        let size = if settings.width > 0 && settings.height > 0 {
+            format!("width={},height={},", settings.width, settings.height)
+        } else {
+            String::new()
+        };
         let description = format!(
             "pipewiresrc name=source fd={fd} {target} keepalive-time={KEEPALIVE_MS} always-copy=false do-timestamp=true \
-             ! video/x-raw,width={w},height={h},max-framerate={fps}/1 \
+             ! video/x-raw,{size}max-framerate={fps}/1 \
              ! {encoder} ! h264parse config-interval=-1 \
              ! video/x-h264,stream-format=byte-stream,alignment=au \
              ! appsink name=sink sync=false max-buffers=4 emit-signals=false",
             fd = pipewire.as_raw_fd(),
-            w = settings.width,
-            h = settings.height,
             fps = settings.fps,
             encoder = settings.encoder.launch(settings.kbps, settings.fps),
         );
@@ -244,6 +249,14 @@ impl Capture {
 
     pub fn encoder(&self) -> Encoder {
         self.kind
+    }
+
+    /// The pictures' size, once the first one came out.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        let caps = self.sink.static_pad("sink")?.current_caps()?;
+        let structure = caps.structure(0)?;
+        let side = |name: &str| structure.get::<i32>(name).ok().and_then(|side| u32::try_from(side).ok());
+        Some((side("width")?, side("height")?))
     }
 
     /// The next encoded packet, waiting up to `within`. Errors end the capture.
