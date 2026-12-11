@@ -30,6 +30,9 @@ interface TrackpadOutput {
 
     /** Zooms the computer's whole screen in by [steps], or out for fewer than none. */
     fun zoom(steps: Int)
+
+    /** How much one of the computer's zoom steps zooms: KWin's is 1.2 unless changed. */
+    val zoomStep: Float get() = 1.2f
 }
 
 /**
@@ -40,7 +43,8 @@ interface TrackpadOutput {
  * - two fingers scroll, the content following them
  * - a tap and then a touch drags with the left button held, until that finger lifts
  * - while [zooming] is on, two fingers pinch the computer's screen bigger or smaller instead of
- *   scrolling, a step each time the gap between them grows or shrinks by [ZOOM_STEP]
+ *   scrolling: the screen zooms by the square of how much the gap between them grows or shrinks
+ *   ([ZOOM_GAIN]), in as many of the computer's steps as that takes
  *
  * A tap's click waits [DRAG_WINDOW_MS] for that second touch, as a touchpad's does,
  * because a click followed by a press would be a double click.
@@ -126,14 +130,19 @@ class Trackpad(private val out: TrackpadOutput, private val acceleration: Accele
         lastMoveAt = time
     }
 
-    /** Sends a zoom step for every [ZOOM_STEP] the gap between the fingers grew or shrank by. */
+    /**
+     * Sends a zoom step each time the gap between the fingers grew or shrank by as much as one
+     * of the computer's steps zooms, taken to the [ZOOM_GAIN]: about a tenth for KWin's 1.2. The
+     * steps come close together, and the computer's animation between them runs them into one.
+     */
     private fun pinch() {
         val gap = gap()
         val from = pinchedAt ?: gap.also { pinchedAt = it }
-        val steps = (ln(gap / from) / ln(ZOOM_STEP)).toInt()
+        val perStep = out.zoomStep.coerceIn(1.01f, 10f).pow(1f / ZOOM_GAIN)
+        val steps = (ln(gap / from) / ln(perStep)).toInt()
         if (steps != 0) {
             out.zoom(steps)
-            pinchedAt = from * ZOOM_STEP.pow(steps)
+            pinchedAt = from * perStep.pow(steps)
         }
     }
 
@@ -196,8 +205,11 @@ class Trackpad(private val out: TrackpadOutput, private val acceleration: Accele
         /** Scrolled pixels per dp the fingers move. */
         const val SCROLL_GAIN = 1.5f
 
-        /** How much the gap between two fingers grows for one step of zoom. */
-        const val ZOOM_STEP = 1.25f
+        /**
+         * How many times more the screen zooms than the fingers spread, as powers: doubling the gap
+         * zooms four times. A phone's trackpad is small, and a pinch on it short.
+         */
+        const val ZOOM_GAIN = 2f
     }
 }
 

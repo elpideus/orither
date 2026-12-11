@@ -80,6 +80,12 @@ const RETURN: u32 = 0xff0d;
 const TAB: u32 = 0xff09;
 /// The portal's axes, for `NotifyPointerAxisDiscrete`.
 const VERTICAL: u32 = 0;
+/// A pinch holds the zoom shortcut's modifiers between its steps, and lets go once this long
+/// passed without another, or as soon as other input comes.
+const PINCH_ENDS: Duration = Duration::from_millis(350);
+const WHILE_PINCHING: Duration = Duration::from_millis(100);
+/// How much one step of KWin's zoom effect zooms, unless its settings say otherwise.
+const KWIN_ZOOM_FACTOR: f64 = 1.2;
 
 const ASKING: &str = "Allow Orither on your computer to control it";
 const REFUSED: &str = "Your computer did not allow it. Tap to ask again.";
@@ -213,6 +219,8 @@ struct Desktop {
     controller: Option<PeerId>,
     last_input: Instant,
     tokens: u32,
+    /// The pinch under way: the modifiers it pressed, and when its last step came.
+    pinch: Option<(Vec<i32>, Instant)>,
 }
 
 fn option(options: &mut PropMap, key: &str, value: impl RefArg + 'static) {
@@ -262,6 +270,7 @@ impl Desktop {
             controller: None,
             last_input: Instant::now(),
             tokens: 0,
+            pinch: None,
         };
         desktop.check();
         let mut next = None;
@@ -292,6 +301,9 @@ impl Desktop {
                 }
             }
             desktop.listen()?;
+            if desktop.pinch.as_ref().is_some_and(|(_, last)| last.elapsed() >= PINCH_ENDS) {
+                desktop.end_pinch();
+            }
             if matches!(desktop.state, State::Running { .. }) && desktop.last_input.elapsed() > IDLE_FOR {
                 desktop.close();
             }
@@ -310,6 +322,9 @@ impl Desktop {
     }
 
     fn patience(&self) -> Option<Duration> {
+        if self.pinch.is_some() {
+            return Some(WHILE_PINCHING);
+        }
         match self.state {
             State::Starting { .. } => Some(WHILE_STARTING),
             State::Running { .. } => Some(WHILE_RUNNING),
@@ -535,6 +550,10 @@ impl Desktop {
     }
 
     fn inject(&mut self, session: &Path<'static>, input: Input) {
+        // A click or a key after a pinch must not come with Meta and Ctrl held.
+        if !matches!(input, Input::Zoom { .. }) {
+            self.end_pinch();
+        }
         let session = session.clone();
         match input {
             Input::Move { dx, dy } => self.notify("NotifyPointerMotion", (session, PropMap::new(), dx, dy)),
@@ -570,13 +589,20 @@ impl Desktop {
         }
     }
 
-    /// Zooms with the desktop's own shortcut, holding only the modifiers the phone does not
-    /// hold already, and letting go of only those.
+    /// Zooms with the desktop's own shortcut. The modifiers the phone does not hold already
+    /// stay down for the rest of the pinch ([`Self::end_pinch`]), so its steps come as one
+    /// gesture, as from a wheel turned with them held.
     fn zoom(&mut self, session: &Path<'static>, steps: i32, magnifier: Magnifier) {
         let (modifiers, step) = zoom_keys(magnifier, steps);
-        let pressing: Vec<i32> = modifiers.iter().copied().filter(|code| !self.pressed.keys.contains(code)).collect();
-        for code in &pressing {
-            self.key(session.clone(), *code, true);
+        if self.pinch.is_none() {
+            let pressing: Vec<i32> = modifiers.iter().copied().filter(|code| !self.pressed.keys.contains(code)).collect();
+            for code in &pressing {
+                self.key(session.clone(), *code, true);
+            }
+            self.pinch = Some((pressing, Instant::now()));
+        }
+        if let Some((_, last)) = self.pinch.as_mut() {
+            *last = Instant::now();
         }
         for _ in 0..steps.unsigned_abs() {
             match step {
@@ -588,7 +614,14 @@ impl Desktop {
                 ZoomStep::Wheel(notch) => self.notify("NotifyPointerAxisDiscrete", (session.clone(), PropMap::new(), VERTICAL, notch)),
             }
         }
-        for code in pressing.iter().rev() {
+    }
+
+    /// Lets go of the modifiers a pinch pressed.
+    fn end_pinch(&mut self) {
+        let Some((held, _)) = self.pinch.take() else { return };
+        let State::Running { session } = &self.state else { return };
+        let session = session.clone();
+        for code in held.iter().rev() {
             self.key(session.clone(), *code, false);
         }
     }
@@ -612,12 +645,39 @@ impl Desktop {
     }
 
     fn release_all(&mut self) {
+        // Its modifiers are among the keys held, and come up with them.
+        self.pinch = None;
         let State::Running { session } = &self.state else { return };
         let session = session.clone();
         let Pressed { keys, buttons } = std::mem::take(&mut self.pressed);
         keys.into_iter().for_each(|code| self.key(session.clone(), code, false));
         buttons.into_iter().for_each(|code| self.button(session.clone(), code, false));
     }
+}
+
+/// How much one zoom step zooms on this desktop, for the phone to fit its pinch to: KWin's
+/// own setting (`ZoomFactor` in kwinrc's `Effect-zoom`, 1.2 unless changed). GNOME's magnifier
+/// is taken to step about as much.
+pub fn zoom_step() -> f64 {
+    let configured = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".config")))
+        .and_then(|folder| std::fs::read_to_string(folder.join("kwinrc")).ok())
+        .and_then(|kwinrc| kwin_zoom_factor(&kwinrc));
+    configured.unwrap_or(KWIN_ZOOM_FACTOR)
+}
+
+/// `ZoomFactor` in kwinrc's `[Effect-zoom]`, where it is set and sensible.
+fn kwin_zoom_factor(kwinrc: &str) -> Option<f64> {
+    let mut in_zoom = false;
+    for line in kwinrc.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_zoom = line == "[Effect-zoom]";
+        } else if in_zoom && let Some(value) = line.strip_prefix("ZoomFactor=") {
+            return value.trim().parse::<f64>().ok().filter(|factor| (1.01..=10.0).contains(factor));
+        }
+    }
+    None
 }
 
 /// Which shortcut zooms the screen: KWin's zoom effect takes Meta+Ctrl and the wheel, and
@@ -773,6 +833,16 @@ mod tests {
         assert_eq!(zoom_keys(Magnifier::Kwin, -1).1, ZoomStep::Wheel(1));
         assert_eq!(zoom_keys(Magnifier::Gnome, 1), (&[keycode(Key::Meta), keycode(Key::Alt)][..], ZoomStep::Key(13)));
         assert_eq!(zoom_keys(Magnifier::Gnome, -3).1, ZoomStep::Key(12));
+    }
+
+    #[test]
+    fn reads_kwins_zoom_factor() {
+        assert_eq!(kwin_zoom_factor("[Effect-zoom]\nZoomFactor=1.5\n"), Some(1.5));
+        assert_eq!(kwin_zoom_factor("[Plugins]\nzoomEnabled=true\n[Effect-zoom]\nMouseTracking=1\nZoomFactor=2\n"), Some(2.0));
+        // Another section's, a nonsense value, or none at all.
+        assert_eq!(kwin_zoom_factor("[Effect-magnifier]\nZoomFactor=1.5\n[Effect-zoom]\n"), None);
+        assert_eq!(kwin_zoom_factor("[Effect-zoom]\nZoomFactor=0.5\n"), None);
+        assert_eq!(kwin_zoom_factor(""), None);
     }
 
     #[test]

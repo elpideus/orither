@@ -1011,9 +1011,17 @@ or a shortcut empties the field, as the computer's text is then somewhere else.
 
 `zoom {steps}` zooms the whole screen with the desktop's own magnifier: on KDE Meta,
 Ctrl and one wheel notch a step (KWin's zoom effect zooms in for the wheel turned up),
-on GNOME Super, Alt and `=` or `-`, on Windows Win and `+` or `-` (Magnifier). The phone
-sends it while **Zoom** is on and two fingers pinch, a step for each quarter the gap
-between them grows or shrinks. `open` answers `zoom: true` where the computer takes it.
+on GNOME Super, Alt and `=` or `-`, on Windows Win and `+` or `-` (Magnifier). KWin
+multiplies its zoom by its zoom factor once for each wheel event, whatever its size, and
+animates to it in about 0.15 s; its only continuous zoom is a three-finger touchpad pinch,
+which the portal cannot send. So the phone, while **Zoom** is on and two fingers pinch,
+sends a step each time the gap between them changed by one step's factor taken to the
+power ½ (`Trackpad.ZOOM_GAIN`): with KWin's 1.2, every tenth or so, and doubling the gap
+zooms about four times; the steps come close enough that KWin's animation runs them into
+one movement. `open` answers `zoom: true` where the computer takes it, and `zoomStep`, the
+factor of one step (kwinrc's `[Effect-zoom] ZoomFactor`, 1.2 unless changed; 2 for
+Magnifier's first). On Linux the modifiers stay held for the whole pinch, until 0.35 s
+without a step or any other input.
 
 ## AI tools (MCP)
 

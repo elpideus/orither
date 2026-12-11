@@ -351,6 +351,11 @@ impl Desktop {
     }
 }
 
+/// How much Magnifier's first step zooms: its default increment is 100%, from 100% to 200%.
+pub fn zoom_step() -> f64 {
+    2.0
+}
+
 fn mouse(dx: i32, dy: i32, data: u32, flags: u32) -> INPUT {
     let mi = MOUSEINPUT { dx, dy, mouseData: data, dwFlags: flags, time: 0, dwExtraInfo: 0 };
     INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } }
