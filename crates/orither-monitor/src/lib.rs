@@ -14,6 +14,8 @@ pub mod capture;
 #[cfg(target_os = "linux")]
 pub mod input;
 #[cfg(target_os = "linux")]
+pub mod kscreen;
+#[cfg(target_os = "linux")]
 pub mod portal;
 pub mod record;
 #[cfg(target_os = "linux")]

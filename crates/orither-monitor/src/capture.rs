@@ -173,6 +173,7 @@ fn source_target(node: u32, serial: Option<u64>) -> String {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Settings {
     /// The size to ask for, which a virtual output takes on; 0 by 0 takes the stream's own,
     /// as a monitor that is plugged in has.
@@ -191,6 +192,8 @@ pub struct Frame {
     pub pts: u64,
     pub key: bool,
     pub config: bool,
+    /// The pictures' size from here on, on the first packet after it changed.
+    pub size: Option<(u32, u32)>,
 }
 
 /// Per-frame timings, for the spike and for the stats overlay.
@@ -233,8 +236,14 @@ pub struct Capture {
     kind: Encoder,
     pending: Option<Frame>,
     pub timings: Arc<Mutex<Timings>>,
-    /// Kept open while the pipeline uses it: `pipewiresrc` takes its own copy on connect.
-    _pipewire: OwnedFd,
+    /// Kept open while the pipeline uses it: `pipewiresrc` takes its own copy on connect,
+    /// and a pipeline started again takes another.
+    pipewire: OwnedFd,
+    node: u32,
+    serial: Option<u64>,
+    settings: Settings,
+    /// A new size, for the next packet to say.
+    resized: Option<(u32, u32)>,
 }
 
 /// How soon `pipewiresrc` sends the last picture again when nothing changed. KWin renders
@@ -281,7 +290,19 @@ impl Capture {
         watch(&source, &encoder, &sink, &clocks, &timings);
 
         pipeline.set_state(gst::State::Playing).context("starting the monitor pipeline")?;
-        let capture = Self { pipeline, sink, encoder, kind: settings.encoder, pending: None, timings, _pipewire: pipewire };
+        let capture = Self {
+            pipeline,
+            sink,
+            encoder,
+            kind: settings.encoder,
+            pending: None,
+            timings,
+            pipewire,
+            node,
+            serial,
+            settings: *settings,
+            resized: None,
+        };
         capture.check(Duration::from_secs(5))?;
         Ok(capture)
     }
@@ -318,8 +339,30 @@ impl Capture {
         Some((side("width")?, side("height")?))
     }
 
+    /// Starts again at another size, the one the desktop's output now has: it was turned, or
+    /// given another resolution. KWin follows the size its consumer asks for, and takes the
+    /// one it has as no change. The first packet after says the size.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        let pipewire = self.pipewire.try_clone().context("pipewire")?;
+        let settings = Settings { width, height, ..self.settings };
+        let (node, serial) = (self.node, self.serial);
+        // One consumer at a time: two would ask the output for two sizes.
+        let _ = self.pipeline.set_state(gst::State::Null);
+        *self = Self::start(pipewire, node, serial, &settings)?;
+        self.resized = Some((width, height));
+        Ok(())
+    }
+
     /// The next encoded packet, waiting up to `within`. Errors end the capture.
     pub fn next(&mut self, within: Duration) -> Result<Option<Frame>> {
+        let packet = self.next_packet(within)?;
+        Ok(packet.map(|mut frame| {
+            frame.size = self.resized.take();
+            frame
+        }))
+    }
+
+    fn next_packet(&mut self, within: Duration) -> Result<Option<Frame>> {
         if let Some(frame) = self.pending.take() {
             return Ok(Some(frame));
         }
@@ -338,16 +381,18 @@ impl Capture {
         let pts = buffer.pts().map(|pts| pts.useconds()).unwrap_or(0);
         let key = !buffer.flags().contains(gst::BufferFlags::DELTA_UNIT);
         let (config, picture) = if key { split_config(&map) } else { (&[][..], &map[..]) };
-        let frame = Frame { data: picture.to_vec(), pts, key, config: false };
+        let frame = Frame { data: picture.to_vec(), pts, key, config: false, size: None };
         if config.is_empty() {
             return Ok(Some(frame));
         }
         self.pending = Some(frame);
         // Decoders that do not know they may show each picture at once hold many back.
-        Ok(Some(Frame { data: crate::sps::low_latency(config), pts, key: false, config: true }))
+        Ok(Some(Frame { data: crate::sps::low_latency(config), pts, key: false, config: true, size: None }))
     }
 
-    pub fn set_kbps(&self, kbps: u32) {
+    pub fn set_kbps(&mut self, kbps: u32) {
+        // A pipeline started again starts where this one is.
+        self.settings.kbps = kbps;
         self.kind.set_kbps(&self.encoder, kbps);
     }
 

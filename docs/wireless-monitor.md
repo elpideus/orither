@@ -266,6 +266,33 @@ Since then:
 Still not tried: the input stream from the phone to libei on the monitor in one piece
 (each part is tested), and anything on a real device.
 
+### Resolutions and turning
+
+KWin makes a virtual output with one mode, the size its consumer negotiates, and follows
+only that: the person's changes in the display settings never reach the stream. KWin keeps
+the stream at the size negotiated (`followsStreamSize`) and draws the output into it, so a
+monitor turned upright, its mode now 1080×2400 against a 2400×1080 stream, filled part of
+the picture on the phone. Its virtual outputs take custom modes, though, and resize to
+whatever size the consumer asks for, taking the size they already have as no change.
+
+So (`kscreen.rs`, `session.rs`):
+
+- Once the pictures start, the output gets three custom modes of the phone's shape, 0.8,
+  ⅔ and ½ of its size, both sides multiples of 8, through `kscreen-doctor`
+  (`output.<id>.addCustomMode.<w>.<h>.60000.full`, by id: the output's name has dots in
+  it). The person's own custom modes stay. KWin drops custom modes from the list when its
+  consumer resizes the output, and a list set again unchanged would not bring them back,
+  so all are removed in one run and added in the next.
+- KWin replaces the libei device whenever outputs change. On a new region the monitor
+  asks `kscreen-doctor -j` for the output's current mode and rotation (left and right
+  turn it upright) and, if the pictures are another size, starts the pipeline again at
+  that size: KWin finds it the size it has and keeps its mode. A session packet goes
+  before the new SPS, and the phone starts its decoder again. Without KDE, a region
+  turned the other way than the pictures turns them.
+- The phone shows a picture of another shape whole, centred on black, and turns its
+  screen when the picture's shape turns (`MonitorActivity.fit`).
+- Pictures started again (the phone back after a drop) keep the size the person chose.
+
 ### In the AppImage
 
 0.6.0's AppImage captured nothing on the owner's KDE Plasma: the AppImage carries Ubuntu
@@ -300,11 +327,11 @@ Estimates for one developer who knows the codebase, as in the design.
 |---|---|---|---|
 | Spike | 3–4 days | done on KDE; GNOME needs the container | 1 day for GNOME |
 | Portal session, lifetime, restore tokens | 3–4 days | session, token, 30 s grace done | 2 days: notice `monitor.ended` when the desktop closes it, set the scale once from the phone's density (by UUID), remember per phone |
-| GStreamer pipeline, encoder probing | 4–6 days | probing by trying, live fixes done | 2–3 days: which render node VA uses on multi-GPU machines, rotation (renegotiate), dmabuf later |
+| GStreamer pipeline, encoder probing | 4–6 days | probing by trying, live fixes, resolutions and turning done | 2 days: which render node VA uses on multi-GPU machines, dmabuf later |
 | Link plumbing, pacer hooks, BitRate move | 2–3 days | done | – |
 | libei input | 3–5 days | done in pieces | 1 day: one live run from the phone's records |
 | Desktop feature | (in the above) | done behind the flag | – |
-| Android activity, decoder, input, sizing | 6–8 days | activity, decoder and input written; decoder proved on a live stream | 4–5 days: run with a paired computer, rotation, pen on a real tablet, the decoder restarting with a key frame after an error |
+| Android activity, decoder, input, sizing | 6–8 days | activity, decoder and input written; decoder proved on a live stream; turns with the monitor | 3–4 days: pen on a real tablet, the decoder restarting with a key frame after an error |
 | UI (tray and main window "Extend to …", phone card, Quick Settings tile) and docs | 3–4 days | not started | 3–4 days |
 | Device and network testing | 4–5 days | not started | 4–5 days (hotspot, not the home Wi-Fi) |
 

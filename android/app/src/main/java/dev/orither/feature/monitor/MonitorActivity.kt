@@ -3,6 +3,7 @@ package dev.orither.feature.monitor
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -29,6 +30,8 @@ import dev.orither.R
 import dev.orither.link.Link
 import dev.orither.link.LinkService
 import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,11 +45,12 @@ import kotlinx.serialization.json.put
 /**
  * The phone or tablet as a monitor of the computer: the whole screen shows a monitor the
  * computer made for it, at this screen's own pixel size, and touch, pen and mouse go back.
- * Orientation stays as it was when it opened; swiping from an edge shows the system bars,
- * and Back ends the monitor.
+ * Orientation stays as it was when it opened, until the person turns the monitor on the
+ * computer: the screen turns with it. A resolution of another shape shows whole, with bars.
+ * Swiping from an edge shows the system bars, and Back ends the monitor.
  */
 class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
-    private lateinit var view: SurfaceView
+    private lateinit var view: PictureView
     private lateinit var note: TextView
     private var peer: String? = null
     private var session: Long? = null
@@ -68,7 +72,7 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        view = SurfaceView(this)
+        view = PictureView(this)
         // Until the first picture: the computer may be asking its user.
         note = TextView(this).apply {
             setText(R.string.monitor_waiting)
@@ -78,7 +82,7 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
             addView(note, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         WindowCompat.getInsetsController(window, view).apply {
@@ -124,6 +128,7 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 note.visibility = View.GONE
                 resumes = 0
+                fit(width, height)
             }
         }.also { decoder = it }
         thread(name = "monitor video", isDaemon = true) {
@@ -151,6 +156,19 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
             delay(RESUME_AFTER_MS)
             if (isFinishing || !holder.surface.isValid) return@launch
             runCatching { open(peer, holder) }.onFailure { resume(peer, holder) }
+        }
+    }
+
+    /**
+     * Shows a picture of this size whole, and turns the screen to its shape: the computer's
+     * monitor was turned upright or on its side, or given another resolution.
+     */
+    private fun fit(width: Int, height: Int) {
+        view.aspect = width.toFloat() / height
+        val (screenWidth, screenHeight) = screenPixels()
+        val lying = width > height
+        if (width != height && lying != (screenWidth > screenHeight)) {
+            requestedOrientation = if (lying) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         }
     }
 
@@ -207,8 +225,34 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         finish()
     }
 
+    /** The picture, as large as fits with the monitor's shape, the rest black. */
+    private class PictureView(context: Context) : SurfaceView(context) {
+        /** Width over height; 0 fills the screen. */
+        var aspect = 0f
+            set(value) {
+                if (field == value) return
+                field = value
+                requestLayout()
+            }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val height = MeasureSpec.getSize(heightMeasureSpec)
+            val screen = if (height > 0) width.toFloat() / height else 0f
+            // Sides rounded to multiples of 8 leave the shape a hair off: no bars for that.
+            if (aspect <= 0f || screen == 0f || abs(screen / aspect - 1f) < NEAR) return setMeasuredDimension(width, height)
+            if (screen > aspect) {
+                setMeasuredDimension((height * aspect).roundToInt(), height)
+            } else {
+                setMeasuredDimension(width, (width / aspect).roundToInt())
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "MonitorActivity"
+        /** How far the picture's shape may be from the screen's and still fill it. */
+        private const val NEAR = 0.02f
         private const val MOST_RESUMES = 5
         private const val RESUME_AFTER_MS = 800L
         const val ID = "monitor"
