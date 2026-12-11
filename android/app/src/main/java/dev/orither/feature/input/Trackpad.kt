@@ -33,6 +33,18 @@ interface TrackpadOutput {
 
     /** How much one of the computer's zoom steps zooms: KWin's is 1.2 unless changed. */
     val zoomStep: Float get() = 1.2f
+
+    /** Whether the computer zooms with the fingers, continuously, rather than in [zoom]'s steps. */
+    val zoomsSmoothly: Boolean get() = false
+
+    /** The pinching fingers are [ratio] times as far apart as when they started. */
+    fun pinch(ratio: Float) {}
+
+    /** The pinching fingers lifted; [done] when zooming is over altogether. */
+    fun pinchEnded(done: Boolean) {}
+
+    /** Zooming started: pinches will come, which the computer gets ready for. */
+    fun pinchReady() {}
 }
 
 /**
@@ -52,6 +64,20 @@ interface TrackpadOutput {
 class Trackpad(private val out: TrackpadOutput, private val acceleration: Acceleration = Acceleration()) {
     /** Whether two fingers zoom rather than scroll. */
     var zooming = false
+        set(value) {
+            // The computer makes ready as zooming starts, and keeps its zoom gesture going
+            // between pinches until told that zooming is over.
+            if (!field && value && out.zoomsSmoothly) out.pinchReady()
+            if (field && !value && out.zoomsSmoothly) out.pinchEnded(done = true)
+            if (!value) squeezing = false
+            field = value
+        }
+
+    /** Whether a smooth pinch is under way, which has to say when it ends. */
+    private var squeezing = false
+
+    /** The gap between the two fingers when they landed, which a smooth pinch measures from. */
+    private var landedGap: Float? = null
 
     private class Finger(val startX: Float, val startY: Float) {
         var x = startX
@@ -82,6 +108,7 @@ class Trackpad(private val out: TrackpadOutput, private val acceleration: Accele
         most = max(most, fingers.size)
         // A pinch measures from where the two fingers landed.
         pinchedAt = if (fingers.size == 2) gap() else null
+        landedGap = pinchedAt
         // A second finger before the drag went anywhere was a two-finger gesture, and
         // letting go of the button completes the tap's click.
         if (dragging && fingers.size > 1 && !travelled) {
@@ -120,6 +147,11 @@ class Trackpad(private val out: TrackpadOutput, private val acceleration: Accele
                 val (pointerX, pointerY) = acceleration.apply(dx, dy, time - lastMoveAt)
                 out.move(pointerX, pointerY)
             }
+            most == 2 && fingers.size == 2 && zooming && out.zoomsSmoothly -> {
+                val landed = landedGap ?: gap().also { landedGap = it }
+                squeezing = true
+                out.pinch(gap() / landed)
+            }
             most == 2 && fingers.size == 2 && zooming -> pinch()
             // Each finger moves the middle of the two by half its own motion.
             most == 2 && fingers.size == 2 && travelled -> {
@@ -156,6 +188,11 @@ class Trackpad(private val out: TrackpadOutput, private val acceleration: Accele
         fingers.remove(id) ?: return
         // The pinch starts over from the fingers still down.
         pinchedAt = null
+        landedGap = null
+        if (squeezing) {
+            squeezing = false
+            out.pinchEnded(done = false)
+        }
         if (fingers.isNotEmpty()) return
         val tap = !travelled && time - startedAt <= TAP_MS
         when {
@@ -186,6 +223,8 @@ class Trackpad(private val out: TrackpadOutput, private val acceleration: Accele
     fun cancel() {
         if (dragging) out.button(LEFT, false)
         if (scrolling) out.scrollEnded()
+        if (squeezing) out.pinchEnded(done = false)
+        squeezing = false
         fingers.clear()
         dragging = false
         scrolling = false

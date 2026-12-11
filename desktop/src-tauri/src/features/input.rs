@@ -15,6 +15,11 @@ mod platform;
 #[path = "input/unsupported.rs"]
 mod platform;
 
+/// KDE's smooth zoom, through a touchpad Orither makes.
+#[cfg(target_os = "linux")]
+#[path = "input/touchpad.rs"]
+mod touchpad;
+
 /// Windows' names for keys, apart from the Windows module so that they are tested everywhere.
 #[cfg(any(windows, test))]
 #[path = "input/windows_keys.rs"]
@@ -115,6 +120,13 @@ pub enum Input {
     /// Zooms the whole screen in by `steps`, or out when there are fewer than none, with
     /// the desktop's own magnifier.
     Zoom { steps: i32 },
+    /// Zooms with the phone's fingers, continuously: they are `scale` times as far apart as
+    /// when this pinch started. Only where `open` said `pinch`.
+    Pinch { scale: f64 },
+    /// The pinch's fingers lifted; `done` when zooming is over altogether.
+    PinchEnd { done: bool },
+    /// Zooming started, and pinches will come: the desktop gets ready for them.
+    PinchReady,
 }
 
 /// The most zoom steps one notice takes, so that a phone cannot hold the keys down for long.
@@ -132,6 +144,9 @@ impl Input {
             "scroll" => Self::Scroll { dx: number("dx"), dy: number("dy"), end: body["end"].as_bool().unwrap_or(false) },
             "text" => Self::Text(body["text"].as_str()?.to_owned()),
             "key" => Self::Key { key: Key::named(body["key"].as_str()?)?, down: body["down"].as_bool() },
+            "pinch" if body["ready"].as_bool() == Some(true) => Self::PinchReady,
+            "pinch" if body["end"].as_bool() == Some(true) => Self::PinchEnd { done: body["done"].as_bool().unwrap_or(false) },
+            "pinch" => Self::Pinch { scale: body["scale"].as_f64().filter(|scale| scale.is_finite() && *scale > 0.0)? },
             "zoom" => {
                 let steps = body["steps"].as_i64()?.clamp(-i64::from(MOST_ZOOM_STEPS), i64::from(MOST_ZOOM_STEPS)) as i32;
                 (steps != 0).then_some(Self::Zoom { steps })?
@@ -141,7 +156,7 @@ impl Input {
     }
 }
 
-const METHODS: [&str; 7] = ["move", "button", "click", "scroll", "text", "key", "zoom"];
+const METHODS: [&str; 8] = ["move", "button", "click", "scroll", "text", "key", "zoom", "pinch"];
 
 pub struct RemoteInput {
     remote: platform::Remote,
@@ -169,13 +184,14 @@ impl Feature for RemoteInput {
     /// `open` gets the desktop ready, asking the user if it has to. With `ask` false
     /// it only reports, so a phone can check now and then without asking again
     /// someone who just said no. `zoom` says that this version takes `zoom` notices, and
-    /// `zoomStep` how much one of the desktop's zoom steps zooms, for the phone to fit its pinch.
+    /// `zoomStep` how much one of the desktop's zoom steps zooms, for the phone to fit its pinch;
+    /// `pinch` that it zooms smoothly with `pinch` notices instead.
     async fn answer(&self, _peer: &PeerId, method: &str, body: &Value) -> Option<Result<Value>> {
         if method != "open" {
             return None;
         }
         let ask = body["ask"].as_bool().unwrap_or(true);
-        Some(self.remote.open(ask).await.map(|()| json!({ "ready": true, "zoom": true, "zoomStep": platform::zoom_step() })).map_err(|error| anyhow!(error)))
+        Some(self.remote.open(ask).await.map(|()| json!({ "ready": true, "zoom": true, "zoomStep": platform::zoom_step(), "pinch": platform::smooth_zoom() })).map_err(|error| anyhow!(error)))
     }
 
     fn notice(&self, peer: &PeerId, method: &str, body: &Value) -> bool {
@@ -214,6 +230,11 @@ mod tests {
         assert_eq!(Input::read("key", &json!({ "key": "Control", "down": true })), Some(chord));
         assert_eq!(Input::read("key", &json!({ "key": "F12" })), Some(Input::Key { key: Key::Function(12), down: None }));
         assert_eq!(Input::read("zoom", &json!({ "steps": -2 })), Some(Input::Zoom { steps: -2 }));
+        assert_eq!(Input::read("pinch", &json!({ "scale": 1.5 })), Some(Input::Pinch { scale: 1.5 }));
+        assert_eq!(Input::read("pinch", &json!({ "end": true })), Some(Input::PinchEnd { done: false }));
+        assert_eq!(Input::read("pinch", &json!({ "end": true, "done": true })), Some(Input::PinchEnd { done: true }));
+        assert_eq!(Input::read("pinch", &json!({ "scale": 0 })), None);
+        assert_eq!(Input::read("pinch", &json!({ "ready": true })), Some(Input::PinchReady));
     }
 
     #[test]

@@ -34,3 +34,7 @@ impl Remote {
 pub fn zoom_step() -> f64 {
     1.2
 }
+
+pub fn smooth_zoom() -> bool {
+    false
+}

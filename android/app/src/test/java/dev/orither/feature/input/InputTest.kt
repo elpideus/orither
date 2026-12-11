@@ -208,6 +208,37 @@ class TrackpadTest {
         assertEquals(2, zooms().sum())
     }
 
+    @Test
+    fun aComputerThatZoomsSmoothlyGetsThePinchAsItGoes() {
+        val smooth = object : TrackpadOutput by out {
+            override val zoomsSmoothly = true
+            override fun pinch(ratio: Float) {
+                out.events += "pinch %.2f".format(ratio)
+            }
+            override fun pinchEnded(done: Boolean) {
+                out.events += if (done) "zoomed" else "pinch ended"
+            }
+            override fun pinchReady() {
+                out.events += "ready"
+            }
+        }
+        val pad = Trackpad(smooth)
+        pad.zooming = true
+        // The computer makes its touchpad as zooming starts, before the first pinch.
+        assertEquals(listOf("ready"), out.events)
+        out.events.clear()
+        pad.down(1, 100f, 100f, 0)
+        pad.down(2, 140f, 100f, 5)
+        (1..4).forEach { pad.move(2, 140f + it * 10f, 100f, 5 + it * 8L) }
+        pad.up(2, 100)
+        pad.up(1, 105)
+        assertEquals(listOf("pinch 1.25", "pinch 1.50", "pinch 1.75", "pinch 2.00", "pinch ended"), out.events)
+        // No steps, and no right click.
+        assertTrue(zooms().isEmpty())
+        pad.zooming = false
+        assertEquals("zoomed", out.events.last())
+    }
+
     private fun zooms() = out.events.filter { it.startsWith("zoom") }.map { it.removePrefix("zoom ").toInt() }
 
     @Test

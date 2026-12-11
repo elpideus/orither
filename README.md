@@ -272,7 +272,9 @@ devices can only reach each other through the relay.
   keyboard layout, so characters it lacks are skipped. On Windows it works without
   asking, but cannot reach programs running as administrator. Zoom uses the
   desktop's own magnifier: KWin's Zoom effect on KDE, the magnifier on GNOME, and
-  Magnifier on Windows.
+  Magnifier on Windows. On KDE it follows the fingers smoothly where your programs
+  may write `/dev/uinput` (Steam's udev rules allow it, for one), and zooms in
+  steps elsewhere.
 - **Second screen and the computer's screens:** Linux only so far, through the
   desktop's screen sharing, which asks once on the computer (twice for the screens:
   their sharing, and control). The second screen needs KDE Plasma 6 or GNOME. Both
