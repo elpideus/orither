@@ -1023,6 +1023,23 @@ factor of one step (kwinrc's `[Effect-zoom] ZoomFactor`, 1.2 unless changed; 2 f
 Magnifier's first). On Linux the modifiers stay held for the whole pinch, until 0.35 s
 without a step or any other input.
 
+On KDE, where the person's programs may write `/dev/uinput` (Steam's udev rules, among
+others, allow it), `open` also answers `pinch: true`, and the phone sends the pinch
+itself rather than steps: `pinch {ready:true}` as **Zoom** turns on, `pinch {scale}`
+once a frame with the gap between the fingers against the gap where they landed,
+`pinch {end:true}` as they lift, and `pinch {end:true,done:true}` as Zoom turns off. The
+computer makes a touchpad of its own, "Orither touchpad", and pinches it with three
+fingers, which KWin's zoom effect follows with no steps: e^(2.5·Δscale), here the
+phone's gap to the power 1.5 (`input/touchpad.rs`). The touchpad is made at `ready`, its
+fingers move only once KWin lists it among the input devices it reads (`devicesSysNames`
+on `/org/kde/KWin/InputDevice`, about 0.6 s after; 2 s at most), and it goes a second
+after `done`. How libinput and KWin read a pinch shapes the fingers' moves: libinput
+starts one only once the fingers moved 2 mm and measures from there, so they move 3 mm
+at once; KWin's first step counts twice, so two tiny steps go first; a pinch that turns
+back past where it started jumps, so the fingers lift there and land again; and one that
+ends under 1.15 unzooms to 1, so the fingers stay down between the phone's pinches. The
+ignored test `pinch_on_this_desktop` pinches the desktop it runs on, in and back out.
+
 ## AI tools (MCP)
 
 Claude Code, Demido Studio or any AI tool that speaks MCP can use Orither, as far as
@@ -1150,7 +1167,7 @@ The phone calls these on the computer:
 
 | Feature | Calls | Notices to the computer |
 | --- | --- | --- |
-| `input` | `open {ask?}` → `{ready,zoom}` | `move {dx,dy}`, `button {button,down}`, `click {button}`, `scroll {dx,dy,end?}`, `text {text}`, `key {key,down?}`, `zoom {steps}` |
+| `input` | `open {ask?}` → `{ready,zoom,zoomStep,pinch}` | `move {dx,dy}`, `button {button,down}`, `click {button}`, `scroll {dx,dy,end?}`, `text {text}`, `key {key,down?}`, `zoom {steps}`, `pinch {ready}`, `pinch {scale}`, `pinch {end,done?}` |
 | `monitor` (the `monitor` cargo feature, on by default; Linux) | `offer` → `{supported,why?}`, `start {width,height,density}` → `{session,width,height,scale}`, `stop {session}` | `stop {session}`; streams `video {session}` (paced H.264 from the computer) and `input {session}` (16-byte records), see [Wireless Monitor](wireless-monitor.md) |
 | `screens` (the same feature; Linux) | `offer` → `{supported,why?}`, `open` → `{session,screens:[{name,x,y,width,height}]}`, `close {session}` | `point {session,screen}`, `close {session}`; stream `video {session,screen}` (paced H.264 of that monitor at its own size) |
 

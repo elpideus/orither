@@ -80,6 +80,13 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
     override var zoomStep = 1.2f
         private set
 
+    /** Whether the computer zooms smoothly with `pinch`, as KDE does from 0.6.3 when it can. */
+    override var zoomsSmoothly = false
+        private set
+
+    /** The pinch's latest ratio, sent once a frame as motion is. */
+    private var pinchRatio: Float? = null
+
     /**
      * Runs when the computer's text cursor may have moved away from what was typed: after a
      * click, a key that moves it, or a shortcut. The keyboard then forgets its word.
@@ -110,6 +117,7 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         ready = said?.get("ready")?.jsonPrimitive?.booleanOrNull == true
         if (said?.get("zoom")?.jsonPrimitive?.booleanOrNull == true) canZoom = true
         said?.get("zoomStep")?.jsonPrimitive?.floatOrNull?.let { zoomStep = it }
+        said?.get("pinch")?.jsonPrimitive?.booleanOrNull?.let { zoomsSmoothly = it }
         problem = answer.exceptionOrNull()?.let { it.message ?: it.toString() }
     }
 
@@ -126,8 +134,9 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         holding = held.keys
     }
 
-    /** Lets go of every key held, as the trackpad goes away. */
+    /** Lets go of every key held, as the trackpad goes away, and ends any zooming. */
     fun releaseKeys() {
+        if (zoomsSmoothly) pinchEnded(done = true)
         held.releaseAll()
         holding = held.keys
         armed = emptySet()
@@ -143,6 +152,23 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         held.flush()
         scrolling.add(dx, dy)
         soon()
+    }
+
+    override fun pinch(ratio: Float) {
+        pinchRatio = ratio
+        soon()
+    }
+
+    override fun pinchReady() {
+        send("pinch", buildJsonObject { put("ready", true) })
+    }
+
+    override fun pinchEnded(done: Boolean) {
+        sendMotion()
+        send("pinch", buildJsonObject {
+            put("end", true)
+            put("done", done)
+        })
     }
 
     /** Zooms the computer's screen in by [steps], or out for fewer than none. */
@@ -225,6 +251,10 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         due = false
         motion.take()?.let { (dx, dy) -> send("move", delta(dx, dy)) }
         scrolling.take()?.let { (dx, dy) -> send("scroll", delta(dx, dy)) }
+        pinchRatio?.let { ratio ->
+            pinchRatio = null
+            send("pinch", buildJsonObject { put("scale", ratio) })
+        }
     }
 
     private fun delta(dx: Float, dy: Float) = buildJsonObject {

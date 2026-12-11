@@ -4907,6 +4907,7 @@ dependencies = [
  "libc",
  "orither-link",
  "reis",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",

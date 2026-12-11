@@ -21,10 +21,11 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::{
     capture::{Capture, Encoder, Frame, Settings},
-    sidecar::{Failure, Sidecar},
-    input::{Eis, Gesture},
+    input::{Eis, Gesture, Region},
+    kscreen,
     portal::{Options as PortalOptions, Portal, Started},
     record::{Action, Record, Translate},
+    sidecar::{Failure, Sidecar},
 };
 
 pub struct Options {
@@ -57,6 +58,8 @@ pub struct Picture {
 
 enum Order {
     Video(Picture, Sender<Result<Video>>),
+    /// The output's size now, as asked of the desktop at that moment.
+    Follow { asked: Instant, size: (u32, u32) },
     Input(Record),
     /// The phone went away: let go of what it held.
     Release,
@@ -75,6 +78,7 @@ impl Monitor {
     pub fn open(options: Options) -> Result<Self> {
         let (orders, taken) = mpsc::channel();
         let (tell, told) = mpsc::channel();
+        let own = orders.clone();
         thread::Builder::new().name("monitor".into()).spawn(move || {
             let mut portal = match Portal::connect(options.app_id.as_deref()) {
                 Ok(portal) => portal,
@@ -93,7 +97,7 @@ impl Monitor {
             let eis = portal.eis(&started.session).and_then(|socket| Eis::connect(socket, "Orither", &name));
             let eis = eis.inspect_err(|err| tracing::warn!("no input on the monitor: {err:#}")).ok();
             let _ = tell.send(Ok(Opened { name, restore_token: started.restore_token.clone() }));
-            run(&portal, &started, eis, &taken);
+            run(&portal, &started, eis, &taken, &own);
             portal.close(&started.session);
         })?;
         let opened = told.recv().map_err(|_| anyhow!("the monitor's thread ended"))??;
@@ -122,15 +126,51 @@ impl Drop for Monitor {
     }
 }
 
-fn run(portal: &Portal, started: &Started, mut eis: Option<Eis>, orders: &Receiver<Order>) {
+/// What the monitor thread knows of the pictures, to keep them the output's size.
+struct Shown {
+    /// The video now, to steer.
+    steer: Sender<Control>,
+    size: (u32, u32),
+    since: Instant,
+}
+
+fn run(portal: &Portal, started: &Started, mut eis: Option<Eis>, orders: &Receiver<Order>, own: &Sender<Order>) {
     let mut translate = Translate::default();
     let stream = &started.streams[0];
+    let name = stream.mapping_id.clone().unwrap_or_default();
+    let mut shown: Option<Shown> = None;
+    // Once the person turned the output or gave it another resolution, pictures started
+    // again (the phone back after a drop) keep that size rather than the phone's.
+    let mut size: Option<(u32, u32)> = None;
+    let mut region: Option<Region> = None;
+    let mut offered = false;
     loop {
         let order = if eis.is_some() { orders.recv_timeout(Duration::from_millis(20)) } else { orders.recv().map_err(|_| RecvTimeoutError::Disconnected) };
         match order {
             Ok(Order::Video(picture, reply)) => {
+                let picture = match size {
+                    Some((width, height)) => Picture { width, height, ..picture },
+                    None => picture,
+                };
                 let video = portal.pipewire(&started.session).and_then(|fd| Video::start(fd, stream.node, stream.serial, picture));
+                if let Ok(video) = &video {
+                    shown = Some(Shown { steer: video.control.clone(), size: (video.width, video.height), since: Instant::now() });
+                    if !std::mem::replace(&mut offered, true) {
+                        let name = name.clone();
+                        let _ = thread::Builder::new().name("monitor modes".into()).spawn(move || kscreen::offer(&name));
+                    }
+                }
                 let _ = reply.send(video);
+            }
+            Ok(Order::Follow { asked, size: wanted }) => {
+                // An answer from before these pictures started may tell of the size before.
+                if let Some(shown) = shown.as_mut().filter(|shown| asked >= shown.since && shown.size != wanted) {
+                    tracing::info!("monitor: the desktop made it {}x{}, so the pictures follow", wanted.0, wanted.1);
+                    if shown.steer.send(Control::Resize(wanted.0, wanted.1)).is_ok() {
+                        shown.size = wanted;
+                        size = Some(wanted);
+                    }
+                }
             }
             Ok(Order::Input(record)) => {
                 if let Some(eis) = eis.as_mut() {
@@ -157,6 +197,35 @@ fn run(portal: &Portal, started: &Started, mut eis: Option<Eis>, orders: &Receiv
             tracing::warn!("input on the monitor stopped: {err:#}");
             eis = None;
         }
+        // A new region: the person may have turned the output or changed its resolution.
+        let now = eis.as_ref().and_then(Eis::region);
+        if now.is_some() && now != region {
+            region = now;
+            if let (Some(region), Some(shown)) = (now, shown.as_ref()) {
+                ask_size(&name, region, shown.size, own.clone());
+            }
+        }
+    }
+}
+
+/// Asks the desktop for the output's size, away from the thread that sends input, and tells
+/// the monitor. Without KDE's answer, a region turned the other way than the pictures says
+/// the output was turned.
+fn ask_size(name: &str, region: Region, pictures: (u32, u32), monitor: Sender<Order>) {
+    let (name, asked) = (name.to_owned(), Instant::now());
+    let _ = thread::Builder::new().name("monitor size".into()).spawn(move || {
+        let size = kscreen::pixel_size(&name).unwrap_or_else(|| turned(region, pictures));
+        let _ = monitor.send(Order::Follow { asked, size });
+    });
+}
+
+/// The pictures' size turned to the region's shape, upright or lying.
+fn turned(region: Region, (width, height): (u32, u32)) -> (u32, u32) {
+    let lying = |w: u32, h: u32| w > h;
+    if region.width == region.height || lying(region.width, region.height) == lying(width, height) {
+        (width, height)
+    } else {
+        (height, width)
     }
 }
 
@@ -179,6 +248,8 @@ fn act(eis: &mut Eis, action: Action) {
 pub(crate) enum Control {
     KeyFrame,
     Kbps(u32),
+    /// Capture at this size from now on.
+    Resize(u32, u32),
 }
 
 /// Encoded pictures of the monitor, from a thread of its own, and a way to steer the encoder.
@@ -244,6 +315,12 @@ pub(crate) fn pump(mut capture: Capture, mut next_control: impl FnMut() -> Optio
             match control {
                 Control::KeyFrame => capture.key_frame(),
                 Control::Kbps(kbps) => capture.set_kbps(kbps),
+                Control::Resize(width, height) => {
+                    if let Err(err) = capture.resize(width, height) {
+                        tracing::warn!("the monitor's pictures could not change size: {err:#}");
+                        return;
+                    }
+                }
             }
         }
         match capture.next(Duration::from_millis(50)) {
@@ -375,6 +452,12 @@ pub async fn send_video_over(
     // The capture's channel is blocking; this thread only moves packets across.
     thread::spawn(move || {
         while let Ok(frame) = frames.recv() {
+            // A new size goes first, for the phone to start its decoder again.
+            if let Some((width, height)) = frame.size
+                && packets.send(video::session(width, height).to_vec()).is_err()
+            {
+                return;
+            }
             if packets.send(video::packet(frame.config, frame.key, frame.pts, &frame.data)).is_err() {
                 return;
             }
@@ -392,5 +475,20 @@ pub async fn send_video_over(
     tokio::select! {
         fed = feeding => fed,
         sent = video::pace_over(from_capture, send, confirmations, steer) => sent,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_kde_a_region_turned_the_other_way_turns_the_pictures() {
+        let region = |width, height| Region { x: 0, y: 0, width, height, scale: 1.5 };
+        // The phone's 2400x1080, turned upright in the display settings.
+        assert_eq!(turned(region(720, 1600), (2400, 1080)), (1080, 2400));
+        // The same shape, at another scale or place: no change.
+        assert_eq!(turned(region(1600, 720), (2400, 1080)), (2400, 1080));
+        assert_eq!(turned(region(800, 800), (2400, 1080)), (2400, 1080));
     }
 }

@@ -33,7 +33,10 @@ use serde_json::{Value, json};
 use tokio::{sync::oneshot, time::timeout};
 use xkeysym::Keysym;
 
-use super::{Button, Input, Key};
+use super::{
+    Button, Input, Key,
+    touchpad::{self, Squeeze, Touchpad},
+};
 use crate::{features::Phone, preferences};
 
 const DESKTOP: &str = "org.freedesktop.portal.Desktop";
@@ -84,6 +87,8 @@ const VERTICAL: u32 = 0;
 /// passed without another, or as soon as other input comes.
 const PINCH_ENDS: Duration = Duration::from_millis(350);
 const WHILE_PINCHING: Duration = Duration::from_millis(100);
+/// How long the zoom touchpad stays after zooming is over, for KWin to read its fingers lift.
+const TOUCHPAD_LINGERS: Duration = Duration::from_secs(1);
 /// How much one step of KWin's zoom effect zooms, unless its settings say otherwise.
 const KWIN_ZOOM_FACTOR: f64 = 1.2;
 
@@ -221,6 +226,11 @@ struct Desktop {
     tokens: u32,
     /// The pinch under way: the modifiers it pressed, and when its last step came.
     pinch: Option<(Vec<i32>, Instant)>,
+    /// Smooth zoom on KDE: the phone's pinch on a touchpad of Orither's, made as zooming starts.
+    squeeze: Squeeze,
+    touchpad: Option<Touchpad>,
+    /// When the touchpad goes, once zooming is over and its fingers lifted.
+    touchpad_goes: Option<Instant>,
 }
 
 fn option(options: &mut PropMap, key: &str, value: impl RefArg + 'static) {
@@ -271,6 +281,9 @@ impl Desktop {
             last_input: Instant::now(),
             tokens: 0,
             pinch: None,
+            squeeze: Squeeze::default(),
+            touchpad: None,
+            touchpad_goes: None,
         };
         desktop.check();
         let mut next = None;
@@ -304,6 +317,13 @@ impl Desktop {
             if desktop.pinch.as_ref().is_some_and(|(_, last)| last.elapsed() >= PINCH_ENDS) {
                 desktop.end_pinch();
             }
+            if let Some(up) = desktop.squeeze.due(Instant::now()) {
+                desktop.touch(vec![up]);
+            }
+            if desktop.touchpad_goes.is_some_and(|when| when <= Instant::now()) {
+                desktop.touchpad_goes = None;
+                desktop.touchpad = None;
+            }
             if matches!(desktop.state, State::Running { .. }) && desktop.last_input.elapsed() > IDLE_FOR {
                 desktop.close();
             }
@@ -322,7 +342,7 @@ impl Desktop {
     }
 
     fn patience(&self) -> Option<Duration> {
-        if self.pinch.is_some() {
+        if self.pinch.is_some() || self.squeeze.active() || self.touchpad_goes.is_some() {
             return Some(WHILE_PINCHING);
         }
         match self.state {
@@ -381,6 +401,23 @@ impl Desktop {
     fn input(&mut self, peer: PeerId, input: Input) {
         self.controller = Some(peer);
         self.last_input = Instant::now();
+        // The touchpad needs no portal session.
+        match input {
+            Input::PinchReady => return self.make_touchpad(),
+            Input::Pinch { scale } => {
+                let moves = self.squeeze.pinch(scale);
+                return self.touch(moves);
+            }
+            Input::PinchEnd { done: false } => return self.squeeze.released(Instant::now()),
+            Input::PinchEnd { done: true } => {
+                let up = self.squeeze.done();
+                self.touch(up.into_iter().collect());
+                // Once KWin read the fingers lift, which it does in a moment.
+                self.touchpad_goes = self.touchpad.as_ref().map(|_| Instant::now() + TOUCHPAD_LINGERS);
+                return;
+            }
+            _ => {}
+        }
         match &self.state {
             State::Running { session } => {
                 let session = session.clone();
@@ -520,6 +557,10 @@ impl Desktop {
             let session = session.clone();
             self.close_session(&session);
         }
+        let up = self.squeeze.done();
+        self.touch(up.into_iter().collect());
+        self.touchpad = None;
+        self.touchpad_goes = None;
         self.state = State::Closed;
         self.held_back.clear();
         self.waiting.drain(..).for_each(|reply| drop(reply.send(Err(FAILED.into()))));
@@ -586,6 +627,8 @@ impl Desktop {
                 }
             }
             Input::Zoom { steps } => self.zoom(&session, steps, Magnifier::of_this_desktop()),
+            // The touchpad's, which `input` handles before anything reaches the portal.
+            Input::Pinch { .. } | Input::PinchEnd { .. } | Input::PinchReady => {}
         }
     }
 
@@ -612,6 +655,39 @@ impl Desktop {
                 }
                 // One event a step: KWin zooms a step for each axis event, however far it goes.
                 ZoomStep::Wheel(notch) => self.notify("NotifyPointerAxisDiscrete", (session.clone(), PropMap::new(), VERTICAL, notch)),
+            }
+        }
+    }
+
+    /// Makes the touchpad as zooming starts, for KWin to have taken it up by the first pinch.
+    fn make_touchpad(&mut self) {
+        self.touchpad_goes = None;
+        if self.touchpad.is_some() {
+            return;
+        }
+        match Touchpad::create() {
+            Ok(made) => self.touchpad = Some(made),
+            Err(err) => tracing::warn!("no touchpad for zooming: {err}"),
+        }
+    }
+
+    /// Moves the touchpad's fingers, making it if zooming started without saying so.
+    fn touch(&mut self, moves: Vec<touchpad::Fingers>) {
+        if moves.is_empty() {
+            return;
+        }
+        self.make_touchpad();
+        let Some(touchpad) = self.touchpad.as_mut() else {
+            self.squeeze = Squeeze::default();
+            return;
+        };
+        touchpad.wait_taken_up(&self.bus);
+        for fingers in moves {
+            if let Err(err) = touchpad.apply(fingers) {
+                tracing::warn!("the zoom touchpad: {err}");
+                self.touchpad = None;
+                self.squeeze = Squeeze::default();
+                return;
             }
         }
     }
@@ -647,12 +723,19 @@ impl Desktop {
     fn release_all(&mut self) {
         // Its modifiers are among the keys held, and come up with them.
         self.pinch = None;
+        let up = self.squeeze.done();
+        self.touch(up.into_iter().collect());
         let State::Running { session } = &self.state else { return };
         let session = session.clone();
         let Pressed { keys, buttons } = std::mem::take(&mut self.pressed);
         keys.into_iter().for_each(|code| self.key(session.clone(), code, false));
         buttons.into_iter().for_each(|code| self.button(session.clone(), code, false));
     }
+}
+
+/// Whether pinching zooms smoothly here: on KDE, where Orither can make a touchpad to pinch.
+pub fn smooth_zoom() -> bool {
+    Magnifier::of_this_desktop() == Magnifier::Kwin && touchpad::possible()
 }
 
 /// How much one zoom step zooms on this desktop, for the phone to fit its pinch to: KWin's

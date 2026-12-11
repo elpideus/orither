@@ -268,6 +268,8 @@ impl Desktop {
                 }
                 self.send(&events);
             }
+            // Phones pinch smoothly only where `open` said so, which Windows never does.
+            Input::Pinch { .. } | Input::PinchEnd { .. } | Input::PinchReady => {}
         }
     }
 
@@ -349,6 +351,11 @@ impl Desktop {
             tracing::warn!("Windows took {sent} of {count} input events: {}", std::io::Error::last_os_error());
         }
     }
+}
+
+/// Magnifier zooms in steps only, as far as Orither can ask it.
+pub fn smooth_zoom() -> bool {
+    false
 }
 
 /// How much Magnifier's first step zooms: its default increment is 100%, from 100% to 200%.

@@ -60,8 +60,11 @@ const FRAME: u8 = 2;
 const FAILED: u8 = 3;
 const KEY_FRAME: u8 = 1;
 const KBPS: u8 = 2;
+const RESIZE: u8 = 3;
 const KEY: u8 = 1;
 const CONFIG: u8 = 2;
+/// The frame starts a new size, which follows its time.
+const SIZED: u8 = 4;
 /// No picture is anywhere near this; a length beyond it means the stream is not the helper's.
 const LARGEST: usize = 64 << 20;
 
@@ -84,9 +87,13 @@ pub(crate) fn write_record(out: &mut impl Write, record: &Record) -> io::Result<
             out.write_all(&height.to_be_bytes())
         }
         Record::Frame(frame) => {
-            let flags = if frame.key { KEY } else { 0 } | if frame.config { CONFIG } else { 0 };
+            let flags = if frame.key { KEY } else { 0 } | if frame.config { CONFIG } else { 0 } | if frame.size.is_some() { SIZED } else { 0 };
             out.write_all(&[FRAME, flags])?;
             out.write_all(&frame.pts.to_be_bytes())?;
+            if let Some((width, height)) = frame.size {
+                out.write_all(&width.to_be_bytes())?;
+                out.write_all(&height.to_be_bytes())?;
+            }
             out.write_all(&(frame.data.len() as u32).to_be_bytes())?;
             out.write_all(&frame.data)
         }
@@ -127,9 +134,10 @@ pub(crate) fn read_record(input: &mut impl Read) -> io::Result<Record> {
             let flags = byte(input)?;
             let mut eight = [0; 8];
             input.read_exact(&mut eight)?;
+            let size = if flags & SIZED != 0 { Some((number(input)?, number(input)?)) } else { None };
             let length = number(input)? as usize;
             let data = bytes(input, length)?;
-            Ok(Record::Frame(Frame { data, pts: u64::from_be_bytes(eight), key: flags & KEY != 0, config: flags & CONFIG != 0 }))
+            Ok(Record::Frame(Frame { data, pts: u64::from_be_bytes(eight), key: flags & KEY != 0, config: flags & CONFIG != 0, size }))
         }
         FAILED => {
             let length = number(input)? as usize;
@@ -252,6 +260,10 @@ impl Sidecar {
                 let sent = match control {
                     Control::KeyFrame => input.write_all(&[KEY_FRAME]),
                     Control::Kbps(kbps) => input.write_all(&[KBPS]).and_then(|()| input.write_all(&kbps.to_be_bytes())),
+                    Control::Resize(width, height) => input
+                        .write_all(&[RESIZE])
+                        .and_then(|()| input.write_all(&width.to_be_bytes()))
+                        .and_then(|()| input.write_all(&height.to_be_bytes())),
                 };
                 if sent.and_then(|()| input.flush()).is_err() {
                     break;
@@ -323,16 +335,21 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
     thread::spawn(move || {
         let mut input = io::stdin().lock();
         let mut kind = [0];
+        let number = |input: &mut io::StdinLock| {
+            let mut four = [0; 4];
+            input.read_exact(&mut four).ok().map(|()| u32::from_be_bytes(four))
+        };
         while input.read_exact(&mut kind).is_ok() {
             let control = match kind[0] {
                 KEY_FRAME => Control::KeyFrame,
-                KBPS => {
-                    let mut four = [0; 4];
-                    if input.read_exact(&mut four).is_err() {
-                        break;
-                    }
-                    Control::Kbps(u32::from_be_bytes(four))
-                }
+                KBPS => match number(&mut input) {
+                    Some(kbps) => Control::Kbps(kbps),
+                    None => break,
+                },
+                RESIZE => match (number(&mut input), number(&mut input)) {
+                    (Some(width), Some(height)) => Control::Resize(width, height),
+                    _ => break,
+                },
                 _ => break,
             };
             if tell.send(control).is_err() {
@@ -365,8 +382,10 @@ mod tests {
     fn records_read_back_as_written() {
         let records = [
             Record::Started { encoder: "nvh264enc".into(), width: 2560, height: 1440 },
-            Record::Frame(Frame { data: vec![0, 0, 0, 1, 0x67, 9], pts: 1_234_567, key: false, config: true }),
-            Record::Frame(Frame { data: vec![0, 0, 1, 0x65], pts: 1_234_568, key: true, config: false }),
+            Record::Frame(Frame { data: vec![0, 0, 0, 1, 0x67, 9], pts: 1_234_567, key: false, config: true, size: None }),
+            Record::Frame(Frame { data: vec![0, 0, 1, 0x65], pts: 1_234_568, key: true, config: false, size: None }),
+            // The first after the output was turned upright.
+            Record::Frame(Frame { data: vec![0, 0, 0, 1, 0x67, 7], pts: 1_234_569, key: false, config: true, size: Some((1080, 2400)) }),
             Record::Failed("no H.264 encoder".into()),
         ];
         let mut written = Vec::new();

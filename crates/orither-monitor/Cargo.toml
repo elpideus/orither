@@ -16,6 +16,7 @@ gstreamer-app = "0.25"
 libc = "0.2"
 orither-link.workspace = true
 reis = "0.7"
+serde_json.workspace = true
 tokio.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

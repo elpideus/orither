@@ -92,7 +92,7 @@ in once. Installing the new APK over the old one on the phone works too.
 | **Notifications** | The phone's notifications show up on the computer. A click opens the app in a window of its own, on the page the notification leads to, as a tap on the phone would. WhatsApp's open the chat in Orither's WhatsApp page instead. Dismiss one on either device and it goes from both. |
 | **Hardware** | The phone's speaker and microphone appear as audio devices on the computer, and its camera as a webcam. |
 | **Trackpad and keyboard** | The phone becomes the computer's trackpad and keyboard: the keyboard stays up, suggesting words as it types, and the space above it is the trackpad. Ctrl, Alt and Super stay pressed for as long as you hold them, so Super alone opens the start menu and Super with another key is a shortcut. With **Zoom** on, pinching zooms the computer's screen. |
-| **Second screen** | The phone becomes another monitor of the computer: windows move onto it, and touch works on it. Over Wi-Fi, and smoothest over a USB cable. KDE Plasma 6 and GNOME. |
+| **Second screen** | The phone becomes another monitor of the computer: windows move onto it, and touch works on it. Over Wi-Fi, and smoothest over a USB cable. KDE Plasma 6 and GNOME. On KDE, the display settings offer it in several resolutions, and turning it upright there turns the phone's picture too. |
 | **The computer's screens** | See the computer's monitors on the phone, one at a time, pick another with its number, and control the computer with the phone as its trackpad, the keyboard a tap away. Linux. |
 | **AI tools** | Claude Code, Demido Studio or any AI tool that speaks MCP can use Orither: read the phone's notifications, texts, calls and files, and act on them each time you allow it. Off until you turn it on. |
 
@@ -272,7 +272,9 @@ devices can only reach each other through the relay.
   keyboard layout, so characters it lacks are skipped. On Windows it works without
   asking, but cannot reach programs running as administrator. Zoom uses the
   desktop's own magnifier: KWin's Zoom effect on KDE, the magnifier on GNOME, and
-  Magnifier on Windows.
+  Magnifier on Windows. On KDE it follows the fingers smoothly where your programs
+  may write `/dev/uinput` (Steam's udev rules allow it, for one), and zooms in
+  steps elsewhere.
 - **Second screen and the computer's screens:** Linux only so far, through the
   desktop's screen sharing, which asks once on the computer (twice for the screens:
   their sharing, and control). The second screen needs KDE Plasma 6 or GNOME. Both
