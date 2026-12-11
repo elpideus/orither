@@ -4,7 +4,7 @@
 # has no place in Orither's own program, and an unofficial protocol stays out of Orither's process.
 [package]
 name = "orither-whatsapp"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
