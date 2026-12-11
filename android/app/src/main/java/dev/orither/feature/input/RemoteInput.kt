@@ -11,6 +11,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -75,6 +76,10 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
     var canZoom by mutableStateOf(false)
         private set
 
+    /** How much one of the computer's zoom steps zooms, as it says; 0.6.1 and before say nothing. */
+    override var zoomStep = 1.2f
+        private set
+
     /**
      * Runs when the computer's text cursor may have moved away from what was typed: after a
      * click, a key that moves it, or a shortcut. The keyboard then forgets its word.
@@ -104,6 +109,7 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         val said = answer.getOrNull()?.jsonObject
         ready = said?.get("ready")?.jsonPrimitive?.booleanOrNull == true
         if (said?.get("zoom")?.jsonPrimitive?.booleanOrNull == true) canZoom = true
+        said?.get("zoomStep")?.jsonPrimitive?.floatOrNull?.let { zoomStep = it }
         problem = answer.exceptionOrNull()?.let { it.message ?: it.toString() }
     }
 

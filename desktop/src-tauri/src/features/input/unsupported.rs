@@ -29,3 +29,8 @@ impl Remote {
 
     pub fn stop(&self) {}
 }
+
+/// Nothing zooms here; any number does.
+pub fn zoom_step() -> f64 {
+    1.2
+}

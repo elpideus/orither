@@ -168,13 +168,14 @@ impl Feature for RemoteInput {
 
     /// `open` gets the desktop ready, asking the user if it has to. With `ask` false
     /// it only reports, so a phone can check now and then without asking again
-    /// someone who just said no. `zoom` says that this version takes `zoom` notices.
+    /// someone who just said no. `zoom` says that this version takes `zoom` notices, and
+    /// `zoomStep` how much one of the desktop's zoom steps zooms, for the phone to fit its pinch.
     async fn answer(&self, _peer: &PeerId, method: &str, body: &Value) -> Option<Result<Value>> {
         if method != "open" {
             return None;
         }
         let ask = body["ask"].as_bool().unwrap_or(true);
-        Some(self.remote.open(ask).await.map(|()| json!({ "ready": true, "zoom": true })).map_err(|error| anyhow!(error)))
+        Some(self.remote.open(ask).await.map(|()| json!({ "ready": true, "zoom": true, "zoomStep": platform::zoom_step() })).map_err(|error| anyhow!(error)))
     }
 
     fn notice(&self, peer: &PeerId, method: &str, body: &Value) -> bool {

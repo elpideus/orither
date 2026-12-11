@@ -179,19 +179,36 @@ class TrackpadTest {
         trackpad.zooming = true
         trackpad.down(1, 100f, 100f, 0)
         trackpad.down(2, 140f, 100f, 5)
-        // The gap grows from 40 to 80 dp: three steps of 1.25 (1.95 times), not yet four.
+        // The gap doubles, from 40 to 80 dp: the screen should zoom about four times, which is
+        // seven of KWin's steps of 1.2 (3.6 times), not yet eight.
         (1..10).forEach { trackpad.move(2, 140f + it * 4f, 100f, 5 + it * 8L) }
-        // And back to a little under 40: as many steps out.
+        val zoomedIn = zooms().sum()
+        assertEquals(7, zoomedIn)
+        // And back to under 40: at least as many steps out.
         (1..11).forEach { trackpad.move(2, 180f - it * 4f, 100f, 100 + it * 8L) }
         trackpad.up(1, 300)
         trackpad.up(2, 305)
-        val steps = out.events.filter { it.startsWith("zoom") }.map { it.removePrefix("zoom ").toInt() }
-        assertEquals(3, steps.filter { it > 0 }.sum())
-        assertEquals(-3, steps.filter { it < 0 }.sum())
+        assertTrue(zooms().filter { it < 0 }.sum() <= -zoomedIn)
         assertEquals(0f to 0f, out.scrolled)
         // No right click either: the fingers travelled.
-        assertEquals(steps.size, out.events.size)
+        assertEquals(zooms().size, out.events.size)
     }
+
+    @Test
+    fun aPinchFitsTheComputersStep() {
+        // Windows' Magnifier doubles at its first step: the same pinch takes far fewer.
+        val windows = object : TrackpadOutput by out {
+            override val zoomStep = 2f
+        }
+        val pad = Trackpad(windows)
+        pad.zooming = true
+        pad.down(1, 100f, 100f, 0)
+        pad.down(2, 140f, 100f, 5)
+        (1..10).forEach { pad.move(2, 140f + it * 4f, 100f, 5 + it * 8L) }
+        assertEquals(2, zooms().sum())
+    }
+
+    private fun zooms() = out.events.filter { it.startsWith("zoom") }.map { it.removePrefix("zoom ").toInt() }
 
     @Test
     fun twoFingersStillScrollWhenZoomingIsOff() {
