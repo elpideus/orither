@@ -11,10 +11,13 @@
 //! A linked phone's app is also updated with no cable at all: `setup.phone-app {peer}` says which
 //! version it has, and `setup.update {peer}` installs this computer's (see [`Setup::update`]). The
 //! UI hears `setup.updating {peer, step}`, then `setup.updated {peer, version}` or
-//! `setup.update-failed {peer, error}`.
+//! `setup.update-failed {peer, error}`, and `setup.phone-app {peer, ...}` as each phone connects,
+//! what `phone-app` answers. A phone that connects with an older app gets a
+//! notification, once for each version of Orither here, whose click opens Settings, where its
+//! Update button is.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -32,8 +35,11 @@ use tokio::{
     time::{Instant, sleep, timeout},
 };
 
-use super::{Feature, Phone, helper};
-use crate::adb;
+use super::{
+    Feature, Phone, helper,
+    notifications::{self, Own, OwnNote},
+};
+use crate::{adb, preferences};
 
 const ID: &str = "setup";
 const PACKAGE: &str = "dev.orither";
@@ -55,6 +61,10 @@ const CHECK_WITHIN: Duration = Duration::from_secs(120);
 /// Play Protect's look, compiling, and the link finding its way again.
 const BACK_WITHIN: Duration = Duration::from_secs(240);
 const ABOUT_WITHIN: Duration = Duration::from_secs(5);
+/// How long after a phone connects its app is looked at, once the link settled.
+const LOOK_AFTER: Duration = Duration::from_secs(3);
+/// The phones told their app needs updating, each with the version here it was told of.
+const TOLD: &str = "phone-updates-told";
 const NO_WAY: &str = "Orither on this phone is too old to update itself, and this computer cannot reach it any other way. \
 Plug the phone in once and choose Update again, or allow After restarts in Orither on the phone. Later versions update with no cable.";
 
@@ -78,6 +88,7 @@ pub struct Setup {
     running: Mutex<HashSet<String>>,
     /// Linked phones whose app is being updated now.
     updating: Mutex<HashSet<PeerId>>,
+    notes: Own,
 }
 
 /// How sending an update to the phone's own helper went, short of the phone coming back.
@@ -91,8 +102,43 @@ enum Sent {
 }
 
 impl Setup {
-    pub fn new(phone: Phone) -> Arc<Self> {
-        Arc::new(Self { phone, running: Mutex::new(HashSet::new()), updating: Mutex::new(HashSet::new()) })
+    pub fn new(phone: Phone, notes: Own) -> Arc<Self> {
+        Arc::new(Self { phone, running: Mutex::new(HashSet::new()), updating: Mutex::new(HashSet::new()), notes })
+    }
+
+    /// Looks at the app of a phone that connected, and says in a notification when it is older
+    /// than this computer's: once for each version of Orither here, as phones connect again and
+    /// again. A click opens Settings, where its Update button is. A phone up to date takes back
+    /// what was said.
+    async fn look_at(self: Arc<Self>, peer: PeerId) {
+        sleep(LOOK_AFTER).await;
+        let Ok(app) = self.phone_app(&peer).await else { return };
+        self.tell_about(&peer, "phone-app", app.clone());
+        let key = update_key(&peer);
+        if app["outdated"] != true {
+            return self.notes.close(key);
+        }
+        if app["updating"] == true {
+            return;
+        }
+        let ours = self.version();
+        let mut told: HashMap<String, String> = preferences::read(&self.phone.app, TOLD).unwrap_or_default();
+        if told.get(&peer.to_string()) == Some(&ours) {
+            return;
+        }
+        let name = self.phone.node.peers().into_iter().find(|status| status.peer.id == peer).map(|status| status.peer.device.name);
+        let (title, text) = update_words(name.as_deref(), app["installed"].as_str(), &ours);
+        self.notes.show(OwnNote {
+            key,
+            app: notifications::opens("settings"),
+            label: "Orither".into(),
+            title,
+            text,
+            icon: notifications::orither_icon(&self.phone.app),
+            conversation: None,
+        });
+        told.insert(peer.to_string(), ours);
+        preferences::write(&self.phone.app, TOLD, &told);
     }
 
     fn tell_about(&self, peer: &PeerId, method: &str, mut body: Value) {
@@ -116,7 +162,10 @@ impl Setup {
         let result = self.update(&peer).await;
         self.updating.lock().unwrap().remove(&peer);
         match result {
-            Ok(version) => self.tell_about(&peer, "updated", json!({ "version": version })),
+            Ok(version) => {
+                self.notes.close(update_key(&peer));
+                self.tell_about(&peer, "updated", json!({ "version": version }));
+            }
             Err(err) => {
                 tracing::warn!("updating the app on {}: {err:#}", peer.fmt_short());
                 self.tell_about(&peer, "update-failed", json!({ "error": format!("{err:#}") }));
@@ -385,12 +434,32 @@ impl Setup {
 }
 
 /// The `Feature` is implemented on a handle, because a setup outlives the call that starts it.
+/// The key of the notification that a phone's app needs updating.
+fn update_key(peer: &PeerId) -> String {
+    format!("phone-update/{peer}")
+}
+
+/// What that notification says: the phone, the version it has where it says, and this
+/// computer's.
+fn update_words(name: Option<&str>, installed: Option<&str>, ours: &str) -> (String, String) {
+    let title = format!("Update Orither on {}", name.unwrap_or("your phone"));
+    let text = match installed {
+        Some(installed) => format!("It has {installed}, this computer {ours}. Click to update it from Settings, with no cable."),
+        None => format!("Its app is older than this computer's {ours}. Click to update it from Settings."),
+    };
+    (title, text)
+}
+
 pub struct Handle(pub Arc<Setup>);
 
 #[async_trait]
 impl Feature for Handle {
     fn id(&self) -> &'static str {
         ID
+    }
+
+    fn connected(&self, session: &Session) {
+        async_runtime::spawn(self.0.clone().look_at(session.peer()));
     }
 
     async fn command(&self, method: &str, body: &Value) -> Option<Result<Value>> {
@@ -621,6 +690,17 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_update_notification_names_the_phone_and_both_versions() {
+        let (title, text) = update_words(Some("POCO F7"), Some("0.6.2"), "0.6.5");
+        assert_eq!(title, "Update Orither on POCO F7");
+        assert_eq!(text, "It has 0.6.2, this computer 0.6.5. Click to update it from Settings, with no cable.");
+        // An app from before 0.6 says no version, and may need its cable once.
+        let (title, text) = update_words(None, None, "0.6.5");
+        assert_eq!(title, "Update Orither on your phone");
+        assert!(!text.contains("no cable"));
+    }
 
     #[test]
     fn installs_when_missing_or_older() {

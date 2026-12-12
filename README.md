@@ -65,8 +65,9 @@ key. **Download updates automatically** in Settings turns the downloads off.
 The .deb and .rpm packages update themselves too, when you restart Orither.
 Installing asks for your password, as with any system package.
 
-The Android app is updated from the computer, with or without a cable:
-**Settings › Phones** shows which version each phone has, and **Update** installs
+The Android app is updated from the computer, with or without a cable: a phone
+whose app is older gets a notification on the computer, which opens
+**Settings › Phones**. It shows which version each phone has, and **Update** installs
 the computer's version over the link, wherever the phone is. Orither on the phone
 checks that it is Orither, signed with the same key and not older, and its helper
 installs it. An app older than this feature cannot do that yet, so for it the

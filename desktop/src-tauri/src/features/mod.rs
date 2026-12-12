@@ -137,6 +137,8 @@ impl Features {
     pub fn install(phone: Phone) -> Self {
         let screen = screen::Screen::new(phone.clone());
         let notes = notifications::queue();
+        // Setup says when a phone's app needs updating.
+        let setup_notes = notes.own();
         #[allow(unused_mut)]
         let mut features: Vec<Arc<dyn Feature>> = vec![
             nearby::Nearby::start(phone.clone()),
@@ -150,7 +152,7 @@ impl Features {
             calls::Calls::start(phone.clone()),
             input::RemoteInput::start(phone.clone()),
             Arc::new(updates::Handle(updates::Updates::start(phone.clone()))),
-            Arc::new(setup::Handle(setup::Setup::new(phone.clone()))),
+            Arc::new(setup::Handle(setup::Setup::new(phone.clone(), setup_notes))),
             hardware::Hardware::new(phone.clone()),
             crate::agents::Agents::new(phone.clone()),
         ];
