@@ -159,6 +159,9 @@ export function Shell() {
   const phone = usePhone();
   const ringing = useRingingPhones();
 
+  // A notification of Orither's own opens a page, as Settings for a phone whose app needs updating.
+  useNotice<{ page: string }>("nav", "open", ({ page: wanted }) => go(features.some(({ id }) => id === wanted) ? wanted : "home"));
+
   useEffect(() => {
     const back = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) go("home");

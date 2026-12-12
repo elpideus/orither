@@ -380,6 +380,15 @@ The UI shows it in **Settings › Phones**, and hears `setup/updating {peer, ste
 `setup/update-failed {peer, error}`. A linked computer could already do far more
 than install Orither; installing only ever replaces Orither, with Orither.
 
+A few seconds after each phone connects, the computer asks for its version again and tells
+the UI (`setup/phone-app {peer, ...}`, as the call answers), so that **Settings › Phones**
+is right after an update by any other way. When the phone's app is older, Orither shows a
+notification of its own, "Update Orither on <phone>", once for each version of Orither on
+the computer (`phone-updates-told` in its settings, by phone), as phones connect again and
+again. Its click shows the window on **Settings**, where the phone's **Update** button is:
+an own notification whose app is `orither:<page>` (`notifications::opens`) makes the UI open
+that page (`nav/open {page}`). It goes once the phone is updated.
+
 ### After a phone restart
 
 The link comes back by itself after a restart, but the engine does not, and only
@@ -1185,7 +1194,7 @@ The computer answers these calls from the UI itself:
 | `helper` | | `lost {why}`, `waking`, `woke`, `back {why}`, `rehearsing`, `rehearsed`, `failed {error}` |
 | `calls` | `audio {peer?}`, `pair {peer?}`, `route {to,peer?}` | `audio {state,where,detail}` |
 | `updates` | `status`, `check`, `download`, `install`, `open`, `auto {on}` | `status` |
-| `setup` | `devices`, `start {serial, invite?}`, `phone-app {peer}`, `update {peer}` | `progress {serial, step}`, `done {serial, missing}`, `failed {serial, error}`, `updating {peer, step}`, `updated {peer, version}`, `update-failed {peer, error}` |
+| `setup` | `devices`, `start {serial, invite?}`, `phone-app {peer}`, `update {peer}` | `progress {serial, step}`, `done {serial, missing}`, `failed {serial, error}`, `updating {peer, step}`, `updated {peer, version}`, `update-failed {peer, error}`, `phone-app {peer, installed, ours, outdated, updating}` |
 | `ai` | `state`, `enable {on}`, `choose {tool,choice}`, `answer {id,answer}`, `log`, `forget` | `asking`, `settled {id}`, `logged` |
 
 The UI loads media through the `orither://localhost/<feature>/<method>?b=<json>&p=<phone>`

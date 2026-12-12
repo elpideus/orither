@@ -101,6 +101,10 @@ function usePhoneApp(phone: PeerStatus) {
   }, [phone.id, phone.online]);
   useEffect(load, [load]);
   const mine = (body: { peer: string }) => body.peer === phone.id;
+  // Looked at again each time the phone connects, as after an update by other means.
+  useNotice<PhoneApp & { peer: string }>("setup", "phone-app", (body) => {
+    if (mine(body)) setApp(body);
+  }, { everyPhone: true });
   useNotice<{ peer: string; step: string }>("setup", "updating", (body) => {
     if (!mine(body)) return;
     setStep(body.step);

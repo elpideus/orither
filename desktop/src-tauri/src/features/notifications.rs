@@ -119,7 +119,6 @@ fn pixels(png: &[u8]) -> Option<Pixels> {
 }
 
 /// A picture as a PNG file holds it, for a desktop that shows pictures from files only.
-#[cfg(any(windows, test))]
 fn png(picture: &Pixels) -> Option<Vec<u8>> {
     if picture.row != picture.width.checked_mul(4)? {
         return None;
@@ -185,11 +184,12 @@ const OWN: &str = "own/";
 
 /// A notification of Orither's own, such as one its WhatsApp client shows for a
 /// new message. It shows as the phone's do, and a click goes where a click on
-/// the phone's notification from that app would.
+/// the phone's notification from that app would, or to a page of Orither's
+/// window ([`opens`]).
 pub struct OwnNote {
     /// The same key replaces the notification that showed before.
     pub key: String,
-    /// The phone app it is as if from, as "com.whatsapp".
+    /// The phone app it is as if from, as "com.whatsapp", or [`opens`]'s page.
     pub app: String,
     pub label: String,
     pub title: String,
@@ -197,6 +197,32 @@ pub struct OwnNote {
     /// A picture's file, shown as the notification's icon.
     pub icon: Option<PathBuf>,
     pub conversation: Option<String>,
+}
+
+/// The start of an [`OwnNote`]'s app that opens a page of Orither's window, which no
+/// phone app's name has.
+const PAGE: &str = "orither:";
+
+/// The app of an [`OwnNote`] whose click shows Orither's window on `page`, as the UI
+/// names its pages ("settings").
+pub fn opens(page: &str) -> String {
+    format!("{PAGE}{page}")
+}
+
+/// Orither's own icon as a file, for its own notifications that come from no phone app:
+/// written once into the cache.
+pub fn orither_icon(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+    let file = app.path().app_cache_dir().ok()?.join("notifications").join("orither.png");
+    if file.is_file() {
+        return Some(file);
+    }
+    let icon = app.default_window_icon()?;
+    let width = i32::try_from(icon.width()).ok()?;
+    let picture = Pixels { width, height: i32::try_from(icon.height()).ok()?, row: width.checked_mul(4)?, data: icon.rgba().to_vec() };
+    std::fs::create_dir_all(file.parent()?).ok()?;
+    std::fs::write(&file, png(&picture)?).ok()?;
+    Some(file)
 }
 
 /// Where Orither's own notifications go.
@@ -447,6 +473,11 @@ async fn answer(shared: Arc<Shared>, screen: Screen, mut answers: UnboundedRecei
                 // The phone knows its notification by its own key.
                 if let Some((_, own)) = unscoped(&lead.key) {
                     lead.key = own.to_owned();
+                }
+                if let Some(page) = lead.app.strip_prefix(PAGE) {
+                    crate::show_window(&shared.phone.app);
+                    shared.phone.tell_ui("nav", "open", json!({ "page": page }));
+                    continue;
                 }
                 if whatsapp::owns(&lead.app) {
                     whatsapp::open(&shared.phone, Chat { title, id: conversation });
