@@ -12,14 +12,21 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.orither.MainActivity
 import dev.orither.R
+import dev.orither.feature.Features
+import dev.orither.feature.access.Limit
+import dev.orither.feature.access.What
+import dev.orither.feature.clipboard.SendClipboardActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Keeps the link alive whenever the app is not on screen. */
@@ -35,7 +42,14 @@ class LinkService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        goForeground(getString(R.string.link_waiting))
+        // Android starts it again by itself after it ended the app, and may refuse it this in the
+        // background all the same. `Staying` tries again once it can last.
+        val refused = runCatching { goForeground(getString(R.string.link_waiting)) }.exceptionOrNull()
+        if (refused != null) {
+            Log.w("Orither", "the link cannot stay up: ${refused.message}")
+            return stopSelf()
+        }
+        running = true
 
         // Local discovery uses multicast, which Android filters out by default.
         multicast = getSystemService(WifiManager::class.java)
@@ -43,15 +57,23 @@ class LinkService : Service() {
             .apply { setReferenceCounted(false); acquire() }
 
         scope.launch(Dispatchers.IO) {
-            Link.start(this@LinkService)
+            bringOnline()
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
-            Link.peers.collect { peers ->
-                val online = peers.firstOrNull { it.online }
-                goForeground(
-                    online?.let { getString(R.string.link_connected, it.device.name) }
-                        ?: getString(R.string.link_waiting),
-                )
+            // What works can change what the notice offers.
+            combine(Link.peers, Features.works.now) { peers, _ -> peers }.collect { peers ->
+                goForeground(connectedWords(peers.filter { it.online }.map { it.device.name }))
             }
+        }
+    }
+
+    /** Coming online can fail, for one with the phone's storage full. That is worth another try and not a crash. */
+    private suspend fun bringOnline() {
+        var wait = RETRY_FIRST_MS
+        while (true) {
+            val failure = runCatching { Link.start(this) }.exceptionOrNull() ?: return
+            Log.w("Orither", "the link did not start: ${failure.message}")
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(RETRY_LAST_MS)
         }
     }
 
@@ -60,6 +82,7 @@ class LinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        running = false
         multicast?.release()
         scope.cancel()
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
@@ -85,15 +108,35 @@ class LinkService : Service() {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(open)
             .setOngoing(true)
+            .apply { if (offersClipboard()) addAction(Notification.Action.Builder(null, getString(R.string.clip_send), SendClipboardActivity.pending(this@LinkService)).build()) }
             .build()
     }
+
+    /** Where Android keeps what is copied from Orither, a tap here sends it. */
+    private fun offersClipboard() =
+        Link.peers.value.any { it.online } && Limit.BY_TAP in Features.works.now.value[What.CLIPBOARD].limits
 
     companion object {
         private const val CHANNEL = "link"
         private const val NOTIFICATION = 1
+        private const val RETRY_FIRST_MS = 2_000L
+        private const val RETRY_LAST_MS = 60_000L
+
+        /** Whether the service is up. */
+        @Volatile
+        var running = false
+            private set
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, LinkService::class.java))
         }
     }
+}
+
+/** Which computers are connected, by their [names], for the lasting notice: two still fit in its one line. */
+internal fun Context.connectedWords(names: List<String>): String = when (names.size) {
+    0 -> getString(R.string.link_waiting)
+    1 -> getString(R.string.link_connected, names[0])
+    2 -> getString(R.string.link_connected_two, names[0], names[1])
+    else -> resources.getQuantityString(R.plurals.link_connected_more, names.size, names.size)
 }

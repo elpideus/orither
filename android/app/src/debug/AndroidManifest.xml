@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Orither's screens on a stand-in phone: see StageActivity. Exported for adb, in debug builds only. -->
+        <activity
+            android:name=".stage.StageActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:taskAffinity="dev.orither.stage" />
+        <activity
+            android:name=".stage.PageActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:taskAffinity="dev.orither.stage" />
+    </application>
+</manifest>

@@ -29,11 +29,15 @@ import androidx.lifecycle.lifecycleScope
 import dev.orither.R
 import dev.orither.link.Link
 import dev.orither.link.LinkService
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -54,6 +58,10 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var note: TextView
     private var peer: String? = null
     private var session: Long? = null
+
+    /** What the last question for a monitor is called, by which it is taken back before it has a session. */
+    private var request: Long? = null
+    private var opening: Job? = null
     private var decoder: MonitorDecoder? = null
     private var input: MonitorInput? = null
     private var wifi: WifiManager.WifiLock? = null
@@ -65,7 +73,7 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LinkService.start(this)
-        open = this
+        open += this
         peer = intent.getStringExtra(EXTRA_PEER) ?: Link.activePeer?.id
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
@@ -77,11 +85,12 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         note = TextView(this).apply {
             setText(R.string.monitor_waiting)
             setTextColor(Color.WHITE)
+            textSize = 18f
             gravity = Gravity.CENTER
             setPadding(64, 0, 64, 0)
         }
         setContentView(FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(getColor(R.color.around_screen))
             addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
             addView(note, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
@@ -105,24 +114,37 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             holder.surface.setFrameRate(60f, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
         }
-        val peer = peer ?: return fail("No computer is connected.")
+        val peer = peer ?: return fail(getString(R.string.handoff_offline))
         // Touch and pen samples come as they happen, not batched to the next frame.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER)
-        lifecycleScope.launch {
-            runCatching { open(peer, holder) }.onFailure { fail(it.message ?: "The computer could not make a monitor.") }
+        // Still being asked for since before the screen went away: the answer finds this surface.
+        if (opening?.isActive == true) return
+        opening = lifecycleScope.launch {
+            runCatching { open(peer, holder) }.onFailure {
+                ensureActive()
+                fail(it.message ?: getString(R.string.monitor_failed))
+            }
         }
     }
 
     private suspend fun open(peer: String, holder: SurfaceHolder) {
+        val request = Random.nextLong(1, 1L shl 53).also { request = it }
         val (width, height) = screenPixels()
         val started = Link.call(peer, ID, "start", buildJsonObject {
             put("width", width)
             put("height", height)
             put("density", resources.displayMetrics.densityDpi)
+            put("request", request)
         }) as JsonObject
         val session = started["session"]!!.jsonPrimitive.long.also { session = it }
+        // Something else is on the screen by now. The pictures start once this is back.
+        if (!holder.surface.isValid) return
         val body = buildJsonObject { put("session", session) }
+        val socket = withContext(Dispatchers.IO) { Link.open(peer, ID, "input", body).socket() }
+        input?.close()
+        input = MonitorInput(ParcelFileDescriptor.AutoCloseOutputStream(socket))
         val video = Link.open(peer, ID, "video", body).receiveVideo()
+        if (!holder.surface.isValid) return video.close()
         val decoder = MonitorDecoder(holder.surface, ParcelFileDescriptor.AutoCloseInputStream(video)) { width, height ->
             Log.i(TAG, "the monitor is ${width}x$height")
             runOnUiThread {
@@ -132,11 +154,12 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }.also { decoder = it }
         thread(name = "monitor video", isDaemon = true) {
-            decoder.run()
-            runOnUiThread { if (!isFinishing && this.decoder === decoder) resume(peer, holder) }
+            val decoded = decoder.run()
+            runOnUiThread {
+                if (isFinishing || this.decoder !== decoder) return@runOnUiThread
+                if (decoded) resume(peer, holder) else fail(getString(R.string.monitor_unshown))
+            }
         }
-        val socket = withContext(Dispatchers.IO) { Link.open(peer, ID, "input", body).socket() }
-        input = MonitorInput(ParcelFileDescriptor.AutoCloseOutputStream(socket))
     }
 
     /**
@@ -152,10 +175,13 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         resumes++
         note.setText(R.string.monitor_resuming)
         note.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        opening = lifecycleScope.launch {
             delay(RESUME_AFTER_MS)
             if (isFinishing || !holder.surface.isValid) return@launch
-            runCatching { open(peer, holder) }.onFailure { resume(peer, holder) }
+            runCatching { open(peer, holder) }.onFailure {
+                ensureActive()
+                resume(peer, holder)
+            }
         }
     }
 
@@ -203,13 +229,18 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (open === this) open = null
+        open -= this
         input?.close()
         decoder?.stop()
         val peer = peer
-        val session = session
-        if (peer != null && session != null) {
-            runCatching { Link.notify(peer, ID, "stop", buildJsonObject { put("session", session) }) }
+        if (peer != null && request != null) {
+            // Also of one that nobody has allowed yet, which the computer would make for nobody.
+            runCatching {
+                Link.notify(peer, ID, "stop", buildJsonObject {
+                    session?.let { put("session", it) }
+                    put("request", request)
+                })
+            }
         }
     }
 
@@ -258,8 +289,13 @@ class MonitorActivity : ComponentActivity(), SurfaceHolder.Callback {
         const val ID = "monitor"
         const val EXTRA_PEER = "peer"
 
-        /** Ends whichever monitor is open, when the computer says it ended. */
-        @Volatile var open: MonitorActivity? = null
+        /** Those there are, also behind another computer's. */
+        private val open = CopyOnWriteArraySet<MonitorActivity>()
+
+        /** Does [act] with the monitor that is [session] of the computer [peer]. */
+        fun each(peer: String, session: Long, act: MonitorActivity.() -> Unit) {
+            for (monitor in open) monitor.runOnUiThread { if (monitor.peer == peer && monitor.session == session) monitor.act() }
+        }
 
         fun start(context: Context, peer: String) {
             context.startActivity(

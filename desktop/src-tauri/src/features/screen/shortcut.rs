@@ -7,18 +7,15 @@
 //! Making the icon and the file name is plain work, tested everywhere. The shortcut
 //! itself is written through the shell's COM objects.
 
+#[cfg(windows)]
+use super::package::Package;
+use crate::features::transfer::reserved;
+
 /// The Start menu folder that holds the phone's apps, apart from everything else.
 #[cfg(windows)]
 const FOLDER: &str = "Orither apps";
-#[cfg(windows)]
-const DESCRIPTION: &str = "On your phone, through Orither";
 /// Keeps the shortcut's whole path within the 260 characters Windows has long allowed.
 const LONGEST_NAME: usize = 80;
-/// Names that Windows keeps for devices, whatever comes after a dot.
-const RESERVED: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3",
-    "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-];
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
 /// The icon directory's header and its one entry, after which the picture starts.
 const ICO_HEADER: u32 = 6 + 16;
@@ -35,7 +32,7 @@ pub fn file_name(label: &str, package: &str) -> String {
     let stem = name.split('.').next().unwrap_or_default().trim_end();
     if name.is_empty() {
         package.to_owned()
-    } else if RESERVED.iter().any(|reserved| reserved.eq_ignore_ascii_case(stem)) {
+    } else if reserved(stem) {
         format!("{name} ({package})")
     } else {
         name.to_owned()
@@ -67,16 +64,21 @@ pub fn ico(png: &[u8]) -> Option<Vec<u8>> {
     Some(ico)
 }
 
+#[cfg(windows)]
+pub fn folder() -> Option<std::path::PathBuf> {
+    let roaming = std::env::var_os("APPDATA")?;
+    Some(std::path::Path::new(&roaming).join(r"Microsoft\Windows\Start Menu\Programs").join(FOLDER))
+}
+
 /// Writes the Start-menu shortcut that opens `package`, called `label`, with the
 /// icon made from its PNG `icon`, beside it.
 #[cfg(windows)]
-pub fn write(package: &str, label: &str, icon: &std::path::Path) -> anyhow::Result<()> {
-    use std::{env, fs, path::Path};
+pub fn write(package: &Package, label: &str, icon: &std::path::Path) -> anyhow::Result<()> {
+    use std::{env, fs};
 
     use anyhow::{Context, anyhow};
 
-    let roaming = env::var_os("APPDATA").context("no APPDATA folder")?;
-    let folder = Path::new(&roaming).join(r"Microsoft\Windows\Start Menu\Programs").join(FOLDER);
+    let folder = folder().context("no APPDATA folder")?;
     fs::create_dir_all(&folder)?;
     // The icon comes from the phone once, and so does what is made of it.
     let ico_path = icon.with_extension("ico");
@@ -118,7 +120,7 @@ fn save(link: &std::path::Path, program: &std::path::Path, arguments: &str, icon
             if let Some(folder) = program.parent() {
                 shortcut.SetWorkingDirectory(&HSTRING::from(folder))?;
             }
-            shortcut.SetDescription(&HSTRING::from(DESCRIPTION))?;
+            shortcut.SetDescription(&HSTRING::from(super::ENTRY_SAYS))?;
             shortcut.SetIconLocation(&HSTRING::from(icon), 0)?;
             // Without its id, the shortcut still opens the app, whose window then
             // has a taskbar button of its own but not the shortcut's.

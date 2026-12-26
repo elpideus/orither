@@ -1,141 +1,97 @@
-.gallery-page {
+.photo {
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.photo-picture {
+  display: grid;
+  place-items: center;
+  width: 100%;
   height: 100%;
   overflow: hidden;
-}
-
-.gallery-albums {
-  display: flex;
-  flex: none;
-  gap: 4px;
-  padding: 10px 12px 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.gallery-albums button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 9px;
+  border-radius: 4px;
+  background: var(--hover);
   color: var(--text-dim);
-  font-weight: 500;
-  transition:
-    background-color var(--fast) ease,
-    color var(--fast) ease;
+  transition: transform var(--fast) var(--ease-out);
 }
 
-.gallery-albums button span {
-  font-size: 12px;
-  opacity: 0.8;
-}
-
-.gallery-albums button[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .gallery-albums button:hover:not([aria-selected="true"]) {
-    background: var(--hover);
-    color: var(--text);
-  }
-}
-
-.gallery-scroll {
-  flex: 1;
-  min-height: 0;
-  padding: 0 14px 14px;
-  overflow-y: auto;
-}
-
-.gallery-scroll h3 {
-  padding: 12px 4px 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-dim);
-}
-
-.gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 4px;
-}
-
-.gallery-item {
-  position: relative;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 8px;
-  background: var(--inset);
-  content-visibility: auto;
-  contain-intrinsic-size: 132px;
-}
-
-.gallery-item img {
+.photo-picture > img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.gallery-item svg {
+.photo:hover img {
+  filter: brightness(1.08);
+}
+
+/* A selected one steps back into its frame. */
+.photo[data-picked="true"] {
+  border-radius: 6px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.photo[data-picked="true"] > .photo-picture {
+  transform: scale(0.9);
+}
+
+.photo-video {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  color: #fff;
-  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.5));
-}
-
-.gallery-viewer {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: 24px 24px 72px;
-  background: rgb(0 0 0 / 0.82);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-}
-
-.gallery-play {
-  position: relative;
-  display: grid;
-  place-items: center;
-  max-height: 100%;
-}
-
-.gallery-play > * {
-  grid-area: 1 / 1;
-}
-
-.gallery-play svg {
-  width: 72px;
-  height: 72px;
-  padding: 19px;
-  border-radius: 50%;
-  color: white;
-  background: rgb(30 30 30 / 0.72);
-}
-
-.gallery-viewer img {
-  max-width: 100%;
-  max-height: calc(100vh - 96px);
-  border-radius: 14px;
-  background-size: cover;
-}
-
-.gallery-viewer-bar {
-  position: absolute;
-  bottom: 14px;
+  right: 7px;
+  bottom: 6px;
   display: flex;
+  gap: 4px;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 16px;
-  border-radius: 14px;
   color: #fff;
-  background: rgb(30 30 30 / 0.72);
+  font-size: var(--t-meta);
+  text-shadow: 0 0 3px rgb(0 0 0 / 0.8);
+}
+
+.photo-video > .lucide {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6));
+}
+
+.photo-pick {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.42);
+  box-shadow: 0 0 0 1.5px #fff;
+  color: transparent;
+  opacity: 0;
+}
+
+/* It is easier to hit than it is large. */
+.photo-pick::after {
+  position: absolute;
+  inset: -6px;
+  content: "";
+}
+
+.photo:hover > .photo-pick,
+.photo[data-picked="true"] > .photo-pick,
+.collection[data-selecting] .photo-pick {
+  opacity: 1;
+}
+
+.photo[data-picked="true"] > .photo-pick {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.photos-problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 24px;
+  color: var(--text-dim);
 }

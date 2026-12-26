@@ -21,6 +21,8 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use gstreamer::{self as gst, prelude::*};
 use gstreamer_app::AppSink;
 
+use crate::video::{Frame, split_config};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoder {
     Nvenc,
@@ -182,18 +184,6 @@ pub struct Settings {
     pub fps: u32,
     pub kbps: u32,
     pub encoder: Encoder,
-}
-
-/// One encoded picture, or the SPS/PPS that come before an IDR.
-#[derive(Debug, PartialEq)]
-pub struct Frame {
-    pub data: Vec<u8>,
-    /// Microseconds, from the pipeline's clock.
-    pub pts: u64,
-    pub key: bool,
-    pub config: bool,
-    /// The pictures' size from here on, on the first packet after it changed.
-    pub size: Option<(u32, u32)>,
 }
 
 /// Per-frame timings, for the spike and for the stats overlay.
@@ -512,39 +502,6 @@ fn watch(source: &gst::Element, encoder: &gst::Element, sink: &AppSink, clocks: 
     );
 }
 
-/// Splits an access unit into its leading SPS/PPS (and anything before the first slice)
-/// and the picture: scrcpy's framing, which the phone's decoder expects, carries them apart.
-pub fn split_config(unit: &[u8]) -> (&[u8], &[u8]) {
-    let mut at = 0;
-    while let Some(start) = next_start(unit, at) {
-        let header = start.1;
-        let Some(&nal) = unit.get(header) else { break };
-        // 1 is a slice, 5 an IDR slice: the picture starts at its start code.
-        if matches!(nal & 0x1f, 1 | 5) {
-            return (&unit[..start.0], &unit[start.0..]);
-        }
-        at = header;
-    }
-    (&[], unit)
-}
-
-/// The next start code at or after `from`: where it begins and where its NAL header is.
-fn next_start(data: &[u8], from: usize) -> Option<(usize, usize)> {
-    let mut i = from;
-    while i + 3 <= data.len() {
-        if data[i] == 0 && data[i + 1] == 0 {
-            if data[i + 2] == 1 {
-                return Some((i, i + 3));
-            }
-            if data[i + 2] == 0 && data.get(i + 3) == Some(&1) {
-                return Some((i, i + 4));
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,22 +517,6 @@ mod tests {
         let list = caps.structure(0).unwrap().get::<gst::List>("max-framerate").unwrap();
         assert_eq!(list.len(), 106);
         assert_eq!(list.first().unwrap().get::<gst::Fraction>().unwrap(), gst::Fraction::new(60, 1));
-    }
-
-    #[test]
-    fn splits_sps_pps_from_an_idr() {
-        let unit = [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 9, 9, 9];
-        let (config, picture) = split_config(&unit);
-        assert_eq!(config, &unit[..13]);
-        assert_eq!(picture, &[0, 0, 1, 0x65, 9, 9, 9]);
-    }
-
-    #[test]
-    fn leaves_a_plain_picture_whole() {
-        let unit = [0, 0, 0, 1, 0x41, 7, 7];
-        let (config, picture) = split_config(&unit);
-        assert!(config.is_empty());
-        assert_eq!(picture, &unit);
     }
 
     #[test]

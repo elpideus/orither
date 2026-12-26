@@ -4,7 +4,7 @@
 use std::{
     fs::File,
     io::{self, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{self, Sender},
@@ -27,6 +27,7 @@ use crate::{
     control,
     decode::{Frame, H264},
     input::Input,
+    place,
     render::{Renderer, Viewport},
     stats::{Drawing, Stats},
     stream::{Packet, Reader},
@@ -45,11 +46,12 @@ pub struct Options {
     pub title: String,
     /// What the desktop knows this window by, tying it to its `.desktop` file.
     pub app_id: String,
+    /// An app's own. The phone's screen shows Orither's.
     pub icon: Option<PathBuf>,
     /// Whether the phone's display follows the size of the window.
     pub flex: bool,
     /// The bit rate the phone's video starts at, which the window may lower and raise
-    /// again to fit the link, or 0 where the phone cannot change it.
+    /// again to fit the link, or 0 to leave it as it is.
     pub bit_rate: u32,
 }
 
@@ -72,6 +74,8 @@ impl Options {
 enum Wake {
     Picture,
     Size(u32, u32),
+    Lost,
+    Back,
     Ended,
 }
 
@@ -89,7 +93,7 @@ fn receive(
     let mut stats = Stats::new("window");
     let mut reset_at: Option<Instant> = None;
     let (mut rate, mut lateness) = (BitRate::new(bit_rate, Instant::now()), Lateness::default());
-    while let Some(packet) = reader.next()? {
+    while let Some(packet) = reader.next_packet()? {
         match packet {
             Packet::Session { width, height } => {
                 let _ = wake.send_event(Wake::Size(width, height));
@@ -103,6 +107,18 @@ fn receive(
                     reset_at = Some(Instant::now());
                     let _ = control.send(control::reset_video());
                 }
+            }
+            Packet::Lost => {
+                let _ = wake.send_event(Wake::Lost);
+            }
+            Packet::Here => {
+                let _ = wake.send_event(Wake::Back);
+            }
+            // Another capture, with a clock and an encoder of its own.
+            Packet::Back { bit_rate } => {
+                (decoder, stats, reset_at) = (H264::new()?, Stats::new("window"), None);
+                (rate, lateness) = (BitRate::new(bit_rate, Instant::now()), Lateness::default());
+                let _ = wake.send_event(Wake::Back);
             }
             Packet::Media { config, key, pts, data } => {
                 if !config {
@@ -147,8 +163,18 @@ fn start_control() -> Sender<Vec<u8>> {
     sender
 }
 
-fn load_icon(path: &PathBuf) -> Result<Icon> {
-    let mut reader = png::Decoder::new(io::BufReader::new(File::open(path)?)).read_info()?;
+/// Orither's own, for the phone's screen. Windows shows a blank one where a window has none.
+const OWN_ICON: &[u8] = include_bytes!("../../../desktop/src-tauri/icons/128x128.png");
+
+fn load_icon(path: Option<&Path>) -> Result<Icon> {
+    match path {
+        Some(path) => read_icon(io::BufReader::new(File::open(path)?)),
+        None => read_icon(io::Cursor::new(OWN_ICON)),
+    }
+}
+
+fn read_icon(png: impl io::BufRead + io::Seek) -> Result<Icon> {
+    let mut reader = png::Decoder::new(png).read_info()?;
     let mut pixels = vec![0; reader.output_buffer_size().context("icon too large")?];
     let info = reader.next_frame(&mut pixels)?;
     pixels.truncate(info.buffer_size());
@@ -165,6 +191,8 @@ struct Viewer {
     video: (u32, u32),
     fitted: bool,
     resize_at: Option<Instant>,
+    /// Whether the phone is out of reach. Nothing said meanwhile is for the capture that comes next.
+    lost: bool,
     failure: Option<anyhow::Error>,
     drawing: Drawing,
 }
@@ -176,6 +204,9 @@ impl Viewer {
     }
 
     fn send(&self, messages: Vec<Vec<u8>>) {
+        if self.lost {
+            return;
+        }
         for message in messages {
             let _ = self.control.send(message);
         }
@@ -184,16 +215,23 @@ impl Viewer {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let size = if self.options.flex { FLEX_START_SIZE } else { START_SIZE };
         let mut attributes = Window::default_attributes().with_title(&self.options.title).with_inner_size(size);
-        if let Some(icon) = &self.options.icon {
-            let icon = load_icon(icon).ok();
-            // Windows shows the big icon in Alt+Tab, where the small one would be blurred up to size.
-            #[cfg(windows)]
-            {
-                use winit::platform::windows::WindowAttributesExtWindows;
-                attributes = attributes.with_taskbar_icon(icon.clone());
-            }
-            attributes = attributes.with_window_icon(icon);
+        // Windows shows it once it is in its place, and elsewhere the desktop places it by its size.
+        #[cfg(windows)]
+        {
+            attributes = attributes.with_visible(false);
         }
+        #[cfg(not(windows))]
+        {
+            attributes = attributes.with_inner_size(self.start_size(event_loop, size));
+        }
+        let icon = load_icon(self.options.icon.as_deref()).ok();
+        // Windows shows the big icon in Alt+Tab, where the small one would be blurred up to size.
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attributes = attributes.with_taskbar_icon(icon.clone());
+        }
+        attributes = attributes.with_window_icon(icon);
         #[cfg(target_os = "linux")]
         {
             use winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
@@ -202,14 +240,85 @@ impl Viewer {
             attributes = WindowAttributesExtX11::with_name(attributes, name, name);
         }
         let window = Arc::new(event_loop.create_window(attributes).context("opening the window")?);
+        #[cfg(windows)]
+        {
+            let wanted: PhysicalSize<f64> = size.to_physical(window.scale_factor());
+            self.settle(&window, (wanted.width, wanted.height));
+            window.set_visible(true);
+        }
+        // Before the first size, as the screen's scale decides how large Android draws the app.
+        if self.options.flex {
+            self.send(vec![control::screen_scale(window.scale_factor())]);
+        }
         self.renderer = Some(Renderer::new(window.clone())?);
         self.window = Some(window);
         Ok(())
     }
 
+    /// `wanted` within `room`. A phone keeps its shape, and an app takes any.
+    fn sized(&self, wanted: (f64, f64), room: (u32, u32)) -> (u32, u32) {
+        if self.options.flex { place::cut(wanted, room) } else { place::shaped(wanted, room) }
+    }
+
+    /// The size to open at on the smallest of the screens, since nothing says yet on which.
+    #[cfg(not(windows))]
+    fn start_size(&self, event_loop: &ActiveEventLoop, wanted: LogicalSize<u32>) -> LogicalSize<u32> {
+        let rooms = event_loop.available_monitors().map(|screen| screen.size().to_logical::<f64>(screen.scale_factor()));
+        let Some(room) = rooms.filter(|room| room.height >= 1.0).min_by(|a, b| a.height.total_cmp(&b.height)) else { return wanted };
+        let room = ((room.width * SHARE_OF_SCREEN) as u32, (room.height * SHARE_OF_SCREEN) as u32);
+        self.sized((wanted.width.into(), wanted.height.into()), room).into()
+    }
+
+    /// Makes the window as large as `wanted`, as far as its screen has room for all of it, and
+    /// moves it in where it would reach under the taskbar or past the screen's edge.
+    #[cfg(windows)]
+    fn settle(&mut self, window: &Window, wanted: (f64, f64)) {
+        let (outer, inner) = (window.outer_size(), window.inner_size());
+        let frame = (outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height));
+        let Some(area) = window.current_monitor().and_then(|screen| place::work_area(&screen)) else { return };
+        let (width, height) = self.sized(wanted, area.inside(frame));
+        self.ask_size(window, PhysicalSize::new(width, height));
+        if let Ok(at) = window.outer_position() {
+            let held = area.hold((at.x, at.y), (width + frame.0, height + frame.1));
+            if held != (at.x, at.y) {
+                window.set_outer_position(winit::dpi::PhysicalPosition::new(held.0, held.1));
+            }
+        }
+    }
+
+    /// Where the desktop places windows, only the size is asked for.
+    #[cfg(not(windows))]
+    fn settle(&mut self, window: &Window, wanted: (f64, f64)) {
+        let screen = window.current_monitor().map(|screen| screen.size());
+        let share = |side: u32| (f64::from(side) * SHARE_OF_SCREEN) as u32;
+        let room = screen.map_or((u32::MAX, u32::MAX), |screen| (share(screen.width), share(screen.height)));
+        let (width, height) = self.sized(wanted, room);
+        self.ask_size(window, PhysicalSize::new(width, height));
+    }
+
+    /// Where the window itself decides its size, as on Wayland, it has it at once, and no event says so.
+    fn ask_size(&mut self, window: &Window, size: PhysicalSize<u32>) {
+        if let Some(size) = window.request_inner_size(size) {
+            self.resized(size);
+        }
+    }
+
+    /// Draws at the window's new size from here on.
+    fn resized(&mut self, size: PhysicalSize<u32>) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resize(size);
+        }
+        if self.options.flex {
+            self.resize_at = Some(Instant::now() + RESIZE_SETTLES);
+        }
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
     /// Gives a mirrored phone a window of its own shape, once, at a sensible size.
     fn fit_window(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(window) = &self.window else { return };
+        let Some(window) = self.window.clone() else { return };
         if self.fitted || self.options.flex || self.video.1 == 0 {
             return;
         }
@@ -218,7 +327,19 @@ impl Viewer {
         let room = screen.map_or(1000, |screen| screen.size().height);
         let height = f64::from(room) * SHARE_OF_SCREEN;
         let width = height * f64::from(self.video.0) / f64::from(self.video.1);
-        let _ = window.request_inner_size(PhysicalSize::new(width as u32, height as u32));
+        self.settle(&window, (width, height));
+    }
+
+    /// The phone went out of reach, or is back.
+    fn set_lost(&mut self, lost: bool) {
+        self.lost = lost;
+        // The new capture has the size that the window had at first.
+        if !lost && self.options.flex {
+            self.resize_at = Some(Instant::now());
+        }
+        let Some(window) = &self.window else { return };
+        window.set_title(&if lost { format!("{} · Reconnecting…", self.options.title) } else { self.options.title.clone() });
+        window.request_redraw();
     }
 
     fn draw(&mut self) {
@@ -229,7 +350,7 @@ impl Viewer {
         if let Some(frame) = &fresh {
             renderer.upload(frame);
         }
-        if let Err(err) = renderer.draw(viewport) {
+        if let Err(err) = renderer.draw(viewport, self.lost) {
             self.failure = Some(err);
         }
         if fresh.is_some() {
@@ -259,6 +380,8 @@ impl ApplicationHandler<Wake> for Viewer {
                 self.video = (width, height);
                 self.fit_window(event_loop);
             }
+            Wake::Lost => self.set_lost(true),
+            Wake::Back => self.set_lost(false),
             Wake::Ended => event_loop.exit(),
         }
     }
@@ -268,17 +391,7 @@ impl ApplicationHandler<Wake> for Viewer {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => self.draw(),
-            WindowEvent::Resized(size) => {
-                if let Some(renderer) = &mut self.renderer {
-                    renderer.resize(size);
-                }
-                if self.options.flex {
-                    self.resize_at = Some(Instant::now() + RESIZE_SETTLES);
-                }
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
-            }
+            WindowEvent::Resized(size) => self.resized(size),
             WindowEvent::ModifiersChanged(modifiers) => self.input.modifiers(modifiers.state()),
             WindowEvent::CursorMoved { position, .. } => {
                 let messages = self.input.moved(position.x, position.y, viewport);
@@ -305,10 +418,15 @@ impl ApplicationHandler<Wake> for Viewer {
         }
         self.resize_at = None;
         if let Some(window) = &self.window {
-            let size = window.inner_size();
-            self.send(vec![control::resize_display(size.width as u16, size.height as u16)]);
+            self.send(sized(window.inner_size()).into_iter().collect());
         }
     }
+}
+
+/// What tells the phone that an app's display is to have the window's size. Windows gives a minimised window none,
+/// and a display without a size would end the capture: the app keeps the one it has until the window is back.
+fn sized(window: PhysicalSize<u32>) -> Option<Vec<u8>> {
+    (window.width > 0 && window.height > 0).then(|| control::resize_display(window.width as u16, window.height as u16))
 }
 
 /// Shows the video from stdin until it ends or the user closes the window.
@@ -340,6 +458,7 @@ pub fn run(options: Options) -> Result<()> {
         video: (0, 0),
         fitted: false,
         resize_at: None,
+        lost: false,
         failure: None,
         drawing: Drawing::new(),
     };
@@ -379,5 +498,16 @@ mod tests {
         assert_eq!((back.title.as_str(), back.app_id.as_str()), ("Maps", "orither-maps"));
         assert!(back.icon.is_none() && back.flex);
         assert_eq!(back.bit_rate, 6_000_000);
+    }
+
+    #[test]
+    fn a_minimised_window_asks_for_no_display_without_a_size() {
+        assert_eq!(sized(PhysicalSize::new(1100, 720)), Some(control::resize_display(1100, 720)));
+        assert_eq!(sized(PhysicalSize::new(0, 0)), None);
+    }
+
+    #[test]
+    fn a_window_without_an_app_shows_orithers_icon() {
+        assert!(load_icon(None).is_ok());
     }
 }

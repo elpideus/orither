@@ -77,6 +77,8 @@ pub struct Started {
 pub enum Failure {
     /// The user said no in the desktop's dialog.
     Refused,
+    /// No answer came, as when nobody saw the desktop's dialog.
+    Unanswered,
     /// The desktop has no VIRTUAL source or no RemoteDesktop portal.
     Unsupported,
     /// The desktop has no ScreenCast portal that shares monitors.
@@ -87,6 +89,7 @@ impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Failure::Refused => "the desktop's user refused",
+            Failure::Unanswered => "no answer came",
             Failure::Unsupported => "the desktop cannot make a virtual monitor",
             Failure::NoScreens => "the desktop cannot share its screens",
         })
@@ -199,7 +202,7 @@ impl Portal {
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                bail!("{method}: no answer within {within:?}");
+                return Err(anyhow!(Failure::Unanswered).context(format!("{method} within {within:?}")));
             }
             self.bus.process(left.min(Duration::from_millis(100)))?;
         }

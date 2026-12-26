@@ -1,12 +1,12 @@
 package dev.orither.feature.input
 
 /**
- * Ctrl, Alt and Super on the phone's own row of keys, held the way a keyboard's are: what a
+ * Ctrl, Shift, Alt and Super on the phone's own row of keys, held the way a keyboard's are: what a
  * finger holds is held on the computer, and comes up when the finger lifts.
  *
  * - Super goes down the moment it is touched, so a tap is a press and a release, which opens
  *   the start menu or the launcher, and holding it while typing or clicking is a shortcut.
- * - Ctrl and Alt go down as soon as anything else goes out while they are held: a key, text,
+ * - The others go down as soon as anything else goes out while they are held: a key, text,
  *   a click, motion. A quick tap with nothing else is not sent at all and only arms the key
  *   for the next one, as Shift does on a phone keyboard ([tap]). Held longer alone, they are
  *   pressed and released when let go, as a keyboard's would be.

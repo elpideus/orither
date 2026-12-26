@@ -4,23 +4,31 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** The app's connection to the engine process. */
 class EngineClient(context: Context) {
     private val apk = context.packageCodePath
-    private val secret = loadSecret(context.filesDir.resolve("engine.secret"))
+    private val secret = Handshake.secret(context.filesDir.resolve("engine.secret"))
 
     /**
      * The shell command that starts the engine, to run over adb. It first ends any
@@ -135,9 +143,9 @@ class EngineClient(context: Context) {
         request(JSONObject().put("op", "newest-text")).getLong("id")
     }
 
-    /** The texts received after the one with id [after], oldest first. */
-    suspend fun textsSince(after: Long): JSONArray = withContext(Dispatchers.IO) {
-        request(JSONObject().put("op", "texts-since").put("after", after)).getJSONArray("texts")
+    /** The `texts` received after the one with id [after], oldest first, and the ids of all that are `unread`. */
+    suspend fun textsSince(after: Long): JSONObject = withContext(Dispatchers.IO) {
+        request(JSONObject().put("op", "texts-since").put("after", after)).getJSONObject("since")
     }
 
     /** The bytes behind a content URI the app itself may not open. */
@@ -158,25 +166,51 @@ class EngineClient(context: Context) {
     private suspend fun launchClosing(socket: Socket): DisposableHandle =
         currentCoroutineContext().job.invokeOnCompletion(onCancelling = true) { socket.close() }
 
-    /** Starts a capture with scrcpy [options] and returns its session id. */
-    suspend fun capture(options: List<String>, channels: Int): String = withContext(Dispatchers.IO) {
-        request(
-            JSONObject()
-                .put("op", "capture")
-                .put("apk", apk)
-                .put("options", JSONArray(options))
-                .put("channels", channels),
-        ).getString("session")
-    }
-
-    suspend fun stop(session: String) = withContext(Dispatchers.IO) {
-        request(JSONObject().put("op", "stop").put("session", session))
-        Unit
+    /**
+     * Captures as [session], a name from [newCapture], with scrcpy [options], until it is cancelled or
+     * scrcpy ends, and returns only once scrcpy is gone. [begun] says that its channels are there. The
+     * engine ends scrcpy as soon as this connection goes, so no capture outlives this app either.
+     */
+    suspend fun capture(session: String, options: List<String>, channels: Int, begun: () -> Unit) = withContext(Dispatchers.IO) {
+        open().use { socket ->
+            val gone = CompletableDeferred<Unit>()
+            val holding = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    // Only this direction, as the other one says when scrcpy is gone.
+                    runCatching { socket.shutdownOutput() }
+                    withContext(NonCancellable) { withTimeoutOrNull(GONE_WITHIN_MS) { gone.await() } }
+                    socket.close()
+                }
+            }
+            try {
+                val request = JSONObject().put("op", "capture").put("session", session).put("apk", apk)
+                    .put("options", JSONArray(options)).put("channels", channels)
+                Protocol.write(socket.getOutputStream(), request)
+                checked(Protocol.read(socket.getInputStream()))
+                begun()
+                socket.soTimeout = 0
+                runCatching { while (socket.getInputStream().read() >= 0) { /* nothing ever comes */ } }
+            } finally {
+                gone.complete(Unit)
+                holding.cancel()
+            }
+        }
     }
 
     /** Whether the phone takes a computer's touches, as the engine knows it: see its `touch`. */
     suspend fun touch(): JSONObject = withContext(Dispatchers.IO) {
         request(JSONObject().put("op", "touch"))
+    }
+
+    /**
+     * Whether the person allowed Wireless debugging for good on the Wi-Fi the phone is on, which
+     * only the shell may read. Null when the phone does not say, as off Wi-Fi.
+     */
+    suspend fun allowsHere(): Boolean? = withContext(Dispatchers.IO) {
+        val answer = request(JSONObject().put("op", "network"))
+        if (answer.has("allowed")) answer.getBoolean("allowed") else null
     }
 
     /** The app in front on the phone's own screen, or null for the home screen and the like. */
@@ -189,6 +223,11 @@ class EngineClient(context: Context) {
     suspend fun move(session: String, task: Int) = withContext(Dispatchers.IO) {
         request(JSONObject().put("op", "move").put("session", session).put("task", task))
         Unit
+    }
+
+    /** Whether [app] is on the display that capture [session] made. */
+    suspend fun shows(session: String, app: String): Boolean = withContext(Dispatchers.IO) {
+        request(JSONObject().put("op", "shows").put("session", session).put("package", app)).getBoolean("shows")
     }
 
     /** Closes the notification shade, which an app may no longer do for itself. */
@@ -242,7 +281,11 @@ class EngineClient(context: Context) {
     private fun open(): Socket {
         val socket = Socket()
         try {
-            socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), Protocol.PORT), CONNECT_WITHIN_MS)
+            try {
+                socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), Protocol.PORT), CONNECT_WITHIN_MS)
+            } catch (refused: IOException) {
+                throw EngineGone(refused)
+            }
             socket.tcpNoDelay = true
             socket.soTimeout = HELLO_WITHIN_MS
             check(Handshake.asApp(socket, secret)) { "something else is using the engine's port" }
@@ -258,11 +301,6 @@ class EngineClient(context: Context) {
         check(!reply.has("error")) { reply.getString("error") }
         return reply
     }
-
-    private fun loadSecret(file: File): ByteArray {
-        if (file.exists()) return file.readBytes()
-        return Handshake.nonce().also(file::writeBytes)
-    }
 }
 
 private const val WORK_DIR = "/data/local/tmp/orither"
@@ -270,9 +308,17 @@ private const val CONNECT_WITHIN_MS = 2_000
 private const val HELLO_WITHIN_MS = 5_000
 /** Long enough for the slowest operation, a capture making its display or a phone full of texts. */
 private const val ANSWER_WITHIN_MS = 60_000
+/** How long scrcpy may take to end. */
+private const val GONE_WITHIN_MS = 3_000L
 /** Installing takes Play Protect's look and a dex compile, which on a slow phone is minutes. */
 private const val INSTALL_WITHIN_MS = 300_000
 private const val BUFFER = 64 * 1024
+
+/** A name for a capture, in the form scrcpy takes. */
+internal fun newCapture() = "%08x".format(Random.nextInt(Int.MAX_VALUE))
+
+/** The engine does not run. `Features` puts that into words for the person at the computer. */
+class EngineGone(cause: Throwable) : IOException("This phone can't do that right now", cause)
 
 /** An app as it runs on the phone, in the task that holds its screens. */
 data class RunningApp(val task: Int, val packageName: String)

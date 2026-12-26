@@ -182,8 +182,27 @@ impl Carry {
     }
 }
 
+/// A pixel on the desktop that starts at `start` and is `length` long, as an absolute mouse
+/// event says it: in 65536ths of the desktop, which Windows rounds down to the pixel again.
+pub fn absolute(pixel: i32, start: i32, length: i32) -> i32 {
+    let length = i64::from(length.max(1));
+    let pixel = i64::from(pixel - start).clamp(0, length - 1);
+    ((pixel * 65536 + length - 1) / length) as i32
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn absolute_places_come_back_as_the_same_pixel() {
+        for (start, length) in [(0, 1366), (0, 1920), (-2560, 6400), (-1080, 3000)] {
+            for pixel in start..start + length {
+                let said = i64::from(absolute(pixel, start, length));
+                assert_eq!((said * i64::from(length) / 65536) as i32 + start, pixel);
+            }
+        }
+        assert_eq!((absolute(-5, 0, 1920), absolute(5000, 0, 1920)), (0, absolute(1919, 0, 1920)));
+    }
 
     #[test]
     fn plus_zooms_in_and_minus_out() {

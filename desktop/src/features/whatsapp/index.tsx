@@ -1,17 +1,15 @@
-import { Download, MessageCircle, RotateCw, TriangleAlert } from "lucide-react";
+import { MessageCircle, RotateCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 import type { Feature } from "../../core/feature";
-import { announce } from "../../core/island";
 import { call, useNotice } from "../../core/link";
 import { useNav } from "../../core/nav";
+import { Back } from "../../ui/Back";
 import { Button, Empty } from "../../ui/kit";
-import { useClient, wantChat } from "./client";
-import { NativePage } from "./Native";
+import { choose, useClient, wantChat, type Client } from "./client";
+import { NativePage } from "./native/Page";
 import { useWeb } from "./shared";
 import "./whatsapp.css";
-
-const SAVED_LASTS = 6_000;
 
 /** Where WhatsApp Web's view goes, in the window's pixels. */
 interface Place {
@@ -97,14 +95,29 @@ function usePlacement(slot: RefObject<HTMLElement | null>, on: boolean): string 
 
 const NOT_AFFILIATED = "This is WhatsApp Web, from WhatsApp itself. Orither is not affiliated with WhatsApp.";
 
-/** WhatsApp Web, or Orither's own client once the person chose it in Settings. */
+/** Orither's own client, or WhatsApp Web for who chose it. */
 function Page() {
   const client = useClient();
   if (!client) return <section className="pane whatsapp-page" />;
-  return client.mode === "native" ? <NativePage client={client} /> : <WebPage />;
+  return client.mode === "native" ? <NativePage client={client} /> : <WebPage client={client} />;
 }
 
-function WebPage() {
+/** The line over WhatsApp Web, which is drawn over the window: the way back, and to Orither's own client. */
+function Bar({ client }: { client: Client }) {
+  return (
+    <div className="whatsapp-bar">
+      <Back />
+      <span>WhatsApp Web</span>
+      {!client.missing && (
+        <Button kind="quiet" onClick={() => void choose("native")}>
+          Use Orither's own WhatsApp
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function WebPage({ client }: { client: Client }) {
   const web = useWeb();
   const slot = useRef<HTMLDivElement>(null);
   const built = web !== undefined && web.state !== "unsupported";
@@ -113,6 +126,7 @@ function WebPage() {
   if (web?.state === "unsupported") {
     return (
       <section className="pane whatsapp-page">
+        <Bar client={client} />
         <Empty icon={MessageCircle} title="Not on this computer yet">
           <p>WhatsApp Web is built into Orither on Linux and Windows for now. New chats still show on the home page.</p>
         </Empty>
@@ -123,6 +137,7 @@ function WebPage() {
   const state = error !== undefined ? "failed" : web?.state === "open" ? "open" : "opening";
   return (
     <section className="pane whatsapp-page">
+      <Bar client={client} />
       <div className="whatsapp-web" data-state={state} ref={slot}>
         {state === "failed" ? (
           <Empty icon={TriangleAlert} title="WhatsApp Web didn't load">
@@ -147,7 +162,7 @@ function WebPage() {
   );
 }
 
-/** Opens the page for a notification's click, on its chat, and tells of saved downloads. */
+/** Opens the page for a notification's click, on its chat. */
 function Ambient() {
   const { go } = useNav();
   useNotice("whatsapp", "show", () => go("whatsapp"), { everyPhone: true });
@@ -155,16 +170,6 @@ function Ambient() {
     wantChat(chat);
     go("whatsapp");
   });
-  useNotice<{ name: string; path: string }>("whatsapp", "saved", ({ name, path }) =>
-    announce({
-      id: `whatsapp-${path}`,
-      icon: Download,
-      title: name,
-      detail: "Saved in Downloads",
-      action: { label: "Show", run: () => void call("whatsapp", "reveal", { path }) },
-      lasts: SAVED_LASTS,
-    }),
-  );
   return null;
 }
 

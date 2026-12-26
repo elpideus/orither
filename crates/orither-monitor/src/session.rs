@@ -2,31 +2,28 @@
 //! which also owns libei, and a capture thread per video stream.
 //!
 //! The portal and libei are blocking, and the link is async: [`Monitor`] takes orders over
-//! a channel, and [`send_video`] bridges the capture to [`orither_link::video`]'s pacer,
-//! whose hooks ([`Sending`]) make key frames and drive the bit rate.
+//! a channel, and [`crate::video`] sends what the capture makes.
 
 use std::{
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
     thread,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context as _, Result, anyhow};
-use orither_link::{
-    Duplex,
-    rate::BitRate,
-    video::{self, Sending},
-};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::{
-    capture::{Capture, Encoder, Frame, Settings},
+    capture::{Capture, Encoder, Settings},
     input::{Eis, Gesture, Region},
     kscreen,
     portal::{Options as PortalOptions, Portal, Started},
     record::{Action, Record, Translate},
     sidecar::{Failure, Sidecar},
+    video::{Control, Frame, Picture, Video},
 };
+
+/// How long after a capture's end the phone may still turn out to have left.
+const LEAVING: Duration = Duration::from_secs(1);
 
 pub struct Options {
     pub app_id: Option<String>,
@@ -42,18 +39,6 @@ pub struct Opened {
     pub name: String,
     /// Save it: the next start uses it to skip the dialog, once.
     pub restore_token: Option<String>,
-}
-
-/// The pictures a phone asks for.
-#[derive(Clone, Copy, Debug)]
-pub struct Picture {
-    /// The size, which a virtual monitor takes on. 0 by 0 is the stream's own size.
-    pub width: u32,
-    pub height: u32,
-    pub fps: u32,
-    pub kbps: u32,
-    /// None tries each encoder in turn.
-    pub encoder: Option<Encoder>,
 }
 
 enum Order {
@@ -157,7 +142,7 @@ fn run(portal: &Portal, started: &Started, mut eis: Option<Eis>, orders: &Receiv
                 };
                 let video = portal.pipewire(&started.session).and_then(|fd| Video::start(fd, stream.node, stream.serial, picture));
                 if let Ok(video) = &video {
-                    shown = Some(Shown { steer: video.control.clone(), size: (video.width, video.height), since: Instant::now() });
+                    shown = Some(Shown { steer: video.steering(), size: (video.width, video.height), since: Instant::now() });
                     if !std::mem::replace(&mut offered, true) {
                         let (name, own, native) = (name.clone(), own.clone(), (video.width, video.height));
                         let ready = move || drop(own.send(Order::Settled));
@@ -257,22 +242,6 @@ fn act(eis: &mut Eis, action: Action) {
     }
 }
 
-pub(crate) enum Control {
-    KeyFrame,
-    Kbps(u32),
-    /// Capture at this size from now on.
-    Resize(u32, u32),
-}
-
-/// Encoded pictures of the monitor, from a thread of its own, and a way to steer the encoder.
-pub struct Video {
-    frames: Receiver<Frame>,
-    control: Sender<Control>,
-    pub encoder: Encoder,
-    pub width: u32,
-    pub height: u32,
-}
-
 impl Video {
     /// Starts the pictures: in a program of its own when this Orither runs from an AppImage
     /// ([`crate::sidecar`]), here otherwise.
@@ -298,16 +267,12 @@ impl Video {
                     return;
                 }
             }
-            pump(capture, || controls.try_recv().ok(), |frame| frames_in.send(frame).is_ok());
+            pump(capture, || controls.try_recv(), |frame| frames_in.send(frame).is_ok());
         })?;
         let (encoder, (width, height)) = told.recv().map_err(|_| anyhow!("the capture did not start"))??;
-        Ok(Self { frames, control, encoder, width, height })
+        Ok(Self::from_parts(frames, control, encoder, (width, height)))
     }
 
-    /// A video whose pictures come from elsewhere, such as the capture helper.
-    pub(crate) fn from_parts(frames: Receiver<Frame>, control: Sender<Control>, encoder: Encoder, (width, height): (u32, u32)) -> Self {
-        Self { frames, control, encoder, width, height }
-    }
 }
 
 /// Starts the capture and learns its size: as asked, or else the first picture's, which it
@@ -319,20 +284,26 @@ pub(crate) fn open_capture(pipewire: std::os::fd::OwnedFd, node: u32, serial: Op
     Ok((capture, first, size))
 }
 
-/// Hands each picture to `deliver` until it says no more or the capture ends, doing what
-/// `next_control` asks on the way.
-pub(crate) fn pump(mut capture: Capture, mut next_control: impl FnMut() -> Option<Control>, mut deliver: impl FnMut(Frame) -> bool) {
+/// Hands each picture to `deliver` until it says no more, nobody is left to steer the capture
+/// or it ends by itself, doing what `next_control` asks on the way.
+pub(crate) fn pump(
+    mut capture: Capture,
+    mut next_control: impl FnMut() -> Result<Control, TryRecvError>,
+    mut deliver: impl FnMut(Frame) -> bool,
+) {
     loop {
-        while let Some(control) = next_control() {
-            match control {
-                Control::KeyFrame => capture.key_frame(),
-                Control::Kbps(kbps) => capture.set_kbps(kbps),
-                Control::Resize(width, height) => {
+        loop {
+            match next_control() {
+                Ok(Control::KeyFrame) => capture.key_frame(),
+                Ok(Control::Kbps(kbps)) => capture.set_kbps(kbps),
+                Ok(Control::Resize(width, height)) => {
                     if let Err(err) = capture.resize(width, height) {
                         tracing::warn!("the monitor's pictures could not change size: {err:#}");
                         return;
                     }
                 }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return,
             }
         }
         match capture.next(Duration::from_millis(50)) {
@@ -343,31 +314,26 @@ pub(crate) fn pump(mut capture: Capture, mut next_control: impl FnMut() -> Optio
             }
             Ok(None) => {}
             Err(err) => {
-                tracing::warn!("the monitor's pictures stopped: {err:#}");
+                // A monitor that closes takes its pictures along, often before word of it comes here.
+                if !let_go(next_control, LEAVING) {
+                    tracing::warn!("the monitor's pictures stopped: {err:#}");
+                }
                 return;
             }
         }
     }
 }
 
-impl Video {
-    /// Takes the pictures for `within`, for tools that only count them: packets, bytes and
-    /// key frames.
-    pub fn drain(&self, within: Duration) -> (u64, u64, u64) {
-        let until = Instant::now() + within;
-        let (mut packets, mut bytes, mut keys) = (0, 0, 0);
-        while let Some(left) = until.checked_duration_since(Instant::now()) {
-            match self.frames.recv_timeout(left) {
-                Ok(frame) => {
-                    packets += 1;
-                    bytes += frame.data.len() as u64;
-                    keys += u64::from(frame.key && !frame.config);
-                }
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => break,
-            }
+/// Whether nobody is left to steer the capture, now or `within` a moment, whatever is still asked of it.
+fn let_go(mut next_control: impl FnMut() -> Result<Control, TryRecvError>, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    loop {
+        match next_control() {
+            Ok(_) => {}
+            Err(TryRecvError::Disconnected) => return true,
+            Err(TryRecvError::Empty) if Instant::now() >= until => return false,
+            Err(TryRecvError::Empty) => thread::sleep(Duration::from_millis(10)),
         }
-        (packets, bytes, keys)
     }
 }
 
@@ -414,85 +380,23 @@ fn start_capture(pipewire: std::os::fd::OwnedFd, node: u32, serial: Option<u64>,
     Err(last)
 }
 
-/// Tells the encoder what the pacer saw: key frames at once when it skips, and a bit rate
-/// that follows the link.
-struct Steer {
-    control: Sender<Control>,
-    rate: Option<BitRate>,
-}
-
-impl Sending for Steer {
-    fn key_frame(&mut self) {
-        let _ = self.control.send(Control::KeyFrame);
-    }
-
-    fn dropped(&mut self) {
-        if let Some(bps) = self.rate.as_mut().and_then(|rate| rate.dropped(Instant::now())) {
-            tracing::debug!("monitor: {} kbit/s after a drop", bps / 1000);
-            let _ = self.control.send(Control::Kbps(bps / 1000));
-        }
-    }
-
-    fn confirmed(&mut self, late: Duration) {
-        if let Some(bps) = self.rate.as_mut().and_then(|rate| rate.arrived(late, Instant::now())) {
-            tracing::debug!("monitor: {} kbit/s for how pictures arrive", bps / 1000);
-            let _ = self.control.send(Control::Kbps(bps / 1000));
-        }
-    }
-}
-
-/// Sends the monitor's pictures over `stream`, paced, until either side stops: the codec
-/// id, the size, then a config packet and a picture per frame, in scrcpy's framing. `top`
-/// is the route's bit rate in bits a second, which the encoder started at.
-pub async fn send_video(video: Video, stream: Duplex, top: u32) -> Result<()> {
-    let Duplex { mut send, recv } = stream;
-    send_video_over(video, &mut send, recv, top).await?;
-    send.finish()?;
-    Ok(())
-}
-
-/// [`send_video`] over any pair of streams, such as a pipe that stands for the link.
-pub async fn send_video_over(
-    video: Video,
-    send: &mut (impl AsyncWrite + Unpin),
-    confirmations: impl AsyncRead + Unpin,
-    top: u32,
-) -> Result<()> {
-    let Video { frames, control, width, height, .. } = video;
-    let (mut into_pacer, from_capture) = tokio::io::duplex(1 << 20);
-    let (packets, mut queued) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
-    // The capture's channel is blocking; this thread only moves packets across.
-    thread::spawn(move || {
-        while let Ok(frame) = frames.recv() {
-            // A new size goes first, for the phone to start its decoder again.
-            if let Some((width, height)) = frame.size
-                && packets.send(video::session(width, height).to_vec()).is_err()
-            {
-                return;
-            }
-            if packets.send(video::packet(frame.config, frame.key, frame.pts, &frame.data)).is_err() {
-                return;
-            }
-        }
-    });
-    let feeding = async move {
-        into_pacer.write_all(&video::H264).await?;
-        into_pacer.write_all(&video::session(width, height)).await?;
-        while let Some(packet) = queued.recv().await {
-            into_pacer.write_all(&packet).await?;
-        }
-        anyhow::Ok(())
-    };
-    let steer = Steer { control, rate: BitRate::new(top, Instant::now()) };
-    tokio::select! {
-        fed = feeding => fed,
-        sent = video::pace_over(from_capture, send, confirmations, steer) => sent,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_capture_is_let_go_once_nobody_steers_it() {
+        let (steer, controls) = mpsc::channel();
+        steer.send(Control::KeyFrame).unwrap();
+        assert!(!let_go(|| controls.try_recv(), Duration::ZERO));
+        // The phone leaves a moment after the pictures ended.
+        let leaving = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(30));
+            steer.send(Control::Kbps(800)).unwrap();
+        });
+        assert!(let_go(|| controls.try_recv(), Duration::from_secs(10)));
+        leaving.join().unwrap();
+    }
 
     #[test]
     fn without_kde_a_region_turned_the_other_way_turns_the_pictures() {

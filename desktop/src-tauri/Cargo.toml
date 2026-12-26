@@ -14,9 +14,16 @@ path = "src/lib.rs"
 
 [features]
 default = ["monitor"]
-# The Wireless Monitor and the computer's screens on the phone (docs/wireless-monitor.md), on
-# Linux: they need GStreamer's development files to build.
+# The Wireless Monitor, on Linux, and the computer's screens on the phone, on Linux and Windows
+# (docs/wireless-monitor.md). On Linux they need GStreamer's development files to build.
 monitor = ["dep:orither-monitor"]
+# For test builds only, never a release: Windows takes the phones on USB from the folder that
+# ORITHER_TEST_USB names, as Linux does, for a test machine that no phone can be plugged into.
+test-usb = []
+
+[lints.clippy]
+# A feature's `new` gives it as `Arc<dyn Feature>`, which is all that anybody holds of it.
+new_ret_no_self = "allow"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -25,11 +32,17 @@ tauri-build = { version = "2", features = [] }
 anyhow.workspace = true
 arboard = { version = "3.7", features = ["wayland-data-control"] }
 async-trait.workspace = true
+base64 = "0.22"
 blake3.workspace = true
 gethostname = "1"
+# Pictures of any kind: those chosen for a phone, and on Windows the clipboard's.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+# Voice messages for WhatsApp: Opus in Ogg. Pure Rust, BSD-3-Clause.
+opus-pure = "0.2"
 orither-link.workspace = true
 orither-viewer = { path = "../../crates/orither-viewer" }
 png = "0.18"
+rand.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 semver = "1"
@@ -48,35 +61,68 @@ tokio-util = { version = "0.7", features = ["io"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 orither-monitor = { path = "../../crates/orither-monitor", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 bluer = { version = "0.17", features = ["l2cap", "rfcomm"] }
 dbus = "0.9"
 gtk = "0.18"
 libc = "0.2"
 webkit2gtk = { version = "2.0", features = ["v2_40"] }
+wl-clipboard-rs = "0.9"
+x11rb = "0.13"
 xkeysym = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+clipboard-win = "5"
+orither-camera = { path = "../../crates/orither-camera" }
 webview2-com = "0.39"
+# What #[implement] writes names it.
+windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
+    "Devices_Enumeration",
     "UI_Notifications",
+    "Win32_UI_Notifications",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Devices_Properties",
     "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_NetworkManagement_WindowsFirewall",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_EnhancedStorage",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Environment",
     "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
-windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_WindowsAndMessaging",
+] }
 winreg = "0.56"

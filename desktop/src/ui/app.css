@@ -1,58 +1,76 @@
-/* Orither's tokens. The seven colours at the top come from the desktop (see
-   core/theme.ts); everything else is derived from them, so a light or dark
-   desktop, and any accent, give a consistent window. */
+/* Orither's tokens. The layers and the readable colours on them come from the desktop's scheme through
+   core/palette.ts, which sets them here; what is below is Orither's own look, for a desktop that
+   reports none. Each layer is a little lighter than the one it lies on, and its edge tells it apart. */
 :root {
+  /* The window. Pages lie on it directly. */
   --bg: #171717;
+  /* The columns beside a page. */
   --surface: #1c1c1c;
+  /* Groups of settings, cards, bubbles. */
+  --group: #202020;
+  /* Buttons, fields, choices. */
   --surface-2: #252525;
+  /* What floats: menus, dialogs, toasts. */
+  --raised: #252525;
+  --hover: #2c2c2c;
+  /* The hover on what floats, whatever that lies at. */
+  --lit: color-mix(in oklab, var(--text) 9%, transparent);
+  --line: #2e2e2e;
+  /* The edge of a control that is told by nothing else, at 3:1. */
+  --edge: #717171;
   --text: #ebebeb;
   --text-dim: #a0a0a0;
   --accent: #3ddc84;
-  --accent-contrast: #05230f;
+  --accent-contrast: #062012;
+  --accent-ink: #3ddc84;
+  --danger: #ef6b6f;
 
-  --line: color-mix(in oklab, var(--text) 9%, transparent);
-  --line-strong: color-mix(in oklab, var(--text) 16%, transparent);
-  --hover: color-mix(in oklab, var(--text) 6%, transparent);
-  --press: color-mix(in oklab, var(--text) 10%, transparent);
-  --raised: color-mix(in oklab, var(--surface-2) 100%, var(--text) 3%);
-  /* A fill that stands out inside a pane, which the desktop's button colour does not always do. */
-  --inset: var(--surface-2);
-  --accent-soft: color-mix(in oklab, var(--accent) 15%, transparent);
-  --accent-ink: color-mix(in oklab, var(--accent) 82%, var(--text));
-  --danger: #e5484d;
-  --danger-soft: color-mix(in oklab, var(--danger) 16%, transparent);
-  --positive: #4cc38a;
-  --shadow-float: 0 1px 0 color-mix(in oklab, var(--text) 6%, transparent) inset, 0 16px 40px rgb(0 0 0 / 0.36), 0 2px 8px rgb(0 0 0 / 0.24);
+  --line-strong: color-mix(in oklab, var(--text) 18%, transparent);
+  --press: color-mix(in oklab, var(--text) 8%, transparent);
+  /* A picture's or a mark's place, on whatever layer it is. */
+  --inset: color-mix(in oklab, var(--text) 10%, transparent);
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 14%, transparent);
+  --danger-fill: #c5383d;
+  --positive: #3ddc84;
+  --shadow-float: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 0.32);
+  --shade: rgb(0 0 0 / 0.44);
 
-  --r-row: 10px;
-  --r-card: 14px;
-  --r-pane: 18px;
+  --gap: 8px;
+  --r-pane: 12px;
+  --r-card: 8px;
+  --r-row: 6px;
+  --r-control: 6px;
 
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --fast: 150ms;
+  /* Sizes are in rem, so everything grows with the desktop's text. */
+  --control: 2rem;
+  /* For linking a phone, in a window with room. */
+  --t-large: 600 1.75rem/1.25 var(--font);
+  --t-title: 600 1.25rem/1.3 var(--font);
+  --t-heading: 600 0.9375rem/1.35 var(--font);
+  --t-small: 0.8125rem;
+  --t-meta: 0.75rem;
+  --font: system-ui, sans-serif;
 
   color-scheme: dark;
-  font: 400 14px/1.45 system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
-  -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;
-  accent-color: var(--accent);
-  caret-color: var(--accent);
+  accent-color: var(--accent-ink);
+  caret-color: var(--accent-ink);
 }
 
 :root[data-scheme="light"] {
-  --inset: color-mix(in oklab, var(--text) 6%, var(--surface));
-  --raised: var(--surface);
-  --line: color-mix(in oklab, var(--text) 11%, transparent);
-  --hover: color-mix(in oklab, var(--text) 5%, transparent);
-  --press: color-mix(in oklab, var(--text) 9%, transparent);
-  --accent-ink: color-mix(in oklab, var(--accent) 70%, var(--text));
-  --danger: #d13438;
-  --positive: #16a34a;
-  --shadow-float: 0 0 0 1px color-mix(in oklab, var(--text) 8%, transparent), 0 16px 40px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.08);
+  --positive: #136f3d;
+  --shadow-float: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 0.14);
+  --shade: rgb(0 0 0 / 0.24);
+}
+
+@media (width < 960px) {
+  :root {
+    --gap: 4px;
+  }
 }
 
 /* Colours swap at once when the desktop's theme changes. */
@@ -78,6 +96,7 @@ body,
 
 body {
   background: var(--bg);
+  font: 400 0.875rem/1.45 var(--font);
 }
 
 button {
@@ -86,7 +105,12 @@ button {
   background: none;
   border: 0;
   padding: 0;
-  cursor: default;
+}
+
+/* The hand is for whatever a click does something on. What a thing is decides it, so nothing sets it for itself. */
+:where(a[href], button, summary, select, input:is([type="button"], [type="checkbox"], [type="radio"], [type="range"]), [role="button"], [role="option"], [role="row"], [role="tab"]):not(:disabled, [aria-disabled="true"]),
+label:has(input:is([type="checkbox"], [type="radio"]):enabled) {
+  cursor: pointer;
 }
 
 input,
@@ -100,9 +124,17 @@ h1,
 h2,
 h3,
 p,
+dl,
+dd,
 ol,
 ul {
   margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  font: var(--t-heading);
 }
 
 ol,
@@ -116,9 +148,13 @@ ul {
   color: var(--text);
 }
 
+:focus {
+  outline: none;
+}
+
 :focus-visible {
-  outline: 2px solid color-mix(in oklab, var(--text) 70%, transparent);
-  outline-offset: 2px;
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 1px;
 }
 
 ::-webkit-scrollbar {
@@ -129,11 +165,11 @@ ul {
 ::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
   border-radius: 12px;
-  background: color-mix(in oklab, var(--text) 18%, transparent) padding-box;
+  background: color-mix(in oklab, var(--text) 20%, transparent) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in oklab, var(--text) 30%, transparent);
+  background-color: color-mix(in oklab, var(--text) 34%, transparent);
 }
 
 ::-webkit-scrollbar-corner {
@@ -147,6 +183,7 @@ ul {
 
 .selectable {
   user-select: text;
+  cursor: text;
 }
 
 .dim {
@@ -157,88 +194,162 @@ ul {
   font-variant-numeric: tabular-nums;
 }
 
+.spacer {
+  flex: 1;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Buttons */
 
 .button {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--r-row);
-  background: var(--press);
+  gap: 7px;
+  min-height: var(--control);
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
   font-weight: 500;
   white-space: nowrap;
   transition:
-    background-color var(--fast) ease,
-    color var(--fast) ease,
+    background-color var(--fast) var(--ease-out),
+    color var(--fast) var(--ease-out),
     transform var(--fast) var(--ease-out);
 }
 
+/* What is pressed gives a little. */
+:is(.button, .select):active:not(:disabled) {
+  transform: scale(var(--give));
+}
+
+.icon-button:active:not(:disabled) > .lucide {
+  transform: scale(0.88);
+}
+
 .button > .lucide:first-child {
-  margin-left: -3px;
+  margin-left: -2px;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--hover);
 }
 
 .button:active:not(:disabled) {
-  transform: scale(0.97);
+  background: var(--group);
+  color: var(--text-dim);
+}
+
+/* The check comes where the sheets were. */
+.copy-icon {
+  display: grid;
+  margin-left: -2px;
+}
+
+.copy-icon > .lucide {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--fast) var(--ease-out),
+    transform var(--move) var(--spring);
+}
+
+.copy-icon > .lucide-check,
+.copy-icon[data-done="true"] > .lucide-copy {
+  opacity: 0;
+  transform: scale(0.5);
+}
+
+.copy-icon[data-done="true"] > .lucide-check {
+  opacity: 1;
+  transform: none;
 }
 
 .button[data-kind="primary"] {
+  border-color: transparent;
   background: var(--accent);
   color: var(--accent-contrast);
 }
 
+.button[data-kind="primary"]:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--accent) 90%, var(--bg));
+}
+
+.button[data-kind="primary"]:active:not(:disabled) {
+  background: color-mix(in oklab, var(--accent) 80%, var(--bg));
+  color: var(--accent-contrast);
+}
+
 .button[data-kind="danger"] {
-  background: var(--danger);
+  border-color: transparent;
+  background: var(--danger-fill);
+  color: #fff;
+}
+
+.button[data-kind="danger"]:is(:hover, :active):not(:disabled) {
+  background: color-mix(in oklab, var(--danger-fill) 90%, #000);
   color: #fff;
 }
 
 .button[data-kind="quiet"] {
+  border-color: transparent;
   background: transparent;
 }
 
+.button[data-kind="quiet"]:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.button[data-kind="quiet"]:active:not(:disabled) {
+  background: var(--press);
+}
+
 .button[data-size="large"] {
-  height: 40px;
-  padding: 0 18px;
-  font-size: 15px;
+  min-height: 2.5rem;
+  padding: 0 17px;
 }
 
-.button:disabled {
-  opacity: 0.45;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .button:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--text) 14%, transparent);
-  }
-  .button[data-kind="primary"]:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--accent) 88%, var(--text));
-  }
-  .button[data-kind="danger"]:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--danger) 88%, #fff);
-  }
-  .button[data-kind="quiet"]:hover:not(:disabled) {
-    background: var(--hover);
-  }
+.button:disabled,
+.icon-button:disabled,
+.toggle:disabled,
+.select:disabled {
+  opacity: 0.5;
 }
 
 .icon-button {
   position: relative;
   display: inline-grid;
+  flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--r-row);
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--r-control);
   color: var(--text-dim);
   transition:
-    background-color var(--fast) ease,
-    color var(--fast) ease,
-    transform var(--fast) var(--ease-out);
+    background-color var(--fast) var(--ease-out),
+    color var(--fast) var(--ease-out);
+}
+
+.icon-button > .lucide {
+  transition: transform var(--fast) var(--ease-out);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .icon-button:active:not(:disabled) {
-  transform: scale(0.94);
+  background: var(--press);
 }
 
 .icon-button[data-active="true"] {
@@ -246,75 +357,171 @@ ul {
   color: var(--accent-ink);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .icon-button:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--text);
-  }
-}
-
-/* Switches */
+/* A switch */
 
 .toggle {
   position: relative;
   flex: none;
-  width: 40px;
-  height: 24px;
-  border-radius: 12px;
-  background: var(--line-strong);
-  transition: background-color 200ms var(--ease-out);
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background-color: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition:
+    background-color var(--pop) var(--ease-out),
+    box-shadow var(--pop) var(--ease-out);
+}
+
+/* Easier to hit than it looks. */
+.toggle::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
 }
 
 .toggle::after {
   content: "";
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
+  top: 4px;
+  left: 4px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: var(--text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  background: var(--edge);
   transition:
-    transform 200ms var(--ease-out),
-    background-color 200ms var(--ease-out);
+    transform var(--move) var(--spring),
+    background-color var(--pop) var(--ease-out);
 }
 
-.toggle[aria-checked="true"] {
-  background: var(--accent);
+.toggle:hover:not(:disabled) {
+  background-color: var(--hover);
+}
+
+.toggle:active:not(:disabled)::after {
+  transform: scale(0.86);
+}
+
+.toggle[aria-checked="true"],
+.toggle[aria-checked="true"]:hover:not(:disabled) {
+  background-color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px transparent;
 }
 
 .toggle[aria-checked="true"]::after {
-  transform: translateX(16px);
-  background: var(--accent-contrast);
+  transform: translateX(16px) scale(1.17);
+  background: var(--bg);
 }
 
-.toggle:disabled {
-  opacity: 0.45;
+.toggle[aria-checked="true"]:active:not(:disabled)::after {
+  transform: translateX(16px);
+}
+
+/* A choice of a few, side by side */
+
+.segments {
+  position: relative;
+  display: inline-flex;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+}
+
+/* Under the chosen one, and glides to the next. It fills all of it and shows from one side of that one to the other. */
+.segments-mark {
+  position: absolute;
+  inset: 1px;
+  background: var(--hover);
+  clip-path: inset(0 calc(100% - var(--to, 0px)) 0 var(--from, 0px) round 4px);
+}
+
+.segments-mark[data-glides] {
+  transition: clip-path var(--move) var(--ease-out);
+}
+
+.segments > button {
+  position: relative;
+  min-height: calc(var(--control) - 4px);
+  padding: 0 12px;
+  overflow: hidden;
+  border-radius: 4px;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--fast) var(--ease-out);
+}
+
+.segments > button:hover {
+  color: var(--text);
+}
+
+.segments > button:is([aria-checked="true"], [aria-selected="true"]) {
+  color: var(--text);
+}
+
+/* One without the mark, whose choice is lit where it is. */
+.segments:not(:has(> .segments-mark)) > button:is([aria-checked="true"], [aria-selected="true"]) {
+  background: var(--hover);
+}
+
+/* A choice from a list */
+
+.select {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  min-height: var(--control);
+  padding: 0 7px 0 11px;
+  border: 1px solid var(--line);
+  border-bottom-color: var(--edge);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+  transition:
+    background-color var(--fast) var(--ease-out),
+    transform var(--fast) var(--ease-out);
+}
+
+.select > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select > .lucide {
+  color: var(--text-dim);
+}
+
+.select:hover:not(:disabled),
+.select[aria-expanded="true"] {
+  background: var(--hover);
 }
 
 /* Fields */
 
 .field {
-  height: 34px;
   min-width: 0;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--r-row);
-  outline: none;
-  background: var(--press);
-  transition:
-    border-color var(--fast) ease,
-    background-color var(--fast) ease;
+  height: var(--control);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-bottom-color: var(--edge);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
 }
 
-.field:focus {
-  border-color: color-mix(in oklab, var(--accent) 70%, transparent);
-  background: var(--surface);
+/* As in Windows: the line under a field is its edge, and takes the accent while it is typed in. */
+.field:focus,
+.field:focus-visible {
+  border-bottom-color: var(--accent-ink);
+  outline: 0;
+  box-shadow: inset 0 -1px 0 var(--accent-ink);
 }
 
 .field::placeholder {
   color: var(--text-dim);
+  opacity: 1;
 }
 
 .search {
@@ -325,64 +532,170 @@ ul {
 
 .search > .lucide {
   position: absolute;
-  left: 10px;
+  left: 9px;
   color: var(--text-dim);
   pointer-events: none;
 }
 
 .search .field {
   width: 100%;
-  padding-left: 34px;
+  padding-left: 32px;
 }
 
-/* Panes: the surfaces work happens on */
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+/* The name of a key */
+
+.key {
+  display: inline-block;
+  min-width: 1.25rem;
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-dim);
+  font: 500 0.6875rem/1.25rem var(--font);
+  text-align: center;
+}
+
+.key + .key {
+  margin-left: 3px;
+}
+
+/* Pages: a head of one line, and what is under it */
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.page-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 3.75rem;
+  padding: 10px 20px 10px 24px;
+}
+
+/* Its icon, not its edge, is level with what lies under it. */
+.back {
+  margin-left: -8px;
+}
+
+.page-head h1 {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  font: var(--t-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-head .search {
+  flex: 0 1 260px;
+}
+
+.page-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 24px 32px;
+  overflow-y: auto;
+  transition: opacity var(--pop) var(--ease-out);
+}
+
+/* What is from before, because the phone is away. */
+.page-body[data-away="true"] {
+  opacity: 0.6;
+}
 
 .pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-radius: var(--r-pane);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .pane-head {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 10px 12px 6px 18px;
+  gap: 8px;
+  min-height: 3.75rem;
+  padding: 10px 12px 10px 20px;
 }
 
 .pane-head h2 {
-  font-size: 15px;
-  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pane-head .count {
+  flex: none;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--t-small);
   font-variant-numeric: tabular-nums;
 }
 
-.spacer {
+/* A column beside a page: the sidebar, a list, the dialer. WhatsApp Web has one to itself, since its
+   view has square corners, and the room around it keeps them inside the round ones. */
+
+.island,
+.split > :first-child,
+.whatsapp-page:has(> .whatsapp-web) {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pane);
+  background: var(--surface);
+}
+
+/* A list on the left and what it opens on the right */
+
+.split {
+  display: grid;
   flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: var(--gap);
+  height: 100%;
+  min-height: 0;
+}
+
+.split-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 2px 6px 6px;
+  overflow-y: auto;
+}
+
+@media (width < 900px) {
+  .split {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
 }
 
 /* Rows in a list */
 
 .row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  gap: 1px 12px;
+  flex: none;
+  transition: background-color var(--fast) var(--ease-out);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 12px;
   align-items: center;
   width: 100%;
-  min-height: 56px;
-  padding: 8px 10px;
+  min-height: 3.25rem;
+  padding: 6px 10px;
   border-radius: var(--r-row);
   text-align: left;
-  transition: background-color var(--fast) ease;
 }
 
 .row > :first-child {
@@ -391,7 +704,7 @@ ul {
 
 .row strong {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -400,7 +713,7 @@ ul {
 .row .meta {
   justify-self: end;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--t-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -408,36 +721,92 @@ ul {
   grid-column: 2 / -1;
   overflow: hidden;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--t-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.row[data-selected="true"] {
-  background: var(--accent-soft);
+button.row:hover,
+.row[role="button"]:hover {
+  background: var(--hover);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  button.row:hover,
-  .row[role="button"]:hover {
-    background: var(--hover);
-  }
-  .row[data-selected="true"]:hover {
-    background: var(--accent-soft);
-  }
+button.row:active,
+.row[role="button"]:active {
+  background: var(--press);
+}
+
+/* What is chosen in a list: the hover's fill, and the accent as a short bar at its edge. */
+.row[data-selected="true"],
+.menu-item[aria-checked="true"],
+.found[aria-selected="true"] {
+  position: relative;
+  background: var(--hover);
+}
+
+.row[data-selected="true"]::before,
+.menu-item[aria-checked="true"]::before,
+.found[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 0;
+  width: 3px;
+  height: 16px;
+  border-radius: 1.5px;
+  background: var(--accent-ink);
+}
+
+/* The same where it glides from one to the next. */
+.glider {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-radius: var(--r-row);
+  background: var(--hover);
+}
+
+.glider::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 0;
+  width: 3px;
+  height: 16px;
+  border-radius: 1.5px;
+  background: var(--accent-ink);
+}
+
+/* The pointer's own fill would lie over the mark. */
+.glider ~ [aria-current="page"]::before {
+  background: none;
+}
+
+.glider[data-glides] {
+  transition: transform var(--move) var(--ease-out);
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
 }
 
 .avatar {
   display: grid;
-  place-items: center;
   flex: none;
+  place-items: center;
   width: 40px;
   height: 40px;
   overflow: hidden;
   border-radius: 50%;
   background: var(--inset);
   color: var(--text-dim);
-  font-weight: 600;
+  font-weight: 500;
+}
+
+/* On a chosen row its ground is lighter, and the letter would sink into it. */
+[data-selected="true"] .avatar {
+  color: var(--text);
 }
 
 .avatar img {
@@ -446,13 +815,97 @@ ul {
   object-fit: cover;
 }
 
+/* An icon has a shape of its own. Only the corners of one that fills its square are taken off. */
 .app-icon {
   display: block;
+  flex: none;
   border-radius: 24%;
   object-fit: cover;
 }
 
-/* Empty and waiting states */
+/* A white icon keeps its edge on a white page. */
+[data-scheme="light"] img.app-icon {
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.32));
+}
+
+/* A picture from a phone comes in once it is here. Where it cannot, its place is a plain round. */
+:is(.app-icon, .note-picture)[data-coming] {
+  transition: opacity var(--fast) var(--ease-out);
+}
+
+:is(.app-icon, .note-picture)[data-coming="true"] {
+  opacity: 0;
+}
+
+:is(.app-icon, .note-picture):not(img) {
+  border-radius: 50%;
+  background: var(--inset);
+  transform: scale(0.92);
+}
+
+/* One calm line for what is off or away, with the one button that changes it */
+
+.notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 3rem;
+  margin: 0 24px 12px;
+  padding: 7px 8px 7px 15px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--group);
+  color: var(--text-dim);
+  text-wrap: pretty;
+}
+
+.notice {
+  animation: arrive var(--pop) var(--ease-out) backwards;
+}
+
+.notice > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.notice > .button:not([data-kind]) {
+  color: var(--text);
+}
+
+.notice strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.problem {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.slider {
+  width: 120px;
+  height: 20px;
+  background: none;
+  appearance: none;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--edge);
+}
+
+.slider::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  appearance: none;
+}
+
+/* Nothing here, waiting, and loading */
 
 .empty {
   display: flex;
@@ -460,37 +913,39 @@ ul {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
   padding: 32px;
-  text-align: center;
   color: var(--text-dim);
+  text-align: center;
+}
+
+.empty:has(> *) {
+  animation: fade var(--pop) var(--ease-out) backwards;
 }
 
 .empty > .lucide {
-  margin-bottom: 4px;
-  color: color-mix(in oklab, var(--text-dim) 80%, transparent);
+  display: none;
 }
 
 .empty h3 {
   color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
   text-wrap: balance;
 }
 
 .empty p {
-  max-width: 42ch;
-  text-wrap: pretty;
+  max-width: 46ch;
+  text-wrap: balance;
 }
 
 .empty .button {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .waiting {
-  width: 18px;
-  height: 18px;
+  flex: none;
+  width: 16px;
+  height: 16px;
   border: 2px solid var(--line-strong);
   border-top-color: var(--text-dim);
   border-radius: 50%;
@@ -503,34 +958,81 @@ ul {
   }
 }
 
-/* Split pages: a list on the left and what it opens on the right */
-
-.split {
+.skeleton {
   display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
   gap: 12px;
-  height: 100%;
-  min-height: 0;
+  align-content: start;
+  padding: 8px 24px;
 }
 
-.split-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  min-height: 0;
-  overflow-y: auto;
+.skeleton {
+  animation:
+    fade var(--pop) var(--ease-out) backwards,
+    breathe 1.6s ease-in-out 0.4s infinite;
+}
+
+.skeleton > span {
+  height: 40px;
+  border-radius: var(--r-row);
+  background: var(--hover);
+}
+
+.skeleton[data-shape="tiles"] {
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+}
+
+.skeleton[data-shape="tiles"] > span {
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* A count, or a few words, whose next one comes where the last one goes. */
+.changes {
+  display: inline-block;
+  position: relative;
+}
+
+.changes > span {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* How much of a chat waits to be read */
+.unread {
+  flex: none;
+  min-width: 1.125rem;
+  padding: 0 0.3125rem;
+  border-radius: 0.5625rem;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.125rem;
+  text-align: center;
+}
+
+.unread[data-muted="true"] {
+  background: var(--press);
+  color: var(--text-dim);
+}
+
+.unread[data-dot] {
+  width: 0.625rem;
+  min-width: 0;
+  height: 0.625rem;
+  padding: 0;
 }
 
 /* Conversations */
 
+/* As wide as one reads across, and beside the list it was opened from. */
 .conversation {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-height: 0;
-  padding: 12px 22px 22px;
+  padding: 12px max(24px, 100% - 60rem) 24px 24px;
   overflow-y: auto;
 }
 
@@ -545,118 +1047,274 @@ ul {
 }
 
 .bubble {
-  max-width: min(72%, 560px);
-  padding: 8px 12px;
-  border-radius: 16px;
-  background: var(--inset);
-  white-space: pre-wrap;
+  max-width: min(76%, 560px);
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--group);
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
   user-select: text;
+  cursor: text;
 }
 
 .bubble[data-mine="true"] {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.bubble-code {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  padding: 6px 6px 6px 12px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-
-.bubble-code strong {
-  flex: 1;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-}
-
-.bubble-code .button {
-  height: 30px;
-  background: var(--accent);
-  color: var(--accent-contrast);
+  border-color: transparent;
+  background: color-mix(in oklab, var(--accent) 22%, var(--bg));
 }
 
 .bubble-time {
   align-self: center;
   margin: 14px 0 6px;
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
 }
 
-/* Settings-style rows: a label, its explanation, and its control */
+/* Settings: groups of rows, each a label, a line about it, and its control */
+
+.settings-group {
+  margin-bottom: 28px;
+}
+
+.settings-group > h3 {
+  margin: 0 0 8px 2px;
+}
+
+.settings-group > h3 + p {
+  margin: -4px 0 10px 2px;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.settings-options {
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--group);
+}
+
+.settings-options > * + * {
+  border-top: 1px solid var(--line);
+}
 
 .option {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 2px 14px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 16px;
   align-items: center;
-  padding: 12px 14px;
-  border-radius: var(--r-card);
+  width: 100%;
+  min-height: 3rem;
+  padding: 9px 14px;
+  text-align: left;
 }
 
-.option > .lucide {
-  grid-row: span 2;
-  color: var(--text-dim);
+.option > .lucide:first-child {
+  display: none;
 }
 
 .option strong {
-  font-weight: 500;
+  grid-column: 1;
+  font-weight: 400;
 }
 
 .option p {
-  grid-column: 2;
+  grid-column: 1;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--t-small);
   text-wrap: pretty;
 }
 
 .option > :last-child:not(p):not(strong) {
-  grid-column: 3;
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.option:has(> p) > :last-child:not(p):not(strong) {
   grid-row: 1 / span 2;
 }
 
-/* Tooltip-like labels drawn by the app */
-
-.tip {
-  position: absolute;
-  z-index: 30;
-  padding: 5px 9px;
-  border-radius: 8px;
-  background: var(--raised);
-  box-shadow: var(--shadow-float);
-  font-size: 12px;
-  white-space: nowrap;
-  pointer-events: none;
+.settings-state > :is(.button, .select) {
+  color: var(--text);
 }
 
+.settings-state > .button[data-kind="primary"] {
+  color: var(--accent-contrast);
+}
+
+button.option {
+  transition: background-color var(--fast) var(--ease-out);
+}
+
+button.option:hover {
+  background: var(--hover);
+}
+
+button.option:active {
+  background: var(--press);
+}
+
+/* It leans to where it leads. */
+button.option > .lucide:last-child {
+  transition: transform var(--fast) var(--ease-out);
+}
+
+button.option:hover > .lucide:last-child {
+  transform: translateX(2px);
+}
+
+.settings-options > button.option:first-child {
+  border-radius: 7px 7px 0 0;
+}
+
+.settings-options > button.option:last-child {
+  border-radius: 0 0 7px 7px;
+}
+
+.settings-options > button.option:only-child {
+  border-radius: 7px;
+}
+
+/* The one a search led to. */
+.option[data-found="true"] {
+  background: var(--accent-soft);
+}
+
+.settings-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+/* What floats */
+
+.popover {
+  position: fixed;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+}
+
+.menu {
+  min-width: 180px;
+  max-width: 320px;
+  padding: 4px;
+  outline: 0;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 10px;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.menu-item > .lucide {
+  color: var(--text-dim);
+}
+
+.menu-item > kbd {
+  padding-left: 16px;
+  color: var(--text-dim);
+  font: 400 var(--t-meta) / 1 var(--font);
+}
+
+.menu-item > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The entry the pointer or the keyboard is on: only ever one. */
+.menu-item:focus {
+  outline: 0;
+  background: var(--lit);
+}
+
+.menu-item:disabled {
+  opacity: 0.5;
+}
+
+.menu-item[data-tone="danger"],
+.menu-item[data-tone="danger"] > .lucide {
+  color: var(--danger);
+}
+
+.menu > hr {
+  height: 1px;
+  margin: 4px 10px;
+  border: 0;
+  background: var(--line);
+}
+
+.shade {
+  position: fixed;
+  inset: 0;
+  /* Over all that floats: a question comes whatever is open. */
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: var(--shade);
+}
+
+.dialog {
+  position: relative;
+  width: min(440px, 100%);
+  max-height: 100%;
+  padding: 20px;
+}
+
+/* It takes the focus so that no answer has it, and shows no ring for that. */
+.dialog:focus-visible {
+  outline: 0;
+}
+
+.dialog > h2 {
+  margin-bottom: 6px;
+}
+
+.dialog > h2:has(+ .dialog-close) {
+  padding-right: 32px;
+}
+
+.dialog > p {
+  color: var(--text-dim);
+  text-wrap: pretty;
+}
+
+.dialog-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+/* What travels does not here, by the tokens in motion.css, and what is not told by them stops. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  * {
     scroll-behavior: auto !important;
+  }
+  .skeleton {
+    animation: none;
   }
   .waiting {
     animation-duration: 1.6s;
   }
-}
-
-.messages-search {
-  padding: 10px 10px 4px;
-}
-
-.messages-search .search {
-  flex: 1;
-}
-
-.row p[data-unread="true"] {
-  color: var(--text);
-  font-weight: 500;
 }

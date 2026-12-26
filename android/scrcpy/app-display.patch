@@ -1,0 +1,368 @@
+diff --git a/server/src/main/java/com/genymobile/scrcpy/Options.java b/server/src/main/java/com/genymobile/scrcpy/Options.java
+index 26a6ba9..c086709 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/Options.java
++++ b/server/src/main/java/com/genymobile/scrcpy/Options.java
+@@ -68,6 +68,7 @@ public class Options {
+     private boolean vdDestroyContent = true;
+     private boolean vdSystemDecorations = true;
+     private boolean flexDisplay;
++    private boolean phoneDensity;
+ 
+     private boolean keepActive;
+     private boolean ignoreVideoEncoderConstraints;
+@@ -275,6 +276,11 @@ public class Options {
+         return flexDisplay;
+     }
+ 
++    /** Orither: whether a flex display has the density of the phone's own screen, scaled down in the video. */
++    public boolean getPhoneDensity() {
++        return phoneDensity;
++    }
++
+     public boolean getIgnoreVideoEncoderConstraints() {
+         return ignoreVideoEncoderConstraints;
+     }
+@@ -533,6 +539,9 @@ public class Options {
+                 case "flex_display":
+                     options.flexDisplay = Boolean.parseBoolean(value);
+                     break;
++                case "phone_density":
++                    options.phoneDensity = Boolean.parseBoolean(value);
++                    break;
+                 case "capture_orientation":
+                     Pair<Orientation.Lock, Orientation> pair = parseCaptureOrientation(value);
+                     options.captureOrientationLock = pair.first;
+diff --git a/server/src/main/java/com/genymobile/scrcpy/opengl/AffineOpenGLFilter.java b/server/src/main/java/com/genymobile/scrcpy/opengl/AffineOpenGLFilter.java
+index 7608a57..7ea7832 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/opengl/AffineOpenGLFilter.java
++++ b/server/src/main/java/com/genymobile/scrcpy/opengl/AffineOpenGLFilter.java
+@@ -1,5 +1,6 @@
+ package com.genymobile.scrcpy.opengl;
+ 
++import com.genymobile.scrcpy.model.Size;
+ import com.genymobile.scrcpy.util.AffineMatrix;
+ 
+ import android.opengl.GLES11Ext;
+@@ -21,8 +22,42 @@ public class AffineOpenGLFilter implements OpenGLFilter {
+     private int texMatrixLoc;
+     private int userMatrixLoc;
+ 
++    // Orither: the size of the output where each of its pixels averages several of the input, otherwise null
++    private final Size averagedSize;
++
+     public AffineOpenGLFilter(AffineMatrix transform) {
++        this(transform, null);
++    }
++
++    public AffineOpenGLFilter(AffineMatrix transform, Size averagedSize) {
+         userMatrix = transform.to4x4();
++        this.averagedSize = averagedSize;
++    }
++
++    /** Orither: four looks for each pixel, at the middle of its quarters. Each averages up to four pixels of the input by itself. */
++    private static String getAveragingVertexShaderCode(Size size) {
++        String quarter = "vec4(" + 0.25 / size.getWidth() + ", " + 0.25 / size.getHeight() + ", 0.0, 0.0)";
++        // @formatter:off
++        return "#version 100\n"
++                + "attribute vec4 vertex_pos;\n"
++                + "attribute vec4 tex_coords_in;\n"
++                + "varying vec2 tex_coords;\n"
++                + "varying vec2 look1;\n"
++                + "varying vec2 look2;\n"
++                + "varying vec2 look3;\n"
++                + "varying vec2 look4;\n"
++                + "uniform mat4 tex_matrix;\n"
++                + "uniform mat4 user_matrix;\n"
++                + "void main() {\n"
++                + "    mat4 matrix = tex_matrix * user_matrix;\n"
++                + "    vec4 quarter = " + quarter + ";\n"
++                + "    gl_Position = vertex_pos;\n"
++                + "    tex_coords = (matrix * tex_coords_in).xy;\n"
++                + "    look1 = (matrix * (tex_coords_in + quarter)).xy;\n"
++                + "    look2 = (matrix * (tex_coords_in - quarter)).xy;\n"
++                + "    look3 = (matrix * (tex_coords_in + quarter * vec4(1.0, -1.0, 0.0, 0.0))).xy;\n"
++                + "    look4 = (matrix * (tex_coords_in - quarter * vec4(1.0, -1.0, 0.0, 0.0))).xy;\n"
++                + "}";
+     }
+ 
+     @Override
+@@ -54,6 +89,15 @@ public class AffineOpenGLFilter implements OpenGLFilter {
+                 + "    }\n"
+                 + "}";
+ 
++        if (averagedSize != null) {
++            vertexShaderCode = getAveragingVertexShaderCode(averagedSize);
++            fragmentShaderCode = fragmentShaderCode
++                    .replace("varying vec2 tex_coords;\n",
++                            "varying vec2 tex_coords;\nvarying vec2 look1;\nvarying vec2 look2;\nvarying vec2 look3;\nvarying vec2 look4;\n")
++                    .replace("texture2D(tex, tex_coords)",
++                            "0.25 * (texture2D(tex, look1) + texture2D(tex, look2) + texture2D(tex, look3) + texture2D(tex, look4))");
++        }
++
+         program = GLUtils.createProgram(vertexShaderCode, fragmentShaderCode);
+         if (program == 0) {
+             throw new OpenGLException("Cannot create OpenGL program");
+diff --git a/server/src/main/java/com/genymobile/scrcpy/video/DisplayLayout.java b/server/src/main/java/com/genymobile/scrcpy/video/DisplayLayout.java
+new file mode 100644
+index 0000000..ae05332
+--- /dev/null
++++ b/server/src/main/java/com/genymobile/scrcpy/video/DisplayLayout.java
+@@ -0,0 +1,90 @@
++package com.genymobile.scrcpy.video;
++
++import com.genymobile.scrcpy.model.Size;
++
++/**
++ * Orither: how large a flex display is, and how dense, for a video of some size.
++ * <p>
++ * Mostly the display is as large as the video. Some apps take part of their sizes from the phone's own screen, whatever display they are on,
++ * so they fit together only on a display of that density: that one has as many more pixels, and is scaled down for the video.
++ */
++public final class DisplayLayout {
++
++    /** The longest side that every phone's graphics chip can draw at once. */
++    private static final int MAX_SIDE = 4096;
++
++    /** As many pixels as a 4K screen has. Beyond that everything is drawn larger instead, as each picture takes 4 bytes for a pixel. */
++    private static final double MAX_PIXELS = 3840 * 2160;
++
++    private final Size videoSize;
++    private final Size displaySize;
++    private final int dpi;
++    /** The density at which the app reads in the video. */
++    private final double shownDpi;
++
++    private DisplayLayout(Size videoSize, Size displaySize, int dpi, double shownDpi) {
++        this.videoSize = videoSize;
++        this.displaySize = displaySize;
++        this.dpi = dpi;
++        this.shownDpi = shownDpi;
++    }
++
++    /**
++     * Lay out the display for a client that wants {@code wantedSize} at {@code wantedDpi} and gets {@code videoSize}. A video smaller than its
++     * window is drawn larger there, so a lower density keeps the app as large as asked.
++     *
++     * @param phoneDpi the density the display must have, or 0 for the one wanted
++     */
++    public static DisplayLayout create(Size wantedSize, int wantedDpi, Size videoSize, int alignment, int phoneDpi) {
++        // An app starts its activity anew for another density, but mostly not for another size: a size that is only aligned keeps the density
++        boolean isOnlyAligned = wantedSize.getMax() - videoSize.getMax() < alignment;
++        return of(videoSize, isOnlyAligned ? wantedDpi : (double) wantedDpi * videoSize.getMax() / wantedSize.getMax(), phoneDpi);
++    }
++
++    private static DisplayLayout of(Size videoSize, double shownDpi, int phoneDpi) {
++        if (phoneDpi == 0) {
++            return new DisplayLayout(videoSize, videoSize, Math.max(1, (int) Math.round(shownDpi)), shownDpi);
++        }
++        double pixels = (double) videoSize.getWidth() * videoSize.getHeight();
++        double factor = Math.min(phoneDpi / shownDpi, Math.min((double) MAX_SIDE / videoSize.getMax(), Math.sqrt(MAX_PIXELS / pixels)));
++        return new DisplayLayout(videoSize, scale(videoSize, factor), phoneDpi, shownDpi);
++    }
++
++    /** The same for a display that has {@code currentSize} by now, because an app turned it, or because its latest change is still on its way. */
++    public DisplayLayout of(Size currentSize) {
++        if (currentSize.equals(displaySize)) {
++            return this;
++        }
++        if (currentSize.equals(displaySize.rotate())) {
++            return new DisplayLayout(videoSize.rotate(), currentSize, dpi, shownDpi);
++        }
++        Size size = displaySize.equals(videoSize) ? currentSize : scale(currentSize, (double) videoSize.getMax() / displaySize.getMax());
++        return new DisplayLayout(size, currentSize, dpi, shownDpi);
++    }
++
++    /** The same for a video that turned out to be too large. */
++    public DisplayLayout withVideoSize(Size smallerSize, int phoneDpi) {
++        return of(smallerSize, shownDpi * smallerSize.getMax() / videoSize.getMax(), phoneDpi);
++    }
++
++    private static Size scale(Size size, double factor) {
++        return new Size(scale(size.getWidth(), factor), scale(size.getHeight(), factor));
++    }
++
++    private static int scale(int side, double factor) {
++        return Math.max(2, (int) Math.round(side * factor / 2) * 2);
++    }
++
++    public Size getVideoSize() {
++        return videoSize;
++    }
++
++    /** The logical size of the display, turned as the video is. */
++    public Size getDisplaySize() {
++        return displaySize;
++    }
++
++    public int getDpi() {
++        return dpi;
++    }
++}
+diff --git a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+index 5ed4c73..00ab9e8 100644
+--- a/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
++++ b/server/src/main/java/com/genymobile/scrcpy/video/NewDisplayCapture.java
+@@ -61,6 +61,7 @@ public class NewDisplayCapture extends SurfaceCapture {
+     private final boolean vdDestroyContent;
+     private final boolean vdSystemDecorations;
+     private final boolean flexDisplay;
++    private final boolean phoneDensity;
+ 
+     private VideoConstraints videoConstraints;
+ 
+@@ -74,6 +75,14 @@ public class NewDisplayCapture extends SurfaceCapture {
+ 
+     private int dpi;
+ 
++    // Orither: the size and density the client wants, before the constraints
++    private Size wantedSize;
++    private int wantedDpi;
++
++    // Orither: the density of the phone's own screen where the display is to have that one, otherwise 0
++    private int phoneDpi;
++    private DisplayLayout layout;
++
+     public NewDisplayCapture(VirtualDisplayListener vdListener, Options options) {
+         this.vdListener = vdListener;
+         this.newDisplay = options.getNewDisplay();
+@@ -88,6 +97,7 @@ public class NewDisplayCapture extends SurfaceCapture {
+         this.vdDestroyContent = options.getVDDestroyContent();
+         this.vdSystemDecorations = options.getVDSystemDecorations();
+         this.flexDisplay = options.getFlexDisplay();
++        this.phoneDensity = options.getPhoneDensity();
+     }
+ 
+     @Override
+@@ -112,6 +122,11 @@ public class NewDisplayCapture extends SurfaceCapture {
+             if (dpi == 0) {
+                 dpi = 160;
+             }
++            setWanted(displaySize, dpi);
++            if (phoneDensity) {
++                DisplayInfo displayInfo = ServiceManager.getDisplayManager().getDisplayInfo(0);
++                phoneDpi = displayInfo == null ? 0 : displayInfo.getDpi();
++            }
+         } else if (displaySize == null || dpi == 0) {
+             DisplayInfo displayInfo = ServiceManager.getDisplayManager().getDisplayInfo(0);
+             if (displayInfo != null) {
+@@ -131,10 +146,12 @@ public class NewDisplayCapture extends SurfaceCapture {
+     @Override
+     public void prepare() {
+         int displayRotation;
++        Size flexVideoSize = null;
+         if (virtualDisplay == null) {
+             if (flexDisplay) {
+-                assert displaySize != null;
+-                displaySize = displaySize.constrain(videoConstraints, false);
++                flexVideoSize = layOut(videoConstraints);
++                displaySize = layout.getDisplaySize();
++                dpi = layout.getDpi();
+             } else {
+                 if (displaySize == null) {
+                     assert !flexDisplay;
+@@ -159,7 +176,16 @@ public class NewDisplayCapture extends SurfaceCapture {
+             displayRotation = displayInfo.getRotation();
+             displaySize = displayInfo.getSize();
+             if (flexDisplay) {
+-                displaySize = displaySize.constrain(videoConstraints, false);
++                DisplayLayout current = getLayout().of(displaySize);
++                flexVideoSize = current.getVideoSize().constrain(videoConstraints);
++                if (!flexVideoSize.equals(current.getVideoSize())) {
++                    // Orither: the encoder refused the size that the video has by now. The display follows, or the events would be misplaced
++                    DisplayLayout smaller = current.withVideoSize(flexVideoSize, phoneDpi);
++                    displaySize = smaller.getDisplaySize();
++                    dpi = smaller.getDpi();
++                    displayMonitor.setSessionDisplayProperties(new DisplayProperties(displaySize, displayRotation));
++                    resizeVirtualDisplay(smaller, displayRotation);
++                }
+             } else {
+                 // Align the physical display size to avoid unnecessary mismatches with the output size
+                 displaySize = displaySize.align(videoConstraints.getAlignment());
+@@ -176,7 +202,9 @@ public class NewDisplayCapture extends SurfaceCapture {
+         filter.addOrientation(displayRotation, captureOrientationLocked, captureOrientation);
+         filter.addAngle(angle);
+ 
+-        if (!flexDisplay) {
++        if (flexDisplay) {
++            filter.addResize(captureOrientation.isSwap() ? flexVideoSize.rotate() : flexVideoSize);
++        } else {
+             Size outputSize = filter.getOutputSize();
+             Size filteredSize = outputSize.constrain(videoConstraints);
+             if (!filteredSize.equals(outputSize)) {
+@@ -267,7 +295,9 @@ public class NewDisplayCapture extends SurfaceCapture {
+     public void start(Surface surface) throws IOException {
+         if (displayTransform != null) {
+             assert glRunner == null;
+-            OpenGLFilter glFilter = new AffineOpenGLFilter(displayTransform);
++            // Orither: a much larger display needs more than one look for each pixel of the video, or thin lines come and go
++            boolean isMuchLarger = physicalSize.getMax() > videoSize.getMax() * 5 / 4;
++            OpenGLFilter glFilter = new AffineOpenGLFilter(displayTransform, isMuchLarger ? videoSize : null);
+             glRunner = new OpenGLRunner(glFilter);
+             surface = glRunner.start(physicalSize, videoSize, surface);
+         }
+@@ -332,15 +362,30 @@ public class NewDisplayCapture extends SurfaceCapture {
+         }
+ 
+         VideoConstraints constraints = getVideoConstraints(); // synchronized
+-        Size newSize = new Size(width, height).constrain(constraints, false);
++        Size newSize = new Size(width, height);
+         if (Ln.isEnabled(Ln.Level.VERBOSE)) {
+             Ln.v(getClass().getSimpleName() + ": requestResize(" + width + ", " + height + ")");
+-            Ln.v(getClass().getSimpleName() + ": constrained size = " + newSize);
++            Ln.v(getClass().getSimpleName() + ": constrained size = " + newSize.constrain(constraints));
+         }
+ 
+         debouncer.requestResize(newSize);
+     }
+ 
++    private synchronized void setWanted(Size size, int dpi) {
++        wantedSize = size;
++        wantedDpi = dpi;
++    }
++
++    /** Orither: lays out the display for what the client wants, and returns the size of its video. */
++    private synchronized Size layOut(VideoConstraints constraints) {
++        layout = DisplayLayout.create(wantedSize, wantedDpi, wantedSize.constrain(constraints), constraints.getAlignment(), phoneDpi);
++        return layout.getVideoSize();
++    }
++
++    private synchronized DisplayLayout getLayout() {
++        return layout;
++    }
++
+     private synchronized void setCurrentVirtualDisplay(VirtualDisplay virtualDisplay) {
+         this.virtualDisplay = virtualDisplay;
+     }
+@@ -355,20 +400,21 @@ public class NewDisplayCapture extends SurfaceCapture {
+ 
+     private synchronized void triggerResize(Size size) {
+         if (virtualDisplay != null) {
+-            size = size.constrain(videoConstraints, false); // in case the constraints have changed
++            setWanted(captureOrientation.isSwap() ? size.rotate() : size, wantedDpi);
++            layOut(videoConstraints); // with the constraints as they are now
+             int displayId = virtualDisplay.getDisplay().getDisplayId();
+             DisplayInfo displayInfo = ServiceManager.getDisplayManager().getDisplayInfo(displayId);
+-            @SuppressWarnings("checkstyle:HiddenField") // hides this.dpi on purpose
+-            int dpi = displayInfo.getDpi();
+             int displayRotation = displayInfo.getRotation();
+-            if (captureOrientation.isSwap()) {
+-                size = size.rotate();
+-            }
+-            tracker.pushClientRequest(new DisplayProperties(size, displayRotation));
+-
+-            // Although the display size (as detected by the DisplayMonitor) is rotated, the virtual display itself is not
+-            Size vdSize = (displayRotation % 2) == 0 ? size : size.rotate();
+-            virtualDisplay.resize(vdSize.getWidth(), vdSize.getHeight(), dpi);
++            tracker.pushClientRequest(new DisplayProperties(layout.getDisplaySize(), displayRotation));
++            resizeVirtualDisplay(layout, displayRotation);
+         }
+     }
++
++    private synchronized void resizeVirtualDisplay(DisplayLayout layout, int displayRotation) {
++        this.layout = layout;
++        // Although the display size (as detected by the DisplayMonitor) is rotated, the virtual display itself is not
++        Size size = layout.getDisplaySize();
++        Size vdSize = (displayRotation % 2) == 0 ? size : size.rotate();
++        virtualDisplay.resize(vdSize.getWidth(), vdSize.getHeight(), layout.getDpi());
++    }
+ }

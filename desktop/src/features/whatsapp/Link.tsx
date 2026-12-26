@@ -1,12 +1,14 @@
-import { MessageCircle, RotateCw, TriangleAlert } from "lucide-react";
+import { RotateCw, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type FormEvent } from "react";
 
 import { call } from "../../core/link";
 import { ease } from "../../core/motion";
-import { Button, Empty } from "../../ui/kit";
-import { QrCode } from "../../ui/Pair";
+import { Back } from "../../ui/Back";
+import { Button } from "../../ui/kit";
+import { QrCode } from "../../ui/QrCode";
 import { NOT_AFFILIATED, choose, type Client } from "./client";
+import "./link.css";
 
 const BY_QR = ["Open WhatsApp on your phone.", "Tap ⋮ (or Settings on an iPhone), then Linked devices.", "Tap Link a device, and point the phone at this code."];
 const BY_CODE = [
@@ -28,9 +30,10 @@ function Steps({ steps }: { steps: string[] }) {
   );
 }
 
-function NumberForm({ onBack }: { onBack: () => void }) {
+function NumberForm({ silent, onBack }: { silent: string | null; onBack: () => void }) {
   const [number, setNumber] = useState("");
-  const [problem, setProblem] = useState<string>();
+  const [wrong, setProblem] = useState<string>();
+  const problem = wrong ?? silent;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setProblem(undefined);
@@ -57,21 +60,13 @@ function NumberForm({ onBack }: { onBack: () => void }) {
 export function LinkPage({ client }: { client: Client }) {
   const [byNumber, setByNumber] = useState(false);
 
-  if (client.missing) {
-    return (
-      <section className="pane whatsapp-page">
-        <Empty icon={MessageCircle} title="This copy of Orither has no WhatsApp client">
-          <p>Its helper program is missing. WhatsApp Web still works.</p>
-          <Button onClick={() => void choose("web")}>Use WhatsApp Web</Button>
-        </Empty>
-      </section>
-    );
-  }
-
   const step = client.state === "linking" ? client.step : null;
   const code = step?.kind === "pair_code" ? step.code : null;
   const waiting = !step && (client.state === "linking" || client.state === "connecting");
+  // Said while it still waits: the code shows if it comes after all.
+  const silent = waiting ? client.error : null;
   const stopped = !step && !waiting;
+  const again = stopped || (silent && !byNumber);
   const backToQr = () => {
     setByNumber(false);
     void call("whatsapp", "link", {});
@@ -79,6 +74,7 @@ export function LinkPage({ client }: { client: Client }) {
 
   return (
     <section className="pane wa-link">
+      <Back />
       <div className="wa-link-body">
         <div className="wa-link-words">
           <h1>Link WhatsApp to Orither</h1>
@@ -104,13 +100,13 @@ export function LinkPage({ client }: { client: Client }) {
         <div className="pair-card wa-link-card">
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
-              key={stopped ? "stopped" : byNumber && !code ? "number" : (step?.code ?? "waiting")}
+              key={again ? "stopped" : byNumber && !code ? "number" : (step?.code ?? "waiting")}
               className="pair-invite"
               initial={{ opacity: 0, scale: 0.97 }}
               animate={{ opacity: 1, scale: 1, transition: { duration: 0.3, ease: ease.out } }}
               exit={{ opacity: 0, transition: { duration: 0.2 } }}
             >
-              {stopped ? (
+              {again ? (
                 <div className="wa-link-stopped">
                   {client.error && <TriangleAlert size={26} strokeWidth={1.5} />}
                   <p>{client.error ?? "Not linked."}</p>
@@ -126,7 +122,7 @@ export function LinkPage({ client }: { client: Client }) {
                   ))}
                 </p>
               ) : byNumber ? (
-                <NumberForm onBack={() => setByNumber(false)} />
+                <NumberForm silent={silent} onBack={() => setByNumber(false)} />
               ) : step?.kind === "qr" ? (
                 <QrCode text={step.code} label="WhatsApp's code to scan" />
               ) : (

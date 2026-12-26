@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import dev.orither.engine.EngineClient
 import dev.orither.feature.Feature
+import dev.orither.link.Link
 import dev.orither.link.LinkStream
 import java.io.File
 import java.io.FileInputStream
@@ -15,6 +16,7 @@ import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -30,17 +32,30 @@ import org.json.JSONObject
  *
  * The phone answers on the stream with one JSON line once it checked the APK, `{"checked":
  * true}` or `{"error": …}`, and another with an error if the install failed. `"helper": false`
- * says the engine cannot install it, not running or too old, so the computer's adb may.
+ * says the engine does not run and cannot install it, so the computer's adb may, and `"later": true`
+ * that another computer is at it. Each computer asks `free` before it begins and before it sends the
+ * last byte, since the phone installs once it has all of it.
  */
 internal class Update(private val context: Context, private val engine: EngineClient) : Feature {
     override val id = ID
+    private val turns = OneAtATime(
+        others = { than -> Link.peers.value.filter { it.online && it.id != than }.map { it.id } },
+        uses = { Link.call(it, "setup", "in-use") == JsonPrimitive(true) },
+    )
+
+    override suspend fun call(method: String, body: JsonElement, peer: String): JsonElement = when (method) {
+        "free" -> JsonPrimitive(turns.isFree(peer))
+        else -> super.call(method, body, peer)
+    }
 
     override suspend fun stream(method: String, body: JsonElement, stream: LinkStream, peer: String) {
         if (method != "install") return stream.close()
         val size = body.jsonObject["size"]?.jsonPrimitive?.long ?: return stream.close()
         val socket = stream.socket()
         withContext(Dispatchers.IO) {
-            socket.use { install(it, size) }
+            socket.use {
+                turns.run(peer) { install(it, size) } ?: answer(FileOutputStream(it.fileDescriptor), error = "another update is on its way", later = true)
+            }
         }
     }
 
@@ -91,8 +106,8 @@ internal class Update(private val context: Context, private val engine: EngineCl
     private fun signers(info: PackageInfo): Set<String> =
         info.signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
 
-    private fun answer(output: OutputStream, error: String? = null, helper: Boolean = true) {
-        val line = if (error == null) JSONObject().put("checked", true) else JSONObject().put("error", error).put("helper", helper)
+    private fun answer(output: OutputStream, error: String? = null, helper: Boolean = true, later: Boolean = false) {
+        val line = if (error == null) JSONObject().put("checked", true) else JSONObject().put("error", error).put("helper", helper).put("later", later)
         runCatching {
             output.write((line.toString() + "\n").toByteArray())
             output.flush()

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What a computer is called and looks like on this phone. -->
+    <string name="look_title">Name and picture</string>
+    <string name="look_about">On this phone only. The computer keeps its own name.</string>
+    <string name="look_name">Name</string>
+    <string name="look_maker">Brand</string>
+    <string name="look_model">Model</string>
+    <string name="look_form">Form</string>
+    <string name="look_colour">Colour</string>
+    <string name="look_picture">Choose a picture</string>
+    <string name="look_picture_other">Choose another picture</string>
+    <string name="look_drawing">Use the drawing</string>
+    <string name="look_save">Save</string>
+    <string name="look_back">Back to how it was</string>
+    <string name="look_undrawn">The computer has not said what it is yet</string>
+
+    <string name="form_desktop">Desktop computer</string>
+    <string name="form_laptop">Laptop</string>
+    <string name="form_mini">Mini PC</string>
+    <string name="form_all_in_one">All-in-one</string>
+    <string name="form_tablet">Tablet</string>
+    <string name="form_virtual">Virtual machine</string>
+
+    <string name="colour_none">No colour of its own</string>
+    <string name="colour_graphite">Graphite</string>
+    <string name="colour_silver">Silver</string>
+    <string name="colour_sand">Sand</string>
+    <string name="colour_rose">Rose</string>
+    <string name="colour_violet">Violet</string>
+    <string name="colour_blue">Blue</string>
+    <string name="colour_teal">Teal</string>
+    <string name="colour_green">Green</string>
+
+    <string name="crop_title">Crop the picture</string>
+    <string name="crop_about">Drag the picture, and spread two fingers to enlarge it.</string>
+    <string name="crop_size">Size</string>
+    <string name="crop_use">Use this</string>
+    <string name="crop_left">Move left</string>
+    <string name="crop_right">Move right</string>
+    <string name="crop_up">Move up</string>
+    <string name="crop_down">Move down</string>
+
+    <string name="picture_none">That is not a picture Orither can open</string>
+    <string name="picture_broken">That picture is damaged and does not open</string>
+    <string name="picture_too_large">That picture is too large</string>
+    <string name="picture_gone">That picture cannot be read. Choose another one</string>
+</resources>

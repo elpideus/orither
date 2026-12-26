@@ -1,0 +1,29 @@
+.chat-last {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.chat-last > :first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-last strong {
+  font-weight: 600;
+}
+
+.chat-last [data-unread="true"] {
+  color: var(--text);
+}
+
+.chat-last :is(pre, code) {
+  display: inline;
+  margin: 0;
+  font: inherit;
+}

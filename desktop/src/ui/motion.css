@@ -1,0 +1,184 @@
+/* How things move in Orither. Every duration, curve and distance is here, and nothing else has its own.
+
+   What fades uses --fast, --pop and --leave; what travels uses --move and --large. A person who asked
+   their desktop for less motion keeps the fades: what travels is then there at once. */
+:root {
+  /* What was touched answers: pressed, pointed at, switched. */
+  --fast: 120ms;
+  /* Menus, dialogs and toasts come, and pages. */
+  --pop: 180ms;
+  /* Leaving is faster than coming. */
+  --leave: 120ms;
+  /* From one place to another: the mark of the current page, a list that closes a gap. */
+  --move: 220ms;
+  /* Large things, such as the sidebar. */
+  --large: 320ms;
+  /* Between one row of a list and the next, as they come. */
+  --step: 24ms;
+
+  /* For what comes and goes: it answers at once and settles. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* For what is there already and moves. */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* A spring that hardly swings, for what a hand could have pushed: a switch, the sidebar's bump. */
+  --spring: linear(0, 0.074 5%, 0.234 10%, 0.418 15%, 0.589 20%, 0.731 25%, 0.839 30%, 0.916 35%, 0.966 40%, 0.997 45%, 1.012 50%, 1.019 55%, 1.02 60%, 1.014 70%, 1.007 80%, 1.003 90%, 1);
+
+  /* How far things come from, and how small they start. */
+  --rise: 6px;
+  --side: 14px;
+  --shrink: 0.97;
+  /* How much a button gives under the pointer. */
+  --give: 0.97;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --move: 1ms;
+    --large: 1ms;
+    --step: 0ms;
+    --rise: 0px;
+    --side: 0px;
+    --shrink: 1;
+    --give: 1;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* From a little below, unless what it is on says from where. */
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translate(var(--from-x, 0), var(--from-y, var(--rise)));
+  }
+}
+
+/* Something that is worth a look: it swells once. */
+@keyframes swell {
+  40% {
+    transform: scale(1.25);
+  }
+}
+
+/* A place for what is still on its way. */
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* The page comes from below, one inside it from the right, and the one before from the left. */
+.stage > :first-child {
+  animation: arrive var(--pop) var(--ease-out) backwards;
+}
+
+.stage[data-way="in"] {
+  --from-x: var(--side);
+  --from-y: 0px;
+}
+
+.stage[data-way="out"] {
+  --from-x: calc(-1 * var(--side));
+  --from-y: 0px;
+}
+
+/* A page that stays, and shows something else. */
+.stage[data-within="true"] .shown {
+  animation: arrive var(--pop) var(--ease-out) backwards;
+}
+
+/* A list that fills after its page came: its rows come one after another, and one that comes later comes too.
+   A page that has its rows already comes with them. */
+.fills > * {
+  transition:
+    opacity var(--pop) var(--ease-out) var(--after, 0ms),
+    transform var(--pop) var(--ease-out) var(--after, 0ms),
+    background-color var(--fast) var(--ease-out);
+}
+
+.fills > :nth-child(2) {
+  --after: calc(1 * var(--step));
+}
+.fills > :nth-child(3) {
+  --after: calc(2 * var(--step));
+}
+.fills > :nth-child(4) {
+  --after: calc(3 * var(--step));
+}
+.fills > :nth-child(5) {
+  --after: calc(4 * var(--step));
+}
+.fills > :nth-child(6) {
+  --after: calc(5 * var(--step));
+}
+.fills > :nth-child(7) {
+  --after: calc(6 * var(--step));
+}
+.fills > :nth-child(n + 8) {
+  --after: calc(7 * var(--step));
+}
+
+@starting-style {
+  .stage[data-settled="true"] .fills > * {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+}
+
+/* One thing among others, such as a message, which comes to where it belongs. */
+.comes {
+  transition:
+    opacity var(--pop) var(--ease-out),
+    transform var(--pop) var(--ease-out);
+}
+
+@starting-style {
+  .stage[data-settled="true"] .comes {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+}
+
+/* What floats grows out of what opened it, and only fades when it goes. `useLeaving` keeps it until then. */
+.floating {
+  /* A menu opens from anything, a question too. */
+  z-index: 110;
+  transition:
+    opacity var(--pop) var(--ease-out),
+    transform var(--pop) var(--ease-out);
+}
+
+/* A question comes from nowhere in particular, so it grows where it is. */
+.shade {
+  transition: opacity var(--pop) var(--ease-out);
+}
+
+.dialog {
+  transition: transform var(--pop) var(--ease-out);
+}
+
+@starting-style {
+  .floating {
+    opacity: 0;
+    transform: scale(var(--shrink));
+  }
+  .shade {
+    opacity: 0;
+  }
+  .dialog {
+    transform: scale(var(--shrink));
+  }
+}
+
+[data-leaving] {
+  pointer-events: none;
+}
+
+:is(.floating, .shade)[data-leaving] {
+  opacity: 0;
+  transition-duration: var(--leave);
+}

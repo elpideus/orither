@@ -1,0 +1,161 @@
+.find {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.find-head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+
+.find-field {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 14px;
+}
+
+.find-field > .lucide {
+  color: var(--text-dim);
+}
+
+.find-field > input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 1rem;
+}
+
+.find-field > input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
+.find-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+}
+
+.find-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px 4px;
+  color: var(--text-dim);
+  font-size: var(--t-meta);
+  font-weight: 500;
+}
+
+.find-group > .icon-button {
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
+}
+
+.found {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 2.5rem;
+  padding: 4px 8px;
+  border-radius: var(--r-row);
+}
+
+.found-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--text-dim);
+}
+
+.found-title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found-title mark {
+  background: none;
+  color: inherit;
+  font-weight: 600;
+}
+
+.found-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found-does {
+  display: flex;
+  flex: none;
+  gap: 14px;
+  align-items: center;
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: var(--t-meta);
+  white-space: nowrap;
+}
+
+.found-does .keys {
+  margin-left: 6px;
+}
+
+.found-does > button {
+  padding: 3px 6px;
+  border-radius: var(--r-control);
+}
+
+.found-does > button:hover {
+  background: var(--press);
+  color: var(--text);
+}
+
+.find-none {
+  padding: 20px 16px 24px;
+  color: var(--text-dim);
+}
+
+/* Over any page */
+
+.find-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: min(12vh, 110px) 24px 24px;
+}
+
+.find-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: min(520px, 100%);
+  overflow: hidden;
+}
+
+.find-panel .find-head {
+  border-bottom: 1px solid var(--line);
+}

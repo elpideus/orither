@@ -8,6 +8,7 @@
 pub mod control;
 mod decode;
 mod input;
+mod place;
 mod render;
 mod stats;
 mod stream;
@@ -15,5 +16,5 @@ mod window;
 
 pub use decode::{Frame, H264, Plane};
 pub use stats::Stats;
-pub use stream::{Packet, Reader};
+pub use stream::{Packet, Reader, back, here, lost};
 pub use window::{Options, run};

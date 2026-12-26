@@ -1,0 +1,43 @@
+.link-body {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.link-mark {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+/* Under the page, so that the setup above it neither moves nor scrolls for it. */
+.link-afresh {
+  flex: none;
+  align-self: center;
+  width: min(864px, 100% - 48px);
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--group);
+  color: var(--text-dim);
+  text-align: left;
+  text-wrap: pretty;
+}
+
+/* The list of the setup takes the whole window. */
+.link-body:has([data-drawn="run"]) + .link-afresh {
+  display: none;
+}
+
+.link-afresh strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.first {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}

@@ -1,0 +1,92 @@
+.messages .page-head {
+  min-height: 3.875rem;
+  padding: 10px 12px 10px 18px;
+}
+
+/* Another conversation is there almost at once, and from nowhere in particular. */
+.messages .shown {
+  --from-x: 0px;
+  --from-y: 0px;
+  flex: 1;
+  animation-duration: var(--fast);
+}
+
+.messages-search {
+  flex: none;
+  padding: 0 6px 6px;
+}
+
+.messages-search .search {
+  flex: 1;
+}
+
+.messages-none {
+  padding: 12px 10px;
+  color: var(--text-dim);
+}
+
+.messages-new {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 0 12px 10px 18px;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+  text-wrap: pretty;
+}
+
+/* Under the conversation: whom an answer goes to, and the field for it. */
+
+.answer {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  padding: 10px max(20px, 100% - 60rem) 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.answer-to {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.answer-to > span {
+  color: var(--text-dim);
+}
+
+.answer-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.answer .field {
+  flex: 1;
+  height: 36px;
+  padding: 7px 12px;
+  line-height: 1.45;
+  resize: none;
+}
+
+.answer .button {
+  min-height: 36px;
+}
+
+.answer-not {
+  flex: none;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--text-dim);
+  text-wrap: pretty;
+}
+
+.messages .bubble + .button {
+  margin: 4px 0 8px;
+}
+
+/* A line above the page, when the phone is away. */
+.page > .notice:first-child {
+  margin-top: 12px;
+}

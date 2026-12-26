@@ -2,23 +2,41 @@
 //! [`features`]; a feature that only shows the phone's data needs nothing here
 //! at all, because the UI's calls pass straight through to the phone.
 
+#[cfg(windows)]
+mod activation;
 mod adb;
+mod afar;
 mod agents;
 mod autostart;
+#[cfg(any(target_os = "linux", windows))]
+mod drag;
+#[cfg(any(windows, test))]
+mod edge;
+mod elevation;
 mod features;
+mod fresh;
 #[cfg(target_os = "linux")]
 mod gstreamer;
+#[cfg(target_os = "linux")]
+mod image;
 mod link;
 mod media;
+#[cfg(target_os = "linux")]
+mod playing;
 mod preferences;
+#[cfg(any(windows, test))]
+mod sound;
 mod theme;
 mod tray;
+mod usb;
 
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use orither_link::{Device, DeviceKind, NodeConfig};
 use serde_json::json;
+#[cfg(windows)]
+use tauri::Listener as _;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent, async_runtime};
 use tauri_plugin_autostart::MacosLauncher;
 
@@ -29,12 +47,12 @@ pub(crate) const BACKGROUND: &str = "--background";
 /// Runs this program as a window onto the phone, see [`orither_viewer`].
 pub(crate) const VIEWER: &str = "--viewer";
 /// How long an app opened from the launcher waits for the phone.
-const PHONE_APPEARS_IN: Duration = Duration::from_secs(20);
+pub(crate) const PHONE_APPEARS_IN: Duration = Duration::from_secs(20);
 
 /// Decides what this process is: a window onto the phone, or Orither itself.
 pub fn start() {
     #[cfg(target_os = "linux")]
-    keep_inherited_files();
+    image::keep_inherited_files();
     #[cfg(target_os = "linux")]
     gstreamer::prepare();
     let mut args = std::env::args().skip(1);
@@ -42,6 +60,10 @@ pub fn start() {
         Some(VIEWER) => {}
         // An MCP server for AI tools, which reaches the Orither that runs: nothing of the app starts.
         Some(agents::MCP) => std::process::exit(agents::mcp::run(args)),
+        // One task with an administrator's rights, asked for by the running Orither.
+        Some(elevation::FLAG) => std::process::exit(elevation::run(args)),
+        #[cfg(target_os = "linux")]
+        Some(gstreamer::LOOK) => std::process::exit(gstreamer::look()),
         _ => return run(),
     }
     let Some(options) = orither_viewer::Options::from_args(args) else {
@@ -50,29 +72,6 @@ pub fn start() {
     if let Err(err) = orither_viewer::run(options) {
         eprintln!("{err:#}");
         std::process::exit(1);
-    }
-}
-
-/// Keeps what this process was started with to itself. An AppImage's runtime hands its
-/// program a pipe, and unmounts the image and exits once every holder of that pipe is
-/// gone. Programs Orither starts inherited it, and adb's server, which outlives Orither,
-/// kept the runtime and its mount alive for days after Orither quit, and after each update.
-#[cfg(target_os = "linux")]
-fn keep_inherited_files() {
-    let Ok(entries) = std::fs::read_dir("/proc/self/fd") else { return };
-    let inherited: Vec<i32> = entries
-        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
-        .filter(|fd| *fd > 2)
-        .collect();
-    for fd in inherited {
-        // SAFETY: only reads and sets the close-on-exec flag of a descriptor this process
-        // holds; one that closed meanwhile makes fcntl fail, which changes nothing.
-        unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFD);
-            if flags >= 0 {
-                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
-            }
-        }
     }
 }
 
@@ -98,9 +97,7 @@ fn open_app(app: &AppHandle, package: String) {
 }
 
 fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
+    features::logs::start();
     #[cfg(windows)]
     own_app_id();
 
@@ -118,28 +115,44 @@ fn run() {
         .invoke_handler(tauri::generate_handler![
             link::device,
             link::peers,
-            link::invite,
-            link::cancel_invite,
             link::unpair,
             link::call,
             link::selected,
             link::select,
-            link::unlinked,
-            link::forget_unlinked,
+            fresh::started_afresh,
             theme::theme,
         ])
         .setup(|app| {
+            // Before anything of Orither is read or written.
+            let began = match fresh::begin(app.handle()) {
+                Ok(began) => began,
+                Err(err) => {
+                    fresh::give_up(app.handle(), &err);
+                    return Ok(());
+                }
+            };
+            match app.path().app_log_dir() {
+                Ok(folder) => features::logs::keep(&folder),
+                Err(err) => tracing::warn!("no log folder: {err}"),
+            }
+            began.log();
+            theme::open_window(app.handle())?;
             adb::locate(app.handle());
+            #[cfg(target_os = "linux")]
+            gstreamer::ready();
+            #[cfg(target_os = "linux")]
+            playing::prepare(app.handle());
             let data_dir = app.path().app_data_dir().context("no data directory")?;
             let name = gethostname::gethostname().to_string_lossy().into_owned();
             let device = Device { name, kind: DeviceKind::Desktop };
             let config = NodeConfig { data_dir, device, offline: false };
             let link = async_runtime::block_on(Link::start(app.handle().clone(), config))?;
-            let unlinked = link.unlinked_now().to_vec();
             app.manage(link);
             agents::listen(app.handle());
             tray::install(app.handle())?;
             theme::watch(app.handle().clone());
+            #[cfg(windows)]
+            autostart::quote_start_line(app.handle());
             #[cfg(unix)]
             quit_on_terminate(app.handle().clone());
             let args: Vec<String> = std::env::args().collect();
@@ -147,53 +160,40 @@ fn run() {
             let clicked = features::restarted_by_click(app.handle());
             match requested_app(&args) {
                 Some(package) => open_app(app.handle(), package),
-                // Nothing works until a phone is linked again, so the window says why at once.
-                None if !background || clicked || !unlinked.is_empty() => show_window(app.handle()),
+                // Nothing works until a phone is linked anew, so the window says why at once.
+                None if !background || clicked || began.afresh => first_show(app.handle()),
                 None => {}
             }
-            if !unlinked.is_empty() {
-                tell_unlinked(app.handle(), &unlinked);
-            }
             Ok(())
+        })
+        .on_page_load(|_webview, _page| {
+            #[cfg(target_os = "linux")]
+            if _webview.label() == "main"
+                && matches!(_page.event(), tauri::webview::PageLoadEvent::Started)
+                && let Some(playing) = _webview.try_state::<std::sync::Arc<playing::Playing>>()
+            {
+                playing.close_all();
+            }
         })
         .on_window_event(|window, event| {
             // Closing the window keeps the phone linked, as the tray icon shows.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                features::say_it_stays(window.app_handle());
             }
         })
         .build(tauri::generate_context!())
         .expect("starting Orither")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                async_runtime::block_on(app.state::<Link>().shutdown());
+                if let Some(link) = app.try_state::<Link>() {
+                    async_runtime::block_on(link.shutdown());
+                }
+                #[cfg(target_os = "linux")]
+                image::hold_for_children();
             }
         });
-}
-
-/// The update unlinked the phones: said in a notification too, for someone away from the window.
-fn tell_unlinked(app: &AppHandle, phones: &[String]) {
-    use tauri_plugin_notification::NotificationExt;
-    let (title, body) = unlinked_words(phones);
-    let told = app.notification().builder().title(title).body(body).show();
-    if let Err(err) = told {
-        tracing::warn!("saying the phones were unlinked: {err}");
-    }
-}
-
-/// What the notification says about the phones the update unlinked.
-fn unlinked_words(phones: &[String]) -> (&'static str, String) {
-    let names = match phones {
-        [] => "your phones".to_owned(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    };
-    if phones.len() > 1 {
-        ("Link your phones again", format!("This update unlinked {names} once, to keep them safe. Open Orither to link them again."))
-    } else {
-        ("Link your phone again", format!("This update unlinked {names} once, to keep it safe. Open Orither to link it again."))
-    }
 }
 
 /// A logout or a `kill` asks with SIGTERM. Quitting the usual way tells the phone, and
@@ -222,48 +222,69 @@ fn own_app_id() {
     }
 }
 
+/// When the window's page first asked a feature something, which its parts do as they begin to
+/// listen. That the page has loaded says less: the browser holds that back for as long as one
+/// picture from the phone is on its way, and then every click on a toast had to wait too.
+#[cfg(windows)]
+static PAGE_ASKED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+pub(crate) fn page_asks() {
+    PAGE_ASKED.get_or_init(Instant::now);
+}
+
+/// Waits for the window's page to listen, which one that was just started does not yet: what it
+/// is told before that is lost. Gives up after ten seconds.
+#[cfg(windows)]
+pub(crate) async fn window_listens() {
+    let waited = Instant::now();
+    while PAGE_ASKED.get().is_none_or(|at| at.elapsed() < Duration::from_secs(1)) && waited.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// The most the first window waits for its page before it is shown.
+#[cfg(windows)]
+const DRAWS_WITHIN: Duration = Duration::from_secs(2);
+
+/// Shows the window as Orither starts. On Windows once its page has drawn: a window shown while
+/// the web view still has nothing in it is now and then drawn at the screen's top left corner
+/// for a frame, before it appears in its place.
+fn first_show(app: &AppHandle) {
+    #[cfg(windows)]
+    if let Some(window) = app.get_webview_window("main") {
+        let (drew, drawn) = tokio::sync::oneshot::channel::<()>();
+        // The page says so after its second frame (`main.tsx`).
+        window.once("drawn", move |_| {
+            let _ = drew.send(());
+        });
+        let app = app.clone();
+        async_runtime::spawn(async move {
+            let _ = tokio::time::timeout(DRAWS_WITHIN, drawn).await;
+            show_window(&app);
+        });
+        return;
+    }
+    show_window(app);
+}
+
+/// Whether the window is on the screen, if perhaps behind others.
+pub(crate) fn window_shown(app: &AppHandle) -> bool {
+    app.get_webview_window("main").is_some_and(|window| {
+        let is = |asked: tauri::Result<bool>| asked.unwrap_or(false);
+        is(window.is_visible()) && !is(window.is_minimized())
+    })
+}
+
+/// Whether the window is what the person looks at: on the screen, and in front of the others.
+pub(crate) fn window_in_front(app: &AppHandle) -> bool {
+    window_shown(app) && app.get_webview_window("main").is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
 pub(crate) fn show_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
-    }
-}
-
-#[cfg(test)]
-mod words {
-    use super::unlinked_words;
-
-    #[test]
-    fn the_notification_names_the_phones_it_unlinked() {
-        let one = unlinked_words(&["POCO F7".into()]);
-        assert_eq!(one.0, "Link your phone again");
-        assert_eq!(one.1, "This update unlinked POCO F7 once, to keep it safe. Open Orither to link it again.");
-        let three = unlinked_words(&["POCO F7".into(), "Pixel 8".into(), "Work phone".into()]);
-        assert_eq!(three.0, "Link your phones again");
-        assert!(three.1.starts_with("This update unlinked POCO F7, Pixel 8 and Work phone once, to keep them safe."));
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    #[test]
-    fn programs_it_starts_do_not_inherit_what_it_was_given() {
-        // As an AppImage's runtime hands one over: open, and without close-on-exec.
-        // SAFETY: plain descriptor calls on a descriptor this test owns.
-        let given = unsafe {
-            let fd = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
-            assert!(fd >= 0);
-            let high = libc::dup2(fd, 200);
-            libc::close(fd);
-            high
-        };
-        assert_eq!(given, 200);
-        super::keep_inherited_files();
-        let listed = std::process::Command::new("ls").arg("/proc/self/fd").output().unwrap();
-        let listed = String::from_utf8(listed.stdout).unwrap();
-        assert!(!listed.lines().any(|fd| fd == "200"), "the child got it: {listed}");
-        // SAFETY: closes the descriptor opened above.
-        unsafe { libc::close(given) };
     }
 }

@@ -1,0 +1,523 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Orither's screens say. Short and plain, to the person: what they get, and what to do next. -->
+<resources>
+    <!-- Used in many places -->
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="not_now">Not now</string>
+    <string name="go_on">Continue</string>
+    <string name="got_it">Got it</string>
+    <string name="turn_on">Turn on</string>
+    <string name="open_settings">Open settings</string>
+    <!-- %1$s: what the phone calls the page, like "Autostart" -->
+    <string name="open_page">Open %1$s</string>
+
+    <!-- How a computer is connected -->
+    <string name="route_connected">Connected</string>
+    <string name="route_over_cable">Connected over the cable</string>
+    <string name="route_over_wifi">Connected over Wi-Fi</string>
+    <string name="route_over_bluetooth">Connected over Bluetooth</string>
+    <string name="route_over_internet">Connected over the internet</string>
+    <string name="route_connecting">Connecting…</string>
+    <string name="route_connecting_about">This takes a moment.</string>
+    <string name="route_away">Not connected</string>
+    <string name="route_connected_about">Everything between them is encrypted.</string>
+    <string name="route_cable_about">The fastest way. Unplug it any time: Orither goes on without it.</string>
+    <string name="route_wifi_about">Phone and computer reach each other directly, on the same network.</string>
+    <string name="route_bluetooth_about">Without any network. Enough for notifications and messages, slow for the screen.</string>
+    <string name="route_internet_about">Phone and computer are on different networks and reach each other directly.</string>
+    <string name="route_passed_on_about">Passed on by a server on the way, which cannot read any of it. It can be a little slower.</string>
+
+    <!-- Home -->
+    <string name="home_away">Open Orither on this computer. The two connect by themselves.</string>
+    <string name="home_switch">Use another computer</string>
+    <string name="home_computers">Your computers</string>
+    <string name="home_quick">Quick actions</string>
+    <!-- Under small pictures, four in a row: keep them as short as these -->
+    <string name="quick_trackpad">Trackpad</string>
+    <string name="quick_files">Send files</string>
+    <string name="quick_clipboard">Clipboard</string>
+    <string name="quick_second_screen">2nd screen</string>
+    <!-- %1$s: the computer's name -->
+    <string name="home_can_use">What %1$s can use</string>
+
+    <!-- What a computer uses at this moment. %1$s: its name -->
+    <string name="home_now">Happening now</string>
+    <string name="use_screen">%1$s sees this screen</string>
+    <string name="use_microphone">%1$s hears this microphone</string>
+    <string name="use_camera">%1$s sees through this camera</string>
+    <string name="use_speaker">%1$s plays its sound here</string>
+    <string name="use_app">%1$s shows an app of this phone</string>
+    <string name="use_just_now">Since just now</string>
+    <plurals name="use_minutes">
+        <item quantity="one">For %1$d minute</item>
+        <item quantity="other">For %1$d minutes</item>
+    </plurals>
+    <string name="use_stop">Stop</string>
+    <string name="stopped_microphone">%1$s can\'t use this microphone</string>
+    <string name="stopped_camera">%1$s can\'t use this camera</string>
+    <string name="stopped_by_you">You stopped it</string>
+    <string name="stopped_allow">Allow again</string>
+
+    <!-- The bar at the bottom: one short word each -->
+    <string name="tab_home">Home</string>
+    <string name="tab_control">Control</string>
+    <string name="tab_send">Send</string>
+
+    <!-- Control -->
+    <string name="control_hint">Slide to move, tap to click</string>
+    <string name="control_keyboard">Keyboard</string>
+    <string name="control_full_screen">Full screen</string>
+    <string name="control_screens">Screens</string>
+    <string name="tool_screens">Computer\'s screen</string>
+    <string name="tool_screens_about">See and use it from here</string>
+    <string name="tool_second_screen">Second screen</string>
+    <string name="tool_second_screen_about">More room for your computer\'s windows</string>
+
+    <!-- Send. %1$s: the computer's name -->
+    <string name="send_to">To %1$s</string>
+    <string name="send_files">Files</string>
+    <string name="send_photos">Photos</string>
+    <string name="send_clipboard">Clipboard</string>
+    <string name="send_away">Not connected. What you send goes once it is back.</string>
+    <string name="sent_title">Sent lately</string>
+    <string name="sent_text">Text</string>
+    <string name="sent_going">On its way</string>
+    <string name="sent_arrived">Arrived</string>
+    <string name="sent_gone">Sent</string>
+    <!-- %1$s: when, as in "Today, 12:04" -->
+    <string name="sent_failed">Did not arrive. %1$s</string>
+    <string name="sent_cancelled">Cancelled. %1$s</string>
+    <!-- %1$s: the day, %2$s: the time, as in "Today, 12:04" -->
+    <string name="sent_at">%1$s, %2$s</string>
+    <string name="sent_clear">Clear this list</string>
+    <string name="left_more">There is more to turn on</string>
+
+    <!-- What the computer can use -->
+    <string name="access_title">What your computer can use</string>
+    <string name="access_all_on">Everything is on</string>
+    <string name="access_not_all">Not everything works now</string>
+    <string name="starts_by_cable">Plug this phone into your computer to turn on the rest</string>
+    <string name="starts_on_wifi">The rest starts when this phone is on Wi-Fi</string>
+    <string name="starts_with_computer">The rest starts with your computer</string>
+    <string name="wifi_allow">Let Orither\'s helper start on this Wi-Fi</string>
+    <string name="wifi_allow_about">Only if you trust it. When your phone asks, tick “%1$s”.</string>
+    <string name="wifi_ask">Ask me</string>
+    <string name="access_none_on">Nothing is on yet</string>
+    <plurals name="access_on">
+        <item quantity="one">%1$d thing is on</item>
+        <item quantity="other">%1$d things are on</item>
+    </plurals>
+    <string name="access_seen">On your computer\'s screen</string>
+    <string name="access_used">From your computer</string>
+    <string name="access_every_computer">These switches count for every computer you link. Only you can turn them on again, here on the phone.</string>
+    <string name="standing_on">On</string>
+    <string name="standing_off">Off</string>
+    <string name="standing_partly">Partly on</string>
+    <string name="standing_asks">Asks you each time</string>
+    <string name="standing_cable">Needs the cable once</string>
+    <string name="standing_never">Not on this phone</string>
+
+    <string name="thing_notifications">Notifications</string>
+    <string name="thing_notifications_about">See this phone\'s notifications on your computer, answer them and open them there. New WhatsApp messages come with them.</string>
+    <string name="thing_messages">Text messages</string>
+    <string name="thing_messages_about">Read and write this phone\'s text messages on your computer.</string>
+    <string name="thing_calls">Calls and contacts</string>
+    <string name="thing_calls_about">See who is calling, and answer and make calls on your computer.</string>
+    <string name="thing_photos">Photos</string>
+    <string name="thing_photos_about">Look through this phone\'s photos and videos on your computer.</string>
+    <string name="thing_files">Files</string>
+    <string name="thing_files_about">Open this phone\'s files on your computer, and move files either way.</string>
+    <string name="thing_screen">Screen</string>
+    <string name="thing_screen_about">Show this phone\'s screen in a window on your computer.</string>
+    <string name="thing_control">Touch and typing</string>
+    <string name="thing_control_about">Use this phone with your computer\'s mouse and keyboard.</string>
+    <string name="thing_apps">Apps</string>
+    <string name="thing_apps_about">Open this phone\'s apps from your computer.</string>
+    <string name="thing_clipboard">Clipboard</string>
+    <string name="thing_clipboard_about">Copy on one, paste on the other.</string>
+    <string name="thing_microphone">Microphone</string>
+    <string name="thing_microphone_about">Use this phone as your computer\'s microphone. The phone shows a sign while it listens.</string>
+    <string name="thing_camera">Camera</string>
+    <string name="thing_camera_about">Use this phone as your computer\'s camera. The phone shows a sign while it is on.</string>
+    <string name="thing_speaker">Speaker</string>
+    <string name="thing_speaker_about">Play your computer\'s sound on this phone.</string>
+    <string name="thing_connected">Stay connected</string>
+    <string name="thing_connected_about">Your computer reaches this phone while Orither is closed, and after the phone restarts.</string>
+
+    <string name="thing_allow">Let your computer use this</string>
+    <string name="thing_needs">Your phone still has to allow this.</string>
+    <string name="restarts_by_cable">After a restart, app windows, older texts and copying without a tap need the cable once. Plug this phone into your computer then.</string>
+    <string name="restarts_xiaomi_title">Without the cable, if your phone lets you</string>
+    <string name="restarts_xiaomi">In “Developer options”, turn on “USB debugging (Security settings)” and restart the phone. Then open Orither\'s settings on your computer and choose “Go through the setup again”. Your phone may ask for a Mi account and a SIM card for that switch. If you have none, leave it off.</string>
+    <string name="thing_on">This is on.</string>
+    <string name="thing_partly">Most of this works. Your phone still has to allow the rest.</string>
+    <string name="thing_never">This phone doesn\'t have what this takes.</string>
+    <string name="thing_turned_off">You turned this off. No computer can use it, or turn it on again.</string>
+    <string name="thing_remove_permission">Remove Android\'s permission too</string>
+    <string name="thing_remove_permission_about">Open “Permissions” on the page that follows</string>
+    <string name="thing_good_to_know">Good to know</string>
+    <string name="limit_asks">Your phone asks you each time.</string>
+    <string name="limit_lock">It ends when the phone locks.</string>
+    <string name="limit_new_only">Your computer sees new messages, not older ones.</string>
+    <string name="limit_by_tap">What you copy on the phone goes to the computer when you tap “Clipboard” in Orither.</string>
+    <string name="limit_some_only">Your computer sees only the photos and videos you chose.</string>
+    <string name="limit_phone_screen">Apps open on the phone\'s own screen, and your computer shows it.</string>
+    <string name="limit_no_sound">The picture comes without sound.</string>
+    <string name="limit_codes">Your phone hides sign-in codes from other devices.</string>
+    <string name="limit_passwords">Android leaves password fields out of the picture.</string>
+
+    <!-- One computer -->
+    <string name="computer_check">Check the connection</string>
+    <string name="checking">Checking…</string>
+    <string name="computer_since">Linked since</string>
+    <string name="unlink">Unlink</string>
+    <!-- %1$s: the computer's name -->
+    <string name="unlink_title">Unlink %1$s?</string>
+    <string name="unlink_about">It can no longer reach this phone. To use the two together again, plug the phone into it.</string>
+
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+    <string name="settings_computers">Computers</string>
+    <string name="link_another">Link another computer</string>
+    <string name="link_another_about">With the USB cable, once</string>
+    <string name="settings_phone">This phone</string>
+    <string name="settings_notices">Orither\'s own notifications</string>
+    <string name="settings_notices_about">Choose what Orither may tell you</string>
+    <string name="notices_off">Off. You are not told when files arrive or what your computer asks.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_source">Free and open source</string>
+    <string name="settings_source_about">See how Orither is made</string>
+    <string name="licences">Licences</string>
+    <string name="licences_own">GNU General Public License, version 3 or later</string>
+    <string name="licences_others">Made with</string>
+    <string name="licences_others_about">The work of others in Orither, and its licences</string>
+
+    <!-- Advanced. The one place that names Android's debugging. -->
+    <string name="advanced">Advanced</string>
+    <string name="advanced_about">Start without a computer, debugging</string>
+    <!-- Developer options are off on a phone that Orither's helper was set up on. It cannot run without them. -->
+    <string name="developer_off">Developer options are off</string>
+    <string name="developer_off_about">Without them, Orither\'s helper can\'t run. App windows, older texts and copying without a tap need it.</string>
+    <!-- %1$s: "About phone", %2$s: "Build number", as the phone's own Settings call them -->
+    <string name="developer_tap">In “%1$s”, tap “%2$s” 7 times.</string>
+    <!-- %2$s: a page in the first one, such as "Software information" -->
+    <string name="developer_tap_within">In “%1$s”, open “%2$s” and tap “%3$s” 7 times.</string>
+    <string name="developer_debugging">Then turn on “USB debugging” in “Developer options”.</string>
+    <string name="step_developer">Turn on Developer options</string>
+    <string name="word_about_phone">About phone</string>
+    <string name="word_about_device">About device</string>
+    <string name="word_build_number">Build number</string>
+    <string name="word_os_version">OS version</string>
+    <string name="word_software_information">Software information</string>
+    <string name="word_software_version">Software version</string>
+    <string name="word_version">Version</string>
+    <string name="word_version_info">Version info</string>
+    <string name="found_fine_but">Connected, but Developer options are off</string>
+    <string name="extras_title">Orither\'s helper</string>
+    <string name="extras_on">Running</string>
+    <string name="extras_off">Not running</string>
+    <string name="extras_about">It is for older texts, app windows, and copying without a tap.</string>
+    <string name="extras_running">It stops when the phone restarts, or when USB debugging does.</string>
+    <string name="extras_come_back">This starts by itself when your phone and computer next connect. There is nothing to do.</string>
+    <string name="extras_need_cable">Needs the cable once. Plug this phone into your computer, and Orither there does the rest.</string>
+    <string name="alone_title">Start without a computer</string>
+    <string name="alone_about">Your phone can start the helper itself, after a restart or whenever it stops. It takes a few minutes to set up, once.</string>
+    <string name="alone_ready">On. Your phone starts the helper by itself, on Wi-Fi networks where you allowed Wireless debugging.</string>
+    <string name="alone_step_developer">In your phone\'s settings, open “About phone” and tap “Build number” 7 times. That turns on “Developer options”.</string>
+    <string name="alone_step_wireless">In “Developer options”, turn on “Wireless debugging”. When your phone asks, tick “Always allow on this network”.</string>
+    <string name="alone_step_pair">Tap “Wireless debugging”, then “Pair device with pairing code”.</string>
+    <string name="alone_step_code">Type the code into Orither\'s notification while the phone shows it.</string>
+    <string name="alone_set_up">Set up</string>
+    <string name="alone_open_again">Open Developer options again</string>
+    <string name="alone_working">Setting up…</string>
+    <string name="alone_start">Start now</string>
+
+    <!-- Linking: the cable is the only way -->
+    <string name="plug_in_title">Plug this phone into your computer</string>
+    <string name="plug_in_another">Plug this phone into the other computer</string>
+    <string name="plug_in_about">Open Orither there and use a USB cable. It shows you each step. You need the cable only this once.</string>
+    <string name="plug_charges">Plugged in already, and nothing shows on the computer? This cable may only charge. Try another one, or another port on the computer.</string>
+    <string name="plugged_title">Now look at your computer</string>
+    <string name="plugged_about">Orither there shows you the next step.</string>
+    <string name="plugged_nothing">Nothing there? Open Orither on the computer. If it is open, look for an update in its settings.</string>
+    <string name="computer_app_title">Get Orither for your computer</string>
+    <string name="computer_app_address" translatable="false">github.com/elpideus/orither/releases</string>
+    <string name="computer_app_send">Send the address to yourself</string>
+
+    <!-- The moment after linking. %1$s: the computer's name -->
+    <string name="linked_with">Linked with %1$s</string>
+    <string name="linked_about">From now on, the two find each other by themselves.</string>
+    <string name="linked_unplug">You can unplug the cable. From now on, the two find each other by themselves.</string>
+    <string name="linked_keep_cable">Leave the cable in for a moment. Your computer is turning on the rest.</string>
+    <string name="linked_works">Your computer can now use</string>
+    <string name="linked_not_yet">Not yet</string>
+    <string name="linked_done">Done</string>
+    <!-- %2$s: "Stay connected", or "Photos, Files" -->
+    <plurals name="linked_left">
+        <item quantity="one">One thing is left: %2$s</item>
+        <item quantity="other">%1$d things are left: %2$s</item>
+    </plurals>
+    <plurals name="linked_left_many">
+        <item quantity="one">%1$d thing is left to turn on</item>
+        <item quantity="other">%1$d things are left to turn on</item>
+    </plurals>
+
+    <!-- What is off, when one go of the cable turns it on -->
+    <string name="by_cable_title">Plug it into your computer once to turn on the rest</string>
+    <!-- %1$s: "Text messages, Touch and typing" -->
+    <string name="by_cable_about">Orither there shows you each step. It turns on: %1$s.</string>
+    <string name="by_cable_by_hand">Do it on the phone instead</string>
+    <string name="by_cable_short">Plug it in once to turn on the rest</string>
+    <string name="by_cable_how">Show me how</string>
+
+    <!-- What a check of the connection found: what is so, then what to do -->
+    <string name="open_wifi">Open Wi-Fi settings</string>
+    <string name="found_fine">All is well</string>
+    <string name="found_fine_about">Phone and computer reach each other without trouble.</string>
+    <string name="found_indirect">Connected, but not directly</string>
+    <string name="found_indirect_about">A server on the way passes everything on, so it can be a little slower. It is as private as ever.</string>
+    <string name="found_kept_apart">This network keeps the two apart</string>
+    <string name="found_kept_apart_about">A router or a firewall lets nothing through between phone and computer, as on most guest Wi-Fis. A server passes everything on instead, so it can be a little slower. It is as private as ever.</string>
+    <string name="found_no_network">This phone has no network</string>
+    <string name="found_no_network_do">Turn on Wi-Fi or mobile data. Or plug the phone into the computer with a USB cable.</string>
+    <string name="found_sign_in">This Wi-Fi wants you to sign in first</string>
+    <string name="found_sign_in_do">Tap the network in Wi-Fi settings and sign in on its page. Then try again.</string>
+    <string name="found_no_internet">This network has no internet</string>
+    <string name="found_no_internet_do">Your computer doesn\'t answer on it either. Put the phone and the computer on the same Wi-Fi, or turn on mobile data.</string>
+    <string name="found_no_servers">Orither\'s servers don\'t answer</string>
+    <string name="found_no_servers_do">This phone is online, but it can\'t find your computer over the internet right now. Put both on the same Wi-Fi, or plug the phone in with a USB cable.</string>
+    <string name="found_versions">The two versions of Orither can\'t talk to each other</string>
+    <string name="found_old_here_do">Your computer answers, but this phone has an older Orither. Update Orither on this phone.</string>
+    <string name="found_old_there_do">Your computer answers, but it has an older Orither. Update Orither on your computer.</string>
+    <string name="found_versions_do">Your computer answers, but one of the two has an older Orither. Update it on both.</string>
+    <string name="found_no_answer">Your computer doesn\'t answer</string>
+    <string name="found_no_answer_do">Is it on, and is Orither open there? If both are so, plug this phone in once.</string>
+    <string name="found_not_known">Orither can\'t tell what is in the way</string>
+    <string name="found_not_known_do">Wait a moment and try again. If it stays like this, plug this phone in once.</string>
+
+    <!-- The guide -->
+    <string name="guide_progress">Step %1$d of %2$d</string>
+    <string name="guide_on">On</string>
+    <string name="again_title">It isn\'t on yet</string>
+    <string name="again_about">That happens, the switch is easy to miss. One move at a time:</string>
+    <string name="again_about_tick">That happens, the tick is easy to miss. One move at a time:</string>
+    <!-- After what went wrong, on the trackpad and on the picture of the computer's screen. -->
+    <string name="tap_again">Tap to try again.</string>
+    <string name="try_again">Open it again</string>
+    <string name="ask_again">Ask me again</string>
+
+    <string name="step_control">Use this phone from your computer</string>
+    <string name="step_control_gain">Touch, type and open apps with your computer\'s mouse and keyboard.</string>
+    <!-- %1$s: "Downloaded apps", as the phone calls it, %2$s: "Orither" -->
+    <string name="step_control_find">Under “%1$s”, tap %2$s.</string>
+    <string name="stopped_title">Turn it off and on again</string>
+    <string name="stopped_about">The switch is on, but your phone has stopped what is behind it.</string>
+    <!-- %1$s: "Use Orither", as the phone calls it -->
+    <string name="move_off_and_on">Turn “%1$s” off, then on again.</string>
+    <string name="step_awake">Stay connected</string>
+    <string name="step_awake_gain">So that your computer reaches this phone while Orither is closed.</string>
+    <string name="step_notices">See Orither\'s own notifications</string>
+    <string name="step_notices_gain">So that you are told when files arrive and when your computer asks for something.</string>
+    <string name="step_bluetooth">Connect without Wi-Fi</string>
+    <string name="step_bluetooth_gain">So that your phone and computer also find each other over Bluetooth.</string>
+    <string name="step_autostart_title">Let Orither start by itself</string>
+    <string name="step_autostart_gain">This phone closes apps to save battery, and Orither with them. This lets it come back.</string>
+    <string name="step_autostart_hint">Find %1$s in the list and turn it on.</string>
+    <string name="hint_by_hand">Turn off the switch beside %1$s.</string>
+    <string name="hint_by_hand_all">Turn on all three that appear.</string>
+    <string name="step_notifications">See notifications on your computer</string>
+    <string name="step_notifications_gain">And answer them there, with a real keyboard.</string>
+    <!-- %1$s: "calls, contacts and photos" -->
+    <string name="step_permissions">Have your %1$s on your computer</string>
+    <string name="step_permissions_gain">Only computers that you link get them.</string>
+    <string name="step_files_title">Have your files on your computer</string>
+    <string name="step_files_gain">Open them there, and move files either way.</string>
+    <string name="step_network">Come back after a restart, on this Wi-Fi</string>
+    <string name="step_network_gain">When your phone restarts here, text messages, app windows and the clipboard work again by themselves. Do this only on a Wi-Fi you trust.</string>
+    <!-- Android's own words, on its question about Wireless debugging. -->
+    <string name="word_always_here">Always allow on this network</string>
+    <string name="hint_network">Your phone asks in a moment. Tick “%1$s”, then tap “%2$s”.</string>
+    <string name="move_network">Wait for your phone\'s question about Wireless debugging. It can take a few seconds.</string>
+    <string name="move_tick">Tick “%1$s”. Without it, your phone forgets the answer at the next restart.</string>
+    <string name="step_popups">Open apps from your computer</string>
+    <string name="step_popups_gain">Even while Orither is closed on the phone.</string>
+    <string name="full_app_title">Some things need the full app</string>
+    <string name="full_app_about">Phones refuse a downloaded app that can show notifications elsewhere or be used from a computer. Connect this phone to your computer with a USB cable once, and Orither there installs the full app over this one.</string>
+
+    <!-- %1$s: "Allow", as the phone calls it -->
+    <string name="hint_allow">Your phone asks next. Tap “%1$s”.</string>
+    <string name="hint_allow_each">Your phone asks a few times. Tap “%1$s” each time.</string>
+    <string name="hint_allow_photos">Your phone asks next. Tap “%1$s” each time, and for photos, allow all.</string>
+    <!-- %1$s: the name of a switch -->
+    <string name="hint_turn_on">Turn on “%1$s”.</string>
+
+    <string name="move_find">Find “%1$s” on the page. It can be further down.</string>
+    <string name="move_find_if_listed">If a list opens, find %1$s in it and tap it.</string>
+    <string name="move_tap">Tap %1$s.</string>
+    <string name="move_turn_on">Turn on “%1$s”.</string>
+    <string name="move_allow">If your phone asks, tap “%1$s”.</string>
+    <string name="move_wait_warning">Your phone may show a warning and count down. Wait, tick the box, and confirm.</string>
+    <string name="move_not_in_a_call">Not while you are on a call: some phones refuse it then.</string>
+    <string name="move_choose">Tap “%1$s”.</string>
+    <string name="move_awake_again">Your phone asks whether Orither may run in the background.</string>
+    <string name="move_notices">If a page opens instead, turn on the notifications there.</string>
+    <string name="move_permissions">On the page that opens, tap “Permissions”.</string>
+    <!-- %1$s: "calls, contacts and photos" -->
+    <string name="move_permissions_each">Tap each one that is missing: %1$s.</string>
+    <string name="move_autostart_list">Find %1$s in the list. The search at the top is quickest.</string>
+    <string name="move_autostart_xiaomi">Turn on the switch beside it. Some phones call it “Background autostart”.</string>
+    <string name="move_come_back">Come back here.</string>
+    <string name="move_by_hand">Turn off the switch beside %1$s, then turn on all three that appear.</string>
+    <string name="move_battery_page">On %1$s\'s page, tap “Battery usage”.</string>
+    <string name="move_turn_on_both">Turn on “%1$s” and “Allow background activity”.</string>
+
+    <string name="autostart_ask">Is it on now?</string>
+    <string name="autostart_ask_about">This phone doesn\'t tell Orither, so have a look yourself.</string>
+    <string name="autostart_is_on">Yes, it\'s on</string>
+    <string name="autostart_open_again">Open it again</string>
+
+    <string name="disclosure_title">Before you turn this on</string>
+    <string name="disclosure_about">The next switch is Android\'s accessibility service. With it, the computers you linked can:</string>
+    <string name="disclosure_touch">Touch this phone\'s screen, type, and press Back and Home</string>
+    <string name="disclosure_open">Open its apps</string>
+    <string name="disclosure_hear">Turn on its microphone and camera, once you allow each</string>
+    <string name="disclosure_reads_nothing">This switch doesn\'t let Orither read your screen or what you type. Showing this screen on a computer is separate, and has its own switch in Orither.</string>
+    <!-- On phones before Android 13 -->
+    <string name="disclosure_reads_field">When somebody types from the computer, Orither reads the text field they type in, to add to it. It reads nothing else. Showing this screen on a computer is separate, and has its own switch in Orither.</string>
+    <string name="disclosure_android">Android\'s own question sounds like more than this. It says the same about every app that asks.</string>
+    <string name="disclosure_off">You can switch each of these off again in “What your computer can use”.</string>
+    <string name="disclosure_scam">Did somebody call and ask you to do this? Then stop here. It is a known way to steal from people.</string>
+    <string name="disclosure_agree">I agree</string>
+
+    <string name="unlock_title">This takes three small steps</string>
+    <string name="unlock_about">Orither didn\'t come from an app store, so your phone holds this switch back until you say otherwise. Once is enough.</string>
+    <string name="unlock_try">Try the switch</string>
+    <string name="unlock_try_about">Your phone will say no. Close its message and come back here.</string>
+    <string name="unlock_allow">Allow it</string>
+    <!-- %1$s: "Allow restricted settings", as the phone calls it -->
+    <string name="unlock_allow_menu">On Orither\'s page, tap the three dots at the top, then “%1$s”.</string>
+    <string name="unlock_allow_below">On Orither\'s page, scroll to the end and tap “%1$s”. Or look behind the three dots at the top.</string>
+    <string name="unlock_turn_on">Turn on the switch</string>
+    <string name="unlock_try_action">Try the switch</string>
+    <string name="unlock_allow_action">Open Orither\'s page</string>
+
+    <string name="name_calls">calls</string>
+    <string name="name_contacts">contacts</string>
+    <string name="name_photos">photos</string>
+    <string name="name_microphone">microphone</string>
+    <string name="name_camera">camera</string>
+    <string name="name_nearby">nearby devices</string>
+    <string name="name_more">other things</string>
+    <!-- %1$s: "calls, contacts", %2$s: "photos" -->
+    <string name="name_and">%1$s and %2$s</string>
+
+    <!-- What Android and the makers call their switches, for phones that don't say it themselves -->
+    <string name="word_downloaded_apps">Downloaded apps</string>
+    <string name="word_installed_apps">Installed apps</string>
+    <string name="word_use_orither">Use Orither</string>
+    <string name="word_restricted">Allow restricted settings</string>
+    <string name="word_notification_access">Allow notification access</string>
+    <string name="word_all_files">Allow access to manage all files</string>
+    <string name="word_autostart">Autostart</string>
+    <string name="word_auto_launch">Allow auto launch</string>
+    <string name="word_app_launch">App launch</string>
+    <string name="word_allow">Allow</string>
+    <string name="word_other_permissions">Other permissions</string>
+    <string name="word_popups">Open new windows while running in the background</string>
+
+    <!-- What Android's own settings say about Orither's accessibility service. Another version of the second is in values-v33. -->
+    <string name="accessibility_summary">Lets the computers you linked use this phone</string>
+    <string name="accessibility_description">With this on, the computers you linked can touch this phone\'s screen, type on it, press Back and Home, open its apps, and turn on its microphone and camera once you allow each.\n\nWhen somebody types from the computer, Orither reads the text field they type in, to add to it. It reads nothing else.\n\nYou can switch each of these off in Orither, under “What your computer can use”.</string>
+
+    <!-- Sending from the phone to a computer -->
+    <string name="share_label">Send to computer</string>
+    <plurals name="share_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <!-- %1$s: "3 files". The computers follow in a list. -->
+    <string name="share_files_to">Send %1$s to</string>
+    <string name="share_text_to">Send the text to</string>
+    <!-- %1$s: "3 files", %2$s: the computer's name -->
+    <string name="share_sending">Sending %1$s to %2$s</string>
+    <string name="share_sent">Sent %1$s to %2$s</string>
+    <string name="share_some">%1$d of %2$d files sent</string>
+    <string name="share_failed">Nothing was sent</string>
+    <string name="share_failed_about">The connection to your computer broke off. Try again once it is back.</string>
+    <string name="share_cancelled">Cancelled</string>
+    <!-- %1$s: the computer's name -->
+    <string name="share_called_off">Cancelled on %1$s</string>
+    <string name="share_progress">How much is sent</string>
+    <!-- %1$s: the computer's name -->
+    <string name="share_unnamed">File</string>
+    <string name="share_channel">Files you send</string>
+    <!-- Files that a computer sends to this phone. In all of these, the last %s is the computer's name. -->
+    <string name="arrival_channel">Files from your computer</string>
+    <plurals name="arrival_coming">
+        <item quantity="one">Receiving a file from %2$s</item>
+        <item quantity="other">Receiving %1$d files from %2$s</item>
+    </plurals>
+    <plurals name="arrival_here">
+        <item quantity="one">Received a file from %2$s</item>
+        <item quantity="other">Received %1$d files from %2$s</item>
+    </plurals>
+    <string name="arrival_some">Received %1$d of %2$d files from %3$s</string>
+    <plurals name="arrival_lost">
+        <item quantity="one">Couldn\'t save a file from %2$s</item>
+        <item quantity="other">Couldn\'t save %1$d files from %2$s</item>
+    </plurals>
+    <!-- After the names of the first few. -->
+    <string name="arrival_more">and %1$d more</string>
+    <string name="arrival_name_too_long">Its name is too long for this phone.</string>
+    <string name="arrival_no_room">There isn\'t enough room on this phone.</string>
+    <string name="arrival_no_folder">Its folder is not on this phone any more.</string>
+    <string name="arrival_cut">It was stopped on %1$s.</string>
+    <string name="arrival_broke_off">The connection broke off.</string>
+    <string name="arrival_failed">This phone could not save it.</string>
+    <string name="arrival_you">You cancelled the rest.</string>
+    <string name="arrival_computer">your computer</string>
+
+    <!-- Notifications -->
+    <!-- %1$s: "Photos", "Touch and typing" -->
+    <string name="asked_title">Your computer asks to use: %1$s</string>
+    <string name="asked_text">Tap to see what it needs. Nothing is turned on without you.</string>
+    <string name="linked_channel">New computers</string>
+    <!-- %1$s: the computer's name -->
+    <string name="linked_title">Linked with %1$s</string>
+    <string name="linked_text">It was set up over the USB cable. If that wasn\'t you, unlink it.</string>
+
+    <!-- The trackpad, the computer's screens, the second screen -->
+    <string name="trackpad">Trackpad</string>
+    <string name="tool_ready">Ready</string>
+    <string name="tool_starting">Getting ready…</string>
+    <string name="tool_waiting">Waiting for your computer. If it asks, allow it there.</string>
+    <string name="tool_offline">Your computer isn\'t connected. This goes on as soon as it is.</string>
+    <string name="tool_zoom">Zoom</string>
+    <string name="trackpad_typing">What you type goes to your computer</string>
+    <string name="trackpad_hint">Move with one finger and tap to click. Tap with two for the menu, and scroll with two.</string>
+    <string name="zoom_hint">Pinch to zoom the computer\'s screen. Move with one finger to look around.</string>
+    <string name="key_escape">Esc</string>
+    <string name="key_tab">Tab</string>
+    <string name="key_control">Ctrl</string>
+    <string name="key_shift">Shift</string>
+    <string name="key_alt">Alt</string>
+    <string name="key_super">Super</string>
+    <!-- The same key on a Windows computer. -->
+    <string name="key_windows">Win</string>
+    <string name="key_left">Left</string>
+    <string name="key_up">Up</string>
+    <string name="key_down">Down</string>
+    <string name="key_right">Right</string>
+    <!-- A toast has two lines and no more. -->
+    <string name="input_blocked">The window in front runs as administrator. Use it at the computer.</string>
+    <string name="key_held">Held</string>
+    <string name="key_next">On for the next key</string>
+
+    <!-- Moving an app from the phone to the computer -->
+    <string name="handoff_title">Send apps to your computer</string>
+    <string name="handoff_about">Add a Quick Settings button that opens the app you are using on your computer.</string>
+    <string name="handoff_added">The button is in Quick Settings. Hold it to choose the computer.</string>
+</resources>

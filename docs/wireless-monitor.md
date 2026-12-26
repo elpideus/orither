@@ -19,7 +19,7 @@ dialog and the new output appear in that KWin only.
 - `crates/orither-monitor` is the code: `portal` (the session), `capture` (GStreamer),
   `input` (libei through the `reis` crate), `record` (the phone's input records) and
   `sps` (see [Decoders that wait](#decoders-that-wait)).
-- `examples/spike.rs` drives it and measures; `examples/board.py` is a GTK window on
+- `examples/spike` drives it and measures; `examples/board.py` is a GTK window on
   one output that keeps moving (scrolling text, sliding blocks) and logs every touch
   and pointer event it gets; `examples/decode_probe` decodes the captured H.264 on an
   Android device with MediaCodec, through `app_process`, so it needs no app installed.
@@ -212,7 +212,7 @@ What exists now, in this branch:
 
 - **The link** (`orither-link`): `rate` (`BitRate`, `Lateness`, and `monitor_top`: 20 Mbit/s
   locally, 8 over the internet, 4 through a relay, none over Bluetooth), moved from the
-  viewer, which now uses it from there. `video::send_paced_with` and the `Sending` trait:
+  viewer, which now uses it from there. `video::pace_over` and the `Sending` trait:
   the pacer tells the sender's encoder to make a key frame the moment it skips (no round
   trip), when it dropped pictures and how late confirmations come; `packet` and `session`
   frame encoder output as scrcpy does; `pace_over` paces over any pair of streams.
@@ -231,7 +231,7 @@ What exists now, in this branch:
 
 Tried end to end, without a real phone:
 
-- `examples/loopback.rs` runs the computer's side with a stand-in for the phone that
+- `examples/loopback` runs the computer's side with a stand-in for the phone that
   receives and confirms as the phone's link does. On a fast pipe: 47 fps, nothing behind.
   Limited to 3 Mbit/s (`ORITHER_TEST_VIDEO_KBPS`): the bit rate came down from 20 to 12,
   7.2, 4.3 and 2.6 Mbit/s within seconds and settled around 2–3; the pacer skipped 8
@@ -262,6 +262,34 @@ Since then:
   `MONITOR` sources, and the pointer put on the screen the phone shows. Proved in the
   nested session with two outputs: both listed left to right, the pointer landed at
   the middle of each, each streamed at 1920×1080.
+- **The computer's screens on Windows** (`crates/orither-monitor/src/windows`): Windows
+  Graphics Capture takes the monitor's pictures, which copes with laptops that have two
+  graphics cards, and Media Foundation encodes them, with the graphics card's H.264 encoder
+  where one works and Windows' own on the processor otherwise. An encoder counts as working
+  once its first picture came out. The stream is the same as from Linux: no B-frames, key
+  frames only when asked for, a bit rate that changes as it runs. Where the encoder does not
+  take the monitor's size, the picture goes out at half of it.
+
+  A bit rate alone does not keep the picture moving over a narrow link: Windows' own encoder
+  overshoots it by far when a page scrolls. So each picture gets its own quantizer
+  (`budget.rs`), from what changed, what the pictures before took and how late the link
+  delivers: coarse while things move, and sharper step by step once they stand still. Windows'
+  own encoder keeps to it. Whether those of graphics cards do was not tried, as the test
+  machine has none. In that machine, over a link of 2 Mbit/s, a page that scrolls came at 26
+  to 29 pictures a second and never fewer than 18, where the encoder's own control gave 12 to
+  18 with whole seconds of none. At 1 Mbit/s it is 12 to 13. A window that opens shows with
+  pauses of at most 0.15 s; the longest, up to 0.6 s, is right at the start, while a still
+  photo behind the windows gets sharp. After one start of
+  Windows, while OneDrive's setup kept the processor busy, single seconds fell to 4.
+
+  Windows lets any program capture the screens and asks nobody, so Orither asks, in its own
+  window (`features/screens/windows.rs`): once, always or no, for each phone, and the
+  question goes after two minutes. Always is kept with the time the phone was linked, so a
+  phone linked anew is asked about anew. The phone itself cannot answer
+  ([architecture](architecture.md#trackpad-and-keyboard)). While a phone sees the screens, Windows draws its
+  yellow border round the screen, and the icon beside the clock, which Windows 11 hides until
+  the person moves it out, and the window's button in the taskbar have a red dot. The icon's
+  menu offers to stop it, which also takes Always back.
 
 Still not tried: the input stream from the phone to libei on the monitor in one piece
 (each part is tested), and anything on a real device.

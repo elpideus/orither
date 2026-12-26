@@ -1,0 +1,38 @@
+.access-line {
+  display: block;
+}
+
+.option[data-now="true"] {
+  background: var(--accent-soft);
+}
+
+.option[data-now="true"] .access-line:not([data-now="true"]) {
+  color: var(--text-dim);
+}
+
+.access-works {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: 6px 24px;
+  padding: 12px 14px;
+}
+
+.access-works li {
+  display: flex;
+  gap: 10px;
+}
+
+.access-works .lucide {
+  margin-top: calc((1lh - 15px) / 2);
+  color: var(--text-dim);
+}
+
+.access-works .lucide-check {
+  color: var(--accent-ink);
+}
+
+.access-works small {
+  display: block;
+  color: var(--text-dim);
+  font-size: var(--t-meta);
+}

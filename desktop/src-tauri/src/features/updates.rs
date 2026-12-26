@@ -118,6 +118,11 @@ struct Attempts {
     count: u32,
 }
 
+/// Whether updates may come by themselves, which is so until the person turns it off.
+pub fn automatic(app: &AppHandle) -> bool {
+    preferences::read::<bool>(app, AUTO).unwrap_or(true)
+}
+
 pub struct Updates {
     phone: Phone,
     state: Mutex<State>,
@@ -125,7 +130,7 @@ pub struct Updates {
 
 impl Updates {
     pub fn start(phone: Phone) -> Arc<Self> {
-        let auto = preferences::read::<bool>(&phone.app, AUTO).unwrap_or(true);
+        let auto = automatic(&phone.app);
         let status = Status {
             current: phone.app.package_info().version.to_string(),
             phase: Phase::Idle,

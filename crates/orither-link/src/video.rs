@@ -21,24 +21,24 @@
 //!
 //! The phone paces its screen this way, and the computer paces the Wireless Monitor
 //! the same way in the other direction. There the encoder is the sender's own, so
-//! [`send_paced_with`] tells it what the pacer saw, through [`Sending`]: a key frame
+//! [`pace_over`] tells it what the pacer saw, through [`Sending`]: a key frame
 //! is wanted the moment pictures are skipped, with no round trip, and drops and late
 //! confirmations drive the bit rate ([`crate::rate::BitRate`]).
 
-use std::{
-    collections::VecDeque,
-    sync::Mutex,
-    time::Duration,
-};
+use std::{collections::VecDeque, io, sync::Mutex, time::Duration};
 
 use anyhow::Result;
+use iroh::endpoint::WriteError;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     sync::Notify,
     time::{Instant, sleep_until},
 };
 
-use crate::session::Duplex;
+use crate::{
+    session::Duplex,
+    untaken::{self, Untaken},
+};
 
 /// What a pacing sender writes first.
 pub const PACED: [u8; 4] = *b"pace";
@@ -86,6 +86,10 @@ pub trait Sending: Send {
     fn dropped(&mut self) {}
     /// The receiver confirmed what was sent, `late` after the quickest lately.
     fn confirmed(&mut self, _late: Duration) {}
+    /// What the link delivered lately, in bytes a second, by the same confirmation, and the bytes
+    /// that wait for it or are on their way. It carries more when little was sent, so the rate is
+    /// its measure only while confirmations are late.
+    fn delivers(&mut self, _late: Duration, _rate: f64, _waiting: u64) {}
 }
 
 /// A sender with nobody to tell, such as the phone, whose encoder is scrcpy's.
@@ -97,6 +101,7 @@ enum Heard {
     KeyFrame,
     Dropped,
     Confirmed(Duration),
+    Delivers(Duration, f64, u64),
 }
 
 /// How much longer than the quickest confirmation lately the oldest unconfirmed
@@ -148,6 +153,8 @@ struct Pacer {
     /// Where each unconfirmed piece ends, when it was handed over, and how much the
     /// receiver had confirmed by then.
     unconfirmed: VecDeque<(u64, Instant, u64)>,
+    /// When the receiver last confirmed anything.
+    confirmed_at: Option<Instant>,
     /// How long recent confirmations took.
     delays: VecDeque<(Instant, Duration)>,
     /// Recent delivery rates in bytes a second: what the receiver confirmed while a
@@ -192,6 +199,7 @@ impl Pacer {
             return;
         }
         self.confirmed = total;
+        self.confirmed_at = Some(now);
         let mut handed = None;
         while self.unconfirmed.front().is_some_and(|&(end, _, _)| end <= total) {
             handed = self.unconfirmed.pop_front().map(|(_, at, then)| (at, then));
@@ -199,10 +207,15 @@ impl Pacer {
         if let Some((at, then)) = handed {
             let took = now.duration_since(at);
             let quickest = self.delays.iter().map(|&(_, delay)| delay).min().unwrap_or(took);
-            self.heard.push(Heard::Confirmed(took.saturating_sub(quickest)));
+            let late = took.saturating_sub(quickest);
+            self.heard.push(Heard::Confirmed(late));
             self.delays.push_back((now, took));
             if !took.is_zero() {
                 self.rates.push_back((now, (total - then) as f64 / took.as_secs_f64()));
+            }
+            if let Some(rate) = self.rate() {
+                let waiting = self.waiting.iter().map(|waiting| waiting.bytes.len() as u64).sum::<u64>() + self.sent - self.confirmed;
+                self.heard.push(Heard::Delivers(late, rate, waiting));
             }
         }
         while self.delays.front().is_some_and(|&(when, _)| now.duration_since(when) > REMEMBER) {
@@ -281,6 +294,12 @@ impl Pacer {
         droppable.then_some(oldest.since + STALE)
     }
 
+    /// Since when the receiver has taken nothing of what waits for it.
+    fn untaken_since(&self) -> Option<Instant> {
+        let &(_, handed, _) = self.unconfirmed.front()?;
+        Some(self.confirmed_at.map_or(handed, |at| at.max(handed)))
+    }
+
     fn done(&self) -> bool {
         self.ended && self.waiting.is_empty()
     }
@@ -301,34 +320,41 @@ impl Shared {
 /// Sends the video that `source` produces over `stream`, paced, until the video ends
 /// or the receiver goes away.
 pub async fn send_paced(source: impl AsyncRead + Unpin, stream: Duplex) -> Result<()> {
-    send_paced_with(source, stream, ()).await
+    send(source, stream, None).await
 }
 
-/// [`send_paced`] for a sender whose encoder follows what the pacer sees.
-pub async fn send_paced_with(source: impl AsyncRead + Unpin, stream: Duplex, sending: impl Sending) -> Result<()> {
+/// [`send_paced`] for a camera, which must not film for nobody: it fails once the receiver takes
+/// nothing any more, see [`crate::untaken`]. A screen's window waits for a link that comes back.
+pub async fn send_paced_while_taken(source: impl AsyncRead + Unpin, stream: Duplex) -> Result<()> {
+    send(source, stream, Some(untaken::PATIENCE)).await
+}
+
+async fn send(source: impl AsyncRead + Unpin, stream: Duplex, patience: Option<Duration>) -> Result<()> {
     let Duplex { mut send, recv } = stream;
-    pace(source, &mut send, recv, sending).await?;
+    let ended = pace(source, &mut send, recv, (), patience).await;
+    untaken::told(ended, &mut send)?;
     send.finish()?;
     Ok(())
 }
 
-/// [`send_paced_with`] over any pair of streams, without ending them: for tests, and for
-/// a sender that bridges to the link itself.
+/// [`send_paced`] over any pair of streams, without ending them, for a sender whose encoder
+/// follows what the pacer sees.
 pub async fn pace_over(
     source: impl AsyncRead + Unpin,
     send: &mut (impl AsyncWrite + Unpin),
     confirmations: impl AsyncRead + Unpin,
     sending: impl Sending,
 ) -> Result<()> {
-    pace(source, send, confirmations, sending).await
+    pace(source, send, confirmations, sending, None).await
 }
 
-/// Everything [`send_paced_with`] does but ending the stream, with any streams.
+/// Everything [`send_paced`] does but ending the stream, with any streams.
 async fn pace(
     mut source: impl AsyncRead + Unpin,
     send: &mut (impl AsyncWrite + Unpin),
     mut confirmations: impl AsyncRead + Unpin,
     mut sending: impl Sending,
+    patience: Option<Duration>,
 ) -> Result<()> {
     let shared = Shared { pacer: Mutex::new(Pacer::default()), news: Notify::new() };
     send.write_all(&PACED).await?;
@@ -344,25 +370,30 @@ async fn pace(
     };
     let confirming = async {
         let mut total = [0; 8];
-        loop {
-            confirmations.read_exact(&mut total).await?;
+        while whole(confirmations.read_exact(&mut total).await)?.is_some() {
             shared.change(|pacer| pacer.confirm(u64::from_be_bytes(total), Instant::now()));
         }
+        Ok(())
     };
     let writing = async {
         loop {
             let news = shared.news.notified();
-            let (next, deadline, done, heard) = {
+            let (next, deadline, gives_up, done, heard) = {
                 let mut pacer = shared.pacer.lock().unwrap();
                 let next = pacer.next(Instant::now());
-                (next, pacer.deadline(), pacer.done(), std::mem::take(&mut pacer.heard))
+                let gives_up = patience.and_then(|patience| Some(pacer.untaken_since()? + patience));
+                (next, pacer.deadline(), gives_up, pacer.done(), std::mem::take(&mut pacer.heard))
             };
+            if gives_up.is_some_and(|at| at <= Instant::now()) {
+                return Err(Untaken.into());
+            }
             // Outside the lock: the encoder may take a moment.
             for heard in heard {
                 match heard {
                     Heard::KeyFrame => sending.key_frame(),
                     Heard::Dropped => sending.dropped(),
                     Heard::Confirmed(late) => sending.confirmed(late),
+                    Heard::Delivers(late, rate, waiting) => sending.delivers(late, rate, waiting),
                 }
             }
             if let Some(bytes) = next {
@@ -373,7 +404,7 @@ async fn pace(
             if done {
                 return anyhow::Ok(());
             }
-            match deadline {
+            match deadline.into_iter().chain(gives_up).min() {
                 Some(deadline) => tokio::select! {
                     () = news => {}
                     () = sleep_until(deadline) => {}
@@ -382,30 +413,52 @@ async fn pace(
             }
         }
     };
-    tokio::select! {
-        (read, written) = async { tokio::join!(reading, writing) } => read.and(written),
+    let ended = tokio::select! {
+        // What was read still goes out once the source ends, however it did, but a source never
+        // ends for a writer that gave up.
+        ended = async { tokio::try_join!(async { anyhow::Ok(reading.await) }, writing) } => ended.and_then(|(read, ())| read),
         // The receiver stopped confirming, so it is gone.
         confirmed = confirming => confirmed,
+    };
+    // One that closes the stream ends both ways of it, and either may be noticed first.
+    ended.or_else(|err| if was_closed(&err) { Ok(()) } else { Err(err) })
+}
+
+/// Whether sending failed because the receiver closed the stream, as it does once nobody watches.
+fn was_closed(err: &anyhow::Error) -> bool {
+    let write = err.downcast_ref::<io::Error>().and_then(|err| err.get_ref()?.downcast_ref::<WriteError>());
+    matches!(write, Some(WriteError::Stopped(_)))
+}
+
+/// What a read of a fixed length gave, or `None` where the stream had ended.
+fn whole(read: io::Result<usize>) -> io::Result<Option<usize>> {
+    match read {
+        Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
+        read => read.map(Some),
     }
 }
 
 async fn read_packets(source: &mut (impl AsyncRead + Unpin), shared: &Shared) -> Result<()> {
-    loop {
-        let mut header = [0; HEADER];
-        match source.read_exact(&mut header).await {
-            Ok(_) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(err) => return Err(err.into()),
-        }
-        let flags = header[0];
-        let mut bytes = header.to_vec();
-        if flags & SESSION == 0 {
-            let length = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
-            bytes.resize(HEADER + length, 0);
-            source.read_exact(&mut bytes[HEADER..]).await?;
-        }
-        shared.change(|pacer| pacer.arrive(flags, bytes, Instant::now()));
+    while let Some(bytes) = next_packet(source).await? {
+        shared.change(|pacer| pacer.arrive(bytes[0], bytes, Instant::now()));
     }
+    Ok(())
+}
+
+/// The next whole packet of a video stream after its codec id, or `None` once it has ended. One
+/// that the end cut short is an error.
+pub async fn next_packet(source: &mut (impl AsyncRead + Unpin)) -> Result<Option<Vec<u8>>> {
+    let mut header = [0; HEADER];
+    if whole(source.read_exact(&mut header).await)?.is_none() {
+        return Ok(None);
+    }
+    let mut bytes = header.to_vec();
+    if header[0] & SESSION == 0 {
+        let length = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
+        bytes.resize(HEADER + length, 0);
+        source.read_exact(&mut bytes[HEADER..]).await?;
+    }
+    Ok(Some(bytes))
 }
 
 /// Whether a video stream is paced, from its first four bytes, and its codec id.
@@ -444,7 +497,9 @@ pub async fn receive(
                 out.flush().await?;
                 total += read as u64;
                 if let Some(bits_per_second) = limit {
-                    allowed = allowed.max(Instant::now()) + Duration::from_secs_f64(read as f64 * 8.0 / bits_per_second);
+                    // Windows wakes a program up to 16 ms late, which would halve a narrow link.
+                    let from = Instant::now().checked_sub(WAKES_WITHIN).map_or(allowed, |from| allowed.max(from));
+                    allowed = from + Duration::from_secs_f64(read as f64 * 8.0 / bits_per_second);
                     sleep_until(allowed).await;
                 }
                 match round_trip {
@@ -495,6 +550,9 @@ impl Jitter {
     }
 }
 
+/// How much a link of [`test_limit`] makes up for when it was woken late.
+const WAKES_WITHIN: Duration = Duration::from_millis(20);
+
 /// For trying a slow link without one: `ORITHER_TEST_VIDEO_KBPS` makes the receiver
 /// take video no faster than that, which the sender cannot tell from a slow link.
 fn test_limit() -> Option<f64> {
@@ -504,9 +562,49 @@ fn test_limit() -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        pin::Pin,
+        task::{Context, Poll},
+    };
+
     use super::*;
 
     const MS: Duration = Duration::from_millis(1);
+
+    #[tokio::test(start_paused = true)]
+    async fn a_camera_stops_once_nobody_confirms_its_pictures_and_a_screen_goes_on() {
+        let filming = |mut to: tokio::io::DuplexStream| async move {
+            to.write_all(&H264).await.unwrap();
+            while to.write_all(&packet(false, true, 0, &[1; 500])).await.is_ok() {
+                sleep_until(Instant::now() + 33 * MS).await;
+            }
+        };
+        for (patience, ends) in [(Some(untaken::PATIENCE), true), (None, false)] {
+            let (camera, source) = tokio::io::duplex(4096);
+            let (mut sent, mut received) = tokio::io::duplex(64 * 1024);
+            let (mut confirms, confirmations) = tokio::io::duplex(64);
+            tokio::spawn(filming(camera));
+            // It takes the pictures for ten seconds, and then nothing.
+            let watching = tokio::spawn(async move {
+                let (began, mut total, mut buffer) = (Instant::now(), 0, vec![0; 4096]);
+                received.read_exact(&mut buffer[..8]).await.unwrap();
+                while began.elapsed() < Duration::from_secs(10) {
+                    total += received.read(&mut buffer).await.unwrap() as u64;
+                    confirms.write_all(&total.to_be_bytes()).await.unwrap();
+                }
+                (received, confirms)
+            });
+            let began = Instant::now();
+            let sending = pace(source, &mut sent, confirmations, (), patience);
+            let sending = tokio::time::timeout(Duration::from_secs(40), sending).await;
+            assert_eq!(sending.is_ok(), ends);
+            if let Ok(ended) = sending {
+                assert!(ended.unwrap_err().is::<Untaken>());
+                assert!((14..17).contains(&began.elapsed().as_secs()), "after {:?}", began.elapsed());
+            }
+            drop(watching.await.unwrap());
+        }
+    }
 
     fn picture(key: bool, size: usize) -> (u8, Vec<u8>) {
         let flags = if key { KEY } else { 0 };
@@ -697,7 +795,7 @@ mod tests {
         tokio::spawn(async move {
             phone.write_all(&sent).await.unwrap();
         });
-        let sending = tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations, ()).await });
+        let sending = tokio::spawn(async move { pace_over(scrcpy_out, &mut to_computer, confirmations, ()).await });
         let (paced, codec) = start(&mut from_phone).await.unwrap();
         assert!(paced);
         let mut out = codec.to_vec();
@@ -721,7 +819,7 @@ mod tests {
                 tokio::time::sleep(16 * MS).await;
             }
         });
-        tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations, ()).await });
+        tokio::spawn(async move { pace_over(scrcpy_out, &mut to_computer, confirmations, ()).await });
         assert!(start(&mut from_phone).await.unwrap().0);
 
         let (mut flags, mut total) = (Vec::new(), 0u64);
@@ -765,7 +863,7 @@ mod tests {
                 tokio::time::sleep(16 * MS).await;
             }
         });
-        tokio::spawn(async move { pace(scrcpy_out, &mut to_computer, confirmations, ()).await });
+        tokio::spawn(async move { pace_over(scrcpy_out, &mut to_computer, confirmations, ()).await });
         assert!(start(&mut from_phone).await.unwrap().0);
 
         let (mut pictures, mut asked_at, mut last) = (0, None::<Instant>, Instant::now());
@@ -803,7 +901,9 @@ mod tests {
         arrive(&mut pacer, picture(true, 100), start);
         assert!(pacer.next(start).is_some());
         pacer.confirm(pacer.sent, start + 10 * MS);
-        assert_eq!(pacer.heard, [Heard::Confirmed(Duration::ZERO)]);
+        // The picture and its header took 10 ms.
+        let quickly = 112.0 / 0.01;
+        assert_eq!(pacer.heard, [Heard::Confirmed(Duration::ZERO), Heard::Delivers(Duration::ZERO, quickly, 0)]);
         pacer.heard.clear();
         arrive(&mut pacer, picture(false, 100), start + 20 * MS);
         assert!(pacer.next(start + 20 * MS).is_some());
@@ -815,7 +915,8 @@ mod tests {
         pacer.heard.clear();
         // The confirmation finally comes, 400 ms later than the quickest.
         pacer.confirm(pacer.sent, start + 20 * MS + 410 * MS);
-        assert_eq!(pacer.heard, [Heard::Confirmed(400 * MS)]);
+        // Only word of the drop still waits.
+        assert_eq!(pacer.heard, [Heard::Confirmed(400 * MS), Heard::Delivers(400 * MS, quickly, SKIPPED.len() as u64)]);
     }
 
     #[test]
@@ -831,6 +932,20 @@ mod tests {
         assert_eq!(size[0], SESSION);
         assert_eq!(&size[4..8], &2560u32.to_be_bytes());
         assert_eq!(&size[8..12], &1600u32.to_be_bytes());
+    }
+
+    #[tokio::test]
+    async fn packets_are_taken_whole_and_one_cut_short_not_at_all() {
+        let whole = packet(false, true, 16_667, &[7; 300]);
+        let mut sent = [&session(720, 1600)[..], &whole, &whole[..200]].concat();
+        let mut source = sent.as_slice();
+        assert_eq!(next_packet(&mut source).await.unwrap().unwrap(), session(720, 1600));
+        assert_eq!(next_packet(&mut source).await.unwrap().unwrap(), whole);
+        assert!(next_packet(&mut source).await.is_err());
+        sent.truncate(HEADER + whole.len());
+        let mut source = &sent[HEADER..];
+        assert_eq!(next_packet(&mut source).await.unwrap().unwrap(), whole);
+        assert!(next_packet(&mut source).await.unwrap().is_none());
     }
 
     /// The Wireless Monitor's way round: the computer encodes, and makes a key frame the
@@ -859,7 +974,7 @@ mod tests {
                 tokio::time::sleep(16 * MS).await;
             }
         });
-        tokio::spawn(async move { pace(encoded, &mut to_phone, confirmations, Encoder(wanted.clone())).await });
+        tokio::spawn(async move { pace_over(encoded, &mut to_phone, confirmations, Encoder(wanted.clone())).await });
         assert!(start(&mut from_computer).await.unwrap().0);
         let (mut pictures, mut last, mut total) = (0, Instant::now(), 0u64);
         loop {
@@ -881,6 +996,37 @@ mod tests {
         }
         assert!(pictures >= 8, "only {pictures} pictures");
         assert!(last.elapsed() < Duration::from_millis(500));
+    }
+
+    /// A closed stream ends both ways at once, and which of them the sender sees first is chance.
+    #[tokio::test]
+    async fn a_receiver_that_closes_the_stream_only_ends_it() {
+        struct Stopped;
+        impl AsyncWrite for Stopped {
+            fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+                // What announces the video still goes out.
+                Poll::Ready(if bytes.len() > 4 { Err(WriteError::Stopped(0u32.into()).into()) } else { Ok(bytes.len()) })
+            }
+            fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+            fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+        }
+        let (mut screen, source) = tokio::io::duplex(1 << 16);
+        screen.write_all(&scrcpy(1, 1000)).await.unwrap();
+        let (_open, confirmations) = tokio::io::duplex(64);
+        pace_over(source, &mut Stopped, confirmations, ()).await.unwrap();
+
+        let (_screen, source) = tokio::io::duplex(1 << 16);
+        let mut source = b"h264".as_slice().chain(source);
+        pace_over(&mut source, &mut tokio::io::sink(), tokio::io::empty(), ()).await.unwrap();
+
+        // A capture that breaks off in the middle of a picture has not ended well.
+        let mut cut = std::io::Cursor::new([b"h264".as_slice(), &picture(true, 100).1[..50]].concat());
+        let (_open, confirmations) = tokio::io::duplex(64);
+        assert!(pace_over(&mut cut, &mut tokio::io::sink(), confirmations, ()).await.is_err());
     }
 
     #[tokio::test]

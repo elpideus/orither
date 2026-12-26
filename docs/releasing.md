@@ -20,6 +20,22 @@ A version with a `-`, such as `0.3.0-beta.1`, is a **pre-release**. It is
 published like any release, but never marked as the latest, so installed copies
 do not update to it and the README's download links skip it.
 
+### Before the tag: what an update takes away
+
+A change in the phone's manifest can make Android take permissions away as the app is updated, and
+nobody is told. In December 2026 a new `requestLegacyExternalStorage="true"` would have cost everybody
+who updated from 0.6.5 the access to their photos. No test of one version alone sees that, so before
+each release update from the last one, on an emulator and with both apps built or downloaded for it:
+
+```bash
+tools/testbed/android.sh a16 start
+tools/testbed/android.sh a16 keeps orither-last-release.apk orither-new.apk
+```
+
+It allows the old app everything, installs the new one over it and ends with 1 if anything is gone, by
+name. Both APKs need the same key: a release's own is signed with Orither's, so build the last tag as
+the new one is built, or sign both alike.
+
 The version lives in `Cargo.toml` (`[workspace.package]`), `Cargo.lock`,
 `desktop/package.json`, `desktop/src-tauri/tauri.conf.json` and
 `android/app/build.gradle.kts`. CI fails when they disagree:
@@ -40,17 +56,22 @@ The Android version code follows from the version: 1.2.3 is 1002003.
    - Windows: the NSIS installer, `Orither-Setup-x64.exe`.
    - Linux, on Ubuntu 22.04 so the binaries need no newer glibc than it has:
      `Orither-x86_64.AppImage`, `orither_amd64.deb` and `orither.x86_64.rpm`.
-   - Android: `Orither-android-arm64.apk`, signed with a throwaway debug key.
+   - Android: `Orither-android-arm64.apk`, which the computer installs, and
+     `Orither-android-arm64-basic.apk`, for a download on the phone (see "Two editions" in
+     [architecture.md](architecture.md)), signed with a throwaway debug key.
 3. **Sign**, on a fresh runner with no checkout and no cache, in the `release`
    environment: the four desktop files get an updater signature (a `.sig` file
-   beside each, made by the Tauri CLI and bound to the version), and the APK is
-   signed again with Orither's Android key.
-4. **Publish**: the release notes (the commit subjects since the previous
-   release, then how to install; what people must know before they update goes
-   first, from `docs/release-notes/<version>.md`, one point per line, and is also
-   the first of the changes that the replaced version's Updates settings show), `latest.json`
-   ([scripts/updater-manifest.mjs](../scripts/updater-manifest.mjs)) and
+   beside each, made by the Tauri CLI and bound to the version), and the two APKs
+   are signed again with Orither's Android key.
+4. **Publish**: the release notes (what changed, then how to install),
+   `latest.json` ([scripts/updater-manifest.mjs](../scripts/updater-manifest.mjs)) and
    `SHA256SUMS`, in a GitHub release named "Orither 0.2.0".
+
+What changed is the commit subjects since the previous release. Where there are too
+many for anybody to read, `docs/release-notes/changes/<version>.md` says it instead, one
+point per line, under `###` headings if that helps. What people must know before they
+update goes first, from `docs/release-notes/<version>.md`, one point per line, and is also
+the first of the changes that the replaced version's Updates settings show.
 
 The files have no version in their names, so
 `releases/latest/download/<file>` always reaches the newest one, and an
@@ -59,6 +80,11 @@ AppImage that has updated itself does not carry an old version in its name.
 Running the workflow by hand (Actions › Release › Run workflow) builds
 everything from the chosen branch and keeps it as workflow artifacts, unsigned,
 publishing nothing. Use it to try a build before tagging.
+
+Faster, and without GitHub: `tools/testbed/release-linux.sh` runs the workflow's Linux job on this
+computer, in Docker with [act](https://github.com/nektos/act), and leaves the AppImage, .deb and .rpm
+in the testbed's `act/out`. The Windows installer comes from `tools/testbed/windows/installer.sh`
+(docs/testing.md). act has no Windows, so the workflow's own Windows job runs on GitHub alone.
 
 A failed run can be re-run from the Actions page. Publishing again replaces the
 release's files and notes instead of failing.
@@ -123,7 +149,7 @@ ORITHER_KEYSTORE=~/.orither-signing/android.jks \
 ORITHER_KEYSTORE_PASSWORD="$(cat ~/.orither-signing/android.password)" \
 ORITHER_KEY_ALIAS=orither \
 ORITHER_KEY_PASSWORD="$(cat ~/.orither-signing/android.password)" \
-./gradlew :app:assembleRelease
+./gradlew :app:assembleFullRelease :app:assembleBasicRelease
 ```
 
 Without those variables, release builds are signed with the computer's debug
@@ -138,7 +164,7 @@ change to `AndroidManifest.xml`, let Play Protect judge the new APK on the test
 emulator ([testing.md](testing.md)):
 
 ```bash
-tools/testbed/android.sh scan android/app/build/outputs/apk/release/app-release.apk
+tools/testbed/android.sh scan android/app/build/outputs/apk/full/release/app-full-release.apk
 ```
 
 It should say "This app looks safe". If a release is blocked anyway, the developer

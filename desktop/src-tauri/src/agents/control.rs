@@ -41,12 +41,12 @@ pub fn default_path() -> Option<PathBuf> {
     Some(PathBuf::from(runtime).join("orither").join("control.sock"))
 }
 
-/// This user's pipe. Pipes share one namespace on a computer, so the name carries the user.
+/// This user's pipe. Pipes share one namespace on a computer, so the name carries the account's
+/// SID, which no two accounts have in common, unlike their names once made fit for a pipe.
 #[cfg(windows)]
 pub fn default_path() -> Option<PathBuf> {
-    let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
-    let user: String = user.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    Some(PathBuf::from(format!(r"\\.\pipe\orither-control-{user}")))
+    let sid = windows_pipe::my_sid().ok()?;
+    Some(PathBuf::from(format!(r"\\.\pipe\orither-control-{sid}")))
 }
 
 /// Reads a line, at most [`LONGEST_LINE`] long; the rest of a longer one is skipped.
@@ -150,11 +150,17 @@ pub async fn serve_client(stream: impl AsyncRead + AsyncWrite + Send + 'static, 
 /// this user's to `runner`. Returns where it listens.
 #[cfg(unix)]
 pub fn listen(runner: Arc<dyn Runner>) -> anyhow::Result<PathBuf> {
+    let path = anyhow::Context::context(default_path(), "no runtime folder (XDG_RUNTIME_DIR), so AI tools cannot reach Orither")?;
+    listen_at(path, runner)
+}
+
+/// Listens at a socket of this user's alone, in a folder that is theirs alone.
+#[cfg(unix)]
+pub fn listen_at(path: PathBuf, runner: Arc<dyn Runner>) -> anyhow::Result<PathBuf> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use anyhow::{Context, bail};
 
-    let path = default_path().context("no runtime folder (XDG_RUNTIME_DIR), so AI tools cannot reach Orither")?;
     let folder = path.parent().context("the socket needs a folder")?;
     std::fs::create_dir_all(folder).context("making the control folder")?;
     let owner = std::fs::metadata(folder)?.uid();
@@ -209,21 +215,37 @@ pub fn listen(runner: Arc<dyn Runner>) -> anyhow::Result<PathBuf> {
     let mut server = make(true).with_context(|| format!("making the pipe {}", path.display()))?;
     tokio::spawn(async move {
         loop {
-            if server.connect().await.is_err() {
+            // A client that gave up before it was taken leaves the instance useless.
+            if let Err(err) = server.connect().await {
+                tracing::debug!("the control pipe: {err}");
+                server = renewed(&make).await;
                 continue;
             }
             let connected = server;
-            server = match make(false) {
-                Ok(next) => next,
-                Err(err) => {
-                    tracing::warn!("the control pipe stopped: {err}");
-                    return;
-                }
-            };
+            server = renewed(&make).await;
             tokio::spawn(serve_client(connected, runner.clone()));
         }
     });
     Ok(path)
+}
+
+/// The pipe's next instance. Making one can fail while Windows is short of something, so it
+/// tries again, ever more slowly, rather than leave AI tools without Orither until a restart.
+#[cfg(windows)]
+async fn renewed(
+    make: &impl Fn(bool) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeServer>,
+) -> tokio::net::windows::named_pipe::NamedPipeServer {
+    let mut wait = std::time::Duration::from_millis(100);
+    loop {
+        match make(false) {
+            Ok(server) => return server,
+            Err(err) => {
+                tracing::warn!("the control pipe: {err}, trying again in {wait:?}");
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(std::time::Duration::from_secs(60));
+            }
+        }
+    }
 }
 
 /// A pipe only this user can open: its access list names this user and the system, no one else.
@@ -244,7 +266,7 @@ mod windows_pipe {
         core::{HSTRING, PWSTR},
     };
 
-    fn my_sid() -> std::io::Result<String> {
+    pub fn my_sid() -> std::io::Result<String> {
         // SAFETY: plain token queries on this process's own token, into buffers sized as asked.
         unsafe {
             let mut token = HANDLE::default();
@@ -502,5 +524,14 @@ mod tests {
         line.clear();
         read_line(&mut input, &mut line).await.unwrap();
         assert_eq!(line, b"next\n");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    #[test]
+    fn the_pipe_is_named_after_the_account() {
+        let path = super::default_path().unwrap().to_string_lossy().into_owned();
+        assert!(path.starts_with(r"\\.\pipe\orither-control-S-1-"), "{path}");
     }
 }

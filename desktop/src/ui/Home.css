@@ -1,24 +1,118 @@
-.home {
+.home .find {
+  flex: none;
+  padding: 14px 24px 10px;
+}
+
+.home[data-searching="true"] .find {
+  flex: 1;
+  padding-bottom: 0;
+}
+
+.home .find-field {
+  border: 1px solid var(--line);
+  border-bottom-color: var(--edge);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+}
+
+.home .find-field:focus-within {
+  border-bottom-color: var(--accent-ink);
+  box-shadow: inset 0 -1px 0 var(--accent-ink);
+}
+
+.home .find-head > .button {
+  min-height: 2.75rem;
+}
+
+.home .find-list {
+  margin: 6px -8px 0;
+  padding-bottom: 20px;
+}
+
+.home .notice {
+  margin: 4px 0 12px;
+}
+
+.home > .page-body[data-quiet="true"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-columns {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 16px;
-  height: 100%;
-  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+  margin-top: 24px;
 }
 
-.home-panes {
+/* A search is as wide as one reads across. What is found stands under it. */
+.home .find {
+  max-width: 78rem;
+}
+
+.home[data-wide="true"] > .page-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 12px;
-  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0 32px;
+  align-content: start;
+  max-width: 180rem;
 }
 
-.home-activity {
-  overflow: hidden;
+.home[data-wide="true"] > .page-body > .notice {
+  grid-column: 1 / -1;
 }
 
-@media (max-width: 1060px) {
-  .home-panes {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+.home[data-wide="true"] .home-columns {
+  gap: 32px;
+  margin-top: 0;
+}
+
+.home[data-wide="true"] .home-apps > h2 {
+  margin-bottom: 8px;
+}
+
+.home-list > h2 {
+  margin-bottom: 8px;
+}
+
+.home-list > ul {
+  position: relative;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--group);
+}
+
+.home-list > ul:empty {
+  display: none;
+}
+
+.home-list .row {
+  padding: 6px 8px;
+  border-radius: 4px;
+}
+
+.home-none {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 6px 0;
+  color: var(--text-dim);
+}
+
+@media (width < 860px) {
+  .home .find-head > .button {
+    width: 2.75rem;
+    padding: 0;
+    font-size: 0;
+    gap: 0;
+  }
+  .home .find-head > .button > .lucide {
+    margin: 0;
+  }
+  .home-columns {
+    gap: 24px;
   }
 }

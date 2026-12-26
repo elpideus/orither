@@ -18,20 +18,20 @@ internal object Native {
 
     external fun start(context: Context, dataDir: String, name: String, listener: Listener): String
     external fun peers(): String
-    external fun invite(): String
-    external fun cancelInvite()
-    external fun join(token: String, reply: Reply)
+    external fun join(key: String, reply: Reply)
     external fun unpair(peer: String)
+    external fun diagnose(peer: String, reply: Reply)
     external fun networkChanged()
     external fun call(peer: String, feature: String, method: String, body: String, reply: Reply)
     external fun notify(peer: String, feature: String, method: String, body: String)
     external fun respond(handle: Long, ok: Boolean, body: String)
     external fun open(peer: String, feature: String, method: String, body: String, reply: Reply)
     external fun pump(handle: Long, socket: Int)
-    external fun pumpVideo(handle: Long, socket: Int)
+    external fun pumpOut(handle: Long, socket: Int, peer: String)
+    external fun pumpVideo(handle: Long, socket: Int, camera: Boolean)
     external fun receiveVideo(handle: Long, socket: Int)
     external fun addNearby(socket: Int, reply: Reply)
     external fun sendFile(handle: Long, file: Int)
-    external fun receiveFile(handle: Long, file: Int, reply: Reply)
+    external fun streamOpen(handle: Long): Boolean
     external fun dropStream(handle: Long)
 }

@@ -1,0 +1,1292 @@
+{
+ "none": {
+  "problem": null,
+  "phones": []
+ },
+ "steps": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "steps",
+    "steps": [
+     {
+      "id": "about",
+      "title": "Open “About phone”",
+      "detail": null,
+      "help": "On a tablet it is “About tablet”. Or type “About phone” in the search at the top of Settings.",
+      "path": [
+       "Settings"
+      ],
+      "search": null,
+      "watched": false,
+      "screen": {
+       "title": "Settings",
+       "rows": [
+        "About phone"
+       ],
+       "press": "About phone",
+       "as": "row",
+       "times": null,
+       "tick": null
+      }
+     },
+     {
+      "id": "build",
+      "title": "Tap “OS version” 7 times",
+      "detail": "If the phone has a PIN, it asks for it at the end.",
+      "help": "Older phones call it “MIUI version”. On some it is under “Detailed info and specs”.",
+      "path": [],
+      "search": null,
+      "watched": false,
+      "screen": {
+       "title": "About phone",
+       "rows": [
+        "OS version"
+       ],
+       "press": "OS version",
+       "as": "row",
+       "times": 7,
+       "tick": null
+      }
+     },
+     {
+      "id": "debugging",
+      "title": "Turn on “USB debugging”",
+      "detail": "Then tap OK.",
+      "help": "Developer options is near the bottom, and USB debugging a little further down in it.",
+      "path": [
+       "Settings",
+       "Additional settings",
+       "Developer options"
+      ],
+      "search": null,
+      "watched": true,
+      "screen": {
+       "title": "Developer options",
+       "rows": [
+        "USB debugging"
+       ],
+       "press": "USB debugging",
+       "as": "switch",
+       "times": null,
+       "tick": null
+      }
+     }
+    ],
+    "words": {
+     "language": "en",
+     "others": [
+      {
+       "id": "it",
+       "name": "Italiano"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "connecting": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "connecting"
+   }
+  ]
+ },
+ "allow": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "allow",
+    "step": {
+     "id": "allow",
+     "title": "Tap Allow on your phone",
+     "detail": "Tick “Always allow from this computer” first, so it asks only once.",
+     "help": null,
+     "path": [],
+     "search": null,
+     "watched": true,
+     "screen": {
+      "title": "Allow USB debugging?",
+      "rows": [],
+      "press": "Allow",
+      "as": "button",
+      "times": null,
+      "tick": "Always allow from this computer"
+     }
+    },
+    "long": false
+   }
+  ]
+ },
+ "allow_long": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "allow",
+    "step": {
+     "id": "allow",
+     "title": "Tap Allow on your phone",
+     "detail": "Tick “Always allow from this computer” first, so it asks only once.",
+     "help": null,
+     "path": [],
+     "search": null,
+     "watched": true,
+     "screen": {
+      "title": "Allow USB debugging?",
+      "rows": [],
+      "press": "Allow",
+      "as": "button",
+      "times": null,
+      "tick": "Always allow from this computer"
+     }
+    },
+    "long": true
+   }
+  ]
+ },
+ "unready": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "unready",
+    "detail": "The phone is plugged in, but does not answer yet. Unplug it and plug it in again."
+   }
+  ]
+ },
+ "driver": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "driver",
+    "detail": "Windows lacks the small driver it needs to talk to this phone. It can look for one by itself.",
+    "searching": false,
+    "page": null
+   }
+  ]
+ },
+ "held": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "held",
+    "holders": [
+     {
+      "pid": 4242,
+      "name": "Android Studio",
+      "folder": "~/Android/Sdk/platform-tools",
+      "since": "for 3 hours",
+      "stoppable": true
+     }
+    ]
+   }
+  ]
+ },
+ "ready": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "ready",
+    "app": null,
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     }
+    ]
+   }
+  ]
+ },
+ "ready_again": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "ready",
+    "app": "0.6.5",
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": "On. You can change this on the phone."
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "turned-off",
+      "note": "Turned off on the phone."
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     }
+    ]
+   }
+  ]
+ },
+ "working": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "working",
+    "waits": null,
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": true,
+      "state": "now",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     }
+    ]
+   }
+  ]
+ },
+ "waits_install": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "working",
+    "waits": {
+     "id": "install",
+     "seconds": 10,
+     "step": {
+      "id": "install",
+      "title": "Tap “Install” on your phone",
+      "detail": null,
+      "help": null,
+      "path": [],
+      "search": null,
+      "watched": true,
+      "screen": {
+       "title": "Install via USB",
+       "rows": [],
+       "press": "Install",
+       "as": "button",
+       "times": null,
+       "tick": null
+      }
+     },
+     "skip": null,
+     "again": null
+    },
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "now",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     }
+    ]
+   }
+  ]
+ },
+ "waits_network": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": "poco",
+    "at": "working",
+    "waits": {
+     "id": "network",
+     "seconds": null,
+     "skip": "Not now",
+     "again": null,
+     "step": {
+      "id": "network",
+      "title": "Tap “Allow” on your phone once more",
+      "detail": "Tick “Always allow on this network” first. Then everything comes back by itself after the phone restarts. Only do this on a Wi-Fi you trust.",
+      "help": null,
+      "path": [],
+      "search": null,
+      "watched": true,
+      "screen": {
+       "title": "Allow wireless debugging on this network?",
+       "rows": [],
+       "press": "Allow",
+       "as": "button",
+       "times": null,
+       "tick": "Always allow on this network"
+      }
+     }
+    },
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": false,
+      "state": "now",
+      "note": null
+     }
+    ]
+   }
+  ]
+ },
+ "waits_again": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": "poco",
+    "at": "working",
+    "waits": {
+     "id": "network",
+     "seconds": null,
+     "skip": "Not now",
+     "again": "Ask again",
+     "step": {
+      "id": "network",
+      "title": "Shall the phone ask again?",
+      "detail": null,
+      "help": null,
+      "path": [],
+      "search": null,
+      "watched": true,
+      "screen": {
+       "title": "Allow wireless debugging on this network?",
+       "rows": [],
+       "press": "Allow",
+       "as": "button",
+       "times": null,
+       "tick": "Always allow on this network"
+      }
+     }
+    },
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": false,
+      "state": "now",
+      "note": null
+     }
+    ]
+   }
+  ]
+ },
+ "paused": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "paused",
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     }
+    ]
+   }
+  ]
+ },
+ "stopped": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": null,
+    "at": "stopped",
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "failed",
+      "note": "The phone did not allow it."
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": true,
+      "state": "will",
+      "note": null
+     }
+    ],
+    "stop": {
+     "reason": "install-via-usb",
+     "title": "The phone did not let Orither install",
+     "detail": "Xiaomi phones have one more switch for that.",
+     "steps": [
+      {
+       "id": "install-via-usb",
+       "title": "Turn on “Install via USB”",
+       "detail": "The phone may ask you to sign in to a Xiaomi account, and for a SIM card.",
+       "help": null,
+       "path": [
+        "Settings",
+        "Additional settings",
+        "Developer options"
+       ],
+       "search": null,
+       "watched": false,
+       "screen": {
+        "title": "Developer options",
+        "rows": [
+         "USB debugging",
+         "Install via USB",
+         "USB debugging (Security settings)"
+        ],
+        "press": "Install via USB",
+        "as": "switch",
+        "times": null,
+        "tick": null
+       }
+      }
+     ],
+     "again": "I turned it on"
+    },
+    "words": {
+     "language": "en",
+     "others": [
+      {
+       "id": "it",
+       "name": "Italiano"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "done": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": "d75a98",
+    "at": "done",
+    "left": [],
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     }
+    ],
+    "quicker": null,
+    "offline": null
+   }
+  ]
+ },
+ "done_left": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": "d75a98",
+    "at": "done",
+    "left": [
+     {
+      "id": "background",
+      "title": "Autostart",
+      "detail": "So that Orither comes back after the phone restarts."
+     },
+     {
+      "id": "background",
+      "title": "Orither’s own notifications",
+      "detail": "So that the phone tells you when files arrive and when this computer asks for something."
+     }
+    ],
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": true,
+      "state": "skipped",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": true,
+      "state": "asks",
+      "note": "The phone will ask you to allow Autostart."
+     }
+    ],
+    "quicker": "Turn on “USB debugging (Security settings)” in Developer options and restart the phone. Then go through the setup again, and Orither turns these on by itself. The phone may ask for a Mi account and a SIM card. Without them, use the buttons above.",
+    "offline": null
+   }
+  ]
+ },
+ "done_restarts": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": "d75a98",
+    "at": "done",
+    "left": [
+     {
+      "id": "restarts",
+      "title": "Come back by itself after a restart",
+      "detail": "Until then, plug the phone in once after it restarts."
+     }
+    ],
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": false,
+      "state": "asks",
+      "note": "It stays connected. After a restart, plug the phone in once to get everything back."
+     }
+    ],
+    "quicker": null,
+    "offline": null
+   }
+  ]
+ },
+ "done_offline": {
+  "problem": null,
+  "phones": [
+   {
+    "id": "usb-8f1c2d3e",
+    "name": "POCO F7",
+    "brand": "xiaomi",
+    "peer": "d75a98",
+    "at": "done",
+    "left": [],
+    "rows": [
+     {
+      "id": "app",
+      "title": "Install Orither on the phone",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "link",
+      "title": "Link it to this computer",
+      "detail": "The phone shows a notification that names this computer.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "people",
+      "title": "Notifications, texts, calls and contacts",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "media",
+      "title": "Photos and files",
+      "detail": null,
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "screen",
+      "title": "See the phone’s screen and open its apps here",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "control",
+      "title": "Control the phone with this computer’s mouse and keyboard",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "sound",
+      "title": "Clipboard, microphone, speaker and camera",
+      "detail": "Any of these three turns on Orither in the phone’s Accessibility settings. That lets it tap and type on the phone, open apps, and use the microphone and camera when you ask from here.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     },
+     {
+      "id": "background",
+      "title": "Stay connected, also after the phone restarts",
+      "detail": "The phone asks you once to allow this on your Wi-Fi. A computer you allow stays allowed: Android would forget it after a week without the cable.",
+      "optional": false,
+      "state": "on",
+      "note": null
+     }
+    ],
+    "quicker": null,
+    "offline": "Turn on Wi-Fi or mobile data on the phone, then you can unplug it."
+   }
+  ]
+ }
+}

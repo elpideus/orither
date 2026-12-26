@@ -1,10 +1,10 @@
 # orither-whatsapp: WhatsApp as a linked device, for Orither's own WhatsApp client (docs/architecture.md, "WhatsApp").
-# A copy of Demido Studio's `demido-whatsapp` (core/helpers/whatsapp, at Demido's commit 7e55877), with Orither's name
-# and without calls; README.md says what differs. A workspace of its own: whatsapp-rust's store links an SQLite that
-# has no place in Orither's own program, and an unofficial protocol stays out of Orither's process.
+# It began as a copy of Demido Studio's `demido-whatsapp`; README.md says how the two differ. A workspace of its own:
+# whatsapp-rust's store links an SQLite that has no place in Orither's own program, and an unofficial protocol stays
+# out of Orither's process.
 [package]
 name = "orither-whatsapp"
-version = "0.6.5"
+version = "0.7.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
@@ -12,18 +12,25 @@ publish = false
 [workspace]
 
 [dependencies]
-# whatsapp-rust 0.7.0, MIT, read from crates.io on 2026-11-26: a Rust port of whatsmeow. Its defaults: the SQLite
-# store, Tokio's WebSocket, ureq for media, Tokio itself; not its `simd`, which needs a nightly compiler, and not
-# `voip-mlow`, calls, which Orither's client does not have yet.
-whatsapp-rust = { version = "0.7", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "tokio-native", "ureq-client"] }
+# whatsapp-rust 0.9, MIT: a Rust port of whatsmeow. The SQLite store with its own SQLite built in (Windows has none to
+# link), Tokio's WebSocket, ureq for media, Tokio itself, and `ring` for the TLS of both. Not calls (`voip-mlow`), which
+# stay on the phone, nor `signal`, Tokio's handling of the system's signals.
+whatsapp-rust = { version = "0.9", default-features = false, features = ["sqlite-storage-bundled", "tokio-transport", "tokio-runtime", "tokio-native", "ureq-client", "ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "time"] }
 serde_json = "1"
+# The SQLite the library's store is built on, for a look at the file of keys before the library changes its shape, and a
+# copy of it (`login.rs`). diesel 2.4, MIT OR Apache-2.0: the same one, and the same SQLite, as the library's.
+diesel = { version = "2.4", default-features = false, features = ["sqlite"] }
 # The library's own log, written to the helper's log file (standard error). log 0.4, MIT OR Apache-2.0.
 log = "0.4"
-# A message kept by Orither, encoded, as it comes back to fetch its file or answer it: base64 0.22 (MIT OR
-# Apache-2.0) and buffa 0.9 (Apache-2.0), the protocol buffers the library itself is built on.
-base64 = "0.22"
-buffa = "0.9"
+# A message kept by Orither, encoded, as it comes back to fetch its file or answer it. base64 0.23, MIT OR Apache-2.0.
+base64 = "0.23"
+# A poll's answers are named by the SHA-256 of their words in the votes that history brings. sha2 0.10, MIT OR Apache-2.0.
+sha2 = "0.10"
+
+[dev-dependencies]
+# For the ciphers the test of an update goes through, the library's own: rand 0.10, MIT OR Apache-2.0.
+rand = "0.10"
 
 [profile.release]
 lto = "thin"

@@ -11,6 +11,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -52,8 +53,8 @@ class Coalesced {
  * feature. Everything goes out as a notice, in order, from the main thread. Motion
  * and scrolling go once a frame, and anything else first sends what motion is due.
  *
- * Ctrl, Alt and Super are held as long as a finger holds them ([hold], [letGo], see
- * [Held]). A quick tap of Ctrl or Alt arms it instead, as Shift is on a phone keyboard,
+ * Ctrl, Shift, Alt and Super are held as long as a finger holds them ([hold], [letGo], see
+ * [Held]). A quick tap of Ctrl, Shift or Alt arms it instead, as Shift is on a phone keyboard,
  * and the next key or text goes out with it held.
  */
 class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}) : TrackpadOutput, Typist {
@@ -72,15 +73,15 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
     var holding by mutableStateOf(emptySet<String>())
         private set
 
-    /** Whether the computer zooms its screen when asked, which older versions cannot. */
-    var canZoom by mutableStateOf(false)
+    /** Whether the computer runs Windows, where the Super key has another name. */
+    var onWindows by mutableStateOf(false)
         private set
 
-    /** How much one of the computer's zoom steps zooms, as it says; 0.6.1 and before say nothing. */
+    /** How much one of the computer's zoom steps zooms, as it says. */
     override var zoomStep = 1.2f
         private set
 
-    /** Whether the computer zooms smoothly with `pinch`, as KDE does from 0.6.3 when it can. */
+    /** Whether the computer zooms smoothly with `pinch`, as KDE does when it can. */
     override var zoomsSmoothly = false
         private set
 
@@ -101,9 +102,9 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
     private var due = false
     private val sendDue = Runnable { sendMotion() }
 
-    /** Asks the computer to take input, then keeps checking, for as long as it runs. */
-    suspend fun stayOpen() {
-        open(ask = true)
+    /** Has the computer take input, after asking the user there if [ask], then keeps checking for as long as it runs. */
+    suspend fun stayOpen(ask: Boolean = true) {
+        open(ask)
         while (true) {
             delay(CHECK_EVERY_MS)
             open(ask = false)
@@ -115,13 +116,13 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         val answer = runCatching { Link.call(peer, FEATURE, "open", buildJsonObject { put("ask", ask) }) }
         val said = answer.getOrNull()?.jsonObject
         ready = said?.get("ready")?.jsonPrimitive?.booleanOrNull == true
-        if (said?.get("zoom")?.jsonPrimitive?.booleanOrNull == true) canZoom = true
+        said?.get("os")?.jsonPrimitive?.contentOrNull?.let { onWindows = it == "windows" }
         said?.get("zoomStep")?.jsonPrimitive?.floatOrNull?.let { zoomStep = it }
         said?.get("pinch")?.jsonPrimitive?.booleanOrNull?.let { zoomsSmoothly = it }
         problem = answer.exceptionOrNull()?.let { it.message ?: it.toString() }
     }
 
-    /** A finger went down on one of the phone's Ctrl, Alt or Super keys. */
+    /** A finger went down on one of the phone's Ctrl, Shift, Alt or Super keys. */
     fun hold(modifier: String) {
         sendMotion()
         held.press(modifier, SystemClock.uptimeMillis())
@@ -206,7 +207,13 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         if (!down) onElsewhere()
     }
 
-    override fun type(text: String) = withArmed { send("text", buildJsonObject { put("text", text) }) }
+    /** With nothing but Shift, letters are capitals, and those the computer types as they are. */
+    override fun type(text: String) {
+        val capitals = armed + held.keys == setOf(SHIFT)
+        if (capitals) armed = emptySet()
+        withArmed { send("text", buildJsonObject { put("text", if (capitals) text.uppercase() else text) }) }
+        if (capitals) onElsewhere()
+    }
 
     override fun press(key: String) {
         withArmed { key(key) }
@@ -269,6 +276,7 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
 
     companion object {
         const val CONTROL = "Control"
+        const val SHIFT = "Shift"
         const val ALT = "Alt"
         const val META = "Meta"
         private const val FEATURE = "input"

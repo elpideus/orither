@@ -6,9 +6,12 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::store::Device;
+use crate::{place::Place, store::Device};
 
 const MAX_FRAME: usize = 16 * 1024 * 1024;
+
+/// What a stranger may send: a name and a proof.
+const MAX_SMALL_FRAME: usize = 16 * 1024;
 
 /// Bumped only for breaking changes to this module.
 pub(crate) const PROTOCOL: u32 = 1;
@@ -17,7 +20,12 @@ pub(crate) const PROTOCOL: u32 = 1;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub(crate) enum Frame {
-    Hello { v: u32, device: Device },
+    Hello {
+        v: u32,
+        device: Device,
+        #[serde(default, skip_serializing_if = "Place::is_empty")]
+        at: Place,
+    },
     Req { id: u64, f: String, m: String, b: Value },
     Res { id: u64, b: Value },
     Err { id: u64, e: String },
@@ -57,11 +65,18 @@ pub(crate) async fn write_encoded(out: &mut (impl AsyncWrite + Unpin), encoded: 
     out.write_all(encoded).await
 }
 
-pub(crate) async fn read<T: DeserializeOwned>(
-    input: &mut (impl AsyncRead + Unpin),
-) -> io::Result<T> {
+pub(crate) async fn read<T: DeserializeOwned>(input: &mut (impl AsyncRead + Unpin)) -> io::Result<T> {
+    read_within(input, MAX_FRAME).await
+}
+
+/// Reads a frame from a device that is not linked, or not yet.
+pub(crate) async fn read_small<T: DeserializeOwned>(input: &mut (impl AsyncRead + Unpin)) -> io::Result<T> {
+    read_within(input, MAX_SMALL_FRAME).await
+}
+
+async fn read_within<T: DeserializeOwned>(input: &mut (impl AsyncRead + Unpin), limit: usize) -> io::Result<T> {
     let len = input.read_u32().await? as usize;
-    if len > MAX_FRAME {
+    if len > limit {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
     }
     let mut body = vec![0; len];

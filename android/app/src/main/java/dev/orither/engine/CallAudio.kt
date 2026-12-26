@@ -30,7 +30,8 @@ private val CALL_FORMAT_OUT: AudioFormat = AudioFormat.Builder()
  * shell user may do this, which is why it lives in the engine.
  *
  * - A mobile call is heard through the modem's own downlink, and spoken into through
- *   the in-call music path to the telephony uplink, with the phone's microphone muted.
+ *   the in-call music path to the telephony uplink. The app mutes the phone's own microphone,
+ *   as it is still there to unmute it when the engine is not.
  * - An app's call (WhatsApp, Telegram…) is taken over with an audio policy, as
  *   Android's own app streaming does: the app's playback goes to the computer instead
  *   of the earpiece, and the computer's microphone replaces the phone's in the app.
@@ -55,10 +56,7 @@ internal class CallAudio(private val context: Context) {
             ?: error("This phone has no way to speak into a call")
         val record = record(MediaRecorder.AudioSource.VOICE_DOWNLINK)
         val track = track(AudioAttributes.USAGE_MEDIA).apply { setPreferredDevice(uplink) }
-        // The person on the other end hears the computer, not the phone's own microphone too.
-        val muted = audio.isMicrophoneMute
-        audio.isMicrophoneMute = true
-        return Prepared(record, track) { audio.isMicrophoneMute = muted }
+        return Prepared(record, track) {}
     }
 
     fun app(uid: Int): Prepared {

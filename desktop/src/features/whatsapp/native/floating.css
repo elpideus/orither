@@ -1,0 +1,284 @@
+/* What floats over the page: emoji, who reacted, choosing people, the viewer, and what WhatsApp adds to a menu. */
+
+.wa-quick {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 4px;
+  padding: 0 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wa-quick button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 1.3em;
+  transition: transform var(--fast) var(--ease-out);
+}
+
+.wa-quick button[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+
+.wa-quick button .lucide {
+  color: var(--text-dim);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wa-quick button:hover {
+    background: var(--press);
+    transform: scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-quick button:hover {
+    transform: none;
+  }
+}
+
+.wa-who {
+  max-height: 280px;
+  padding: 4px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.wa-who > :is(button, p) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 200px;
+  padding: 7px 12px 7px 10px;
+  border-radius: var(--r-control);
+  text-align: left;
+}
+
+.wa-who > button:hover {
+  background: var(--press);
+}
+
+.wa-who > * > span {
+  font-size: 1.2em;
+}
+
+.wa-who small {
+  margin-left: auto;
+  color: var(--text-dim);
+}
+
+.popover.wa-emoji {
+  overflow: hidden;
+}
+
+.wa-emoji-in {
+  display: flex;
+  flex-direction: column;
+  width: 344px;
+  height: min(380px, calc(100vh - 24px));
+  padding: 8px 0 0;
+}
+
+.wa-emoji .search {
+  margin: 0 8px 4px;
+}
+
+.wa-emoji-all {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+}
+
+.wa-emoji section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}
+
+.wa-emoji h3 {
+  padding: 8px 4px 4px;
+  color: var(--text-dim);
+  font-size: 0.86em;
+  font-weight: 600;
+}
+
+.wa-emoji section > div {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+}
+
+.wa-emoji section button {
+  height: 38px;
+  border-radius: var(--r-control);
+  font-size: 1.55em;
+  line-height: 1;
+}
+
+.wa-emoji section button:hover {
+  background: var(--press);
+}
+
+/* Choosing who a message goes to, in the app's own dialog: it is as tall as there is room for, and the list scrolls. */
+
+.dialog:has(> .wa-picker) {
+  display: flex;
+  flex-direction: column;
+  height: min(560px, 100%);
+  padding: 16px 10px 10px;
+  overflow: hidden;
+}
+
+.dialog:has(> .wa-picker) > h2 {
+  padding: 0 8px 6px;
+}
+
+.wa-picker {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.wa-picker > .search {
+  margin: 2px 2px 6px;
+}
+
+.wa-picker footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 4px 0;
+  border-top: 1px solid var(--line);
+}
+
+.wa-picker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wa-picker-list > .dim {
+  padding: 24px;
+  text-align: center;
+}
+
+.wa-picker-list .row {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  min-height: 52px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+}
+
+.wa-picker-list .row > .lucide {
+  color: var(--accent-ink);
+}
+
+/* The viewer: always dark, as pictures are looked at. */
+
+.wa-viewer {
+  --text: #fff;
+  --text-dim: rgb(255 255 255 / 0.68);
+  --hover: rgb(255 255 255 / 0.12);
+  position: fixed;
+  inset: var(--watched, 0) 0 0;
+  /* Over the page, and under what just happened and a call: .stage-foot. */
+  z-index: 15;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  outline: none;
+  color: var(--text);
+}
+
+/* The dark behind, and what is around the picture, fade; the picture itself comes from its place. */
+.wa-viewer-back {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #171717;
+}
+
+.wa-viewer > :not(.wa-viewer-stage) {
+  animation: fade var(--pop) var(--ease-out);
+  transition: opacity var(--pop) var(--ease-out);
+}
+
+.wa-viewer[data-leaving] > :not(.wa-viewer-stage) {
+  opacity: 0;
+}
+
+.wa-viewer header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+}
+
+.wa-viewer header > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wa-viewer header small {
+  color: var(--text-dim);
+  font-size: 0.86em;
+}
+
+.wa-viewer-stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0 72px;
+}
+
+.wa-viewer-room {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.wa-viewer-room > :is(.wa-photo, .wa-thumb) {
+  object-fit: contain;
+}
+
+.wa-viewer .waiting {
+  border-color: rgb(255 255 255 / 0.3);
+  border-top-color: #fff;
+}
+
+.wa-viewer-step {
+  position: absolute;
+  top: calc(50% - 24px);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-card);
+  background: rgb(255 255 255 / 0.12);
+}
+
+.wa-viewer-step:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+
+.wa-viewer-step[data-to="before"] {
+  left: 14px;
+}
+
+.wa-viewer-step[data-to="after"] {
+  right: 14px;
+}
+
+.wa-viewer-words {
+  max-height: 96px;
+  min-height: 56px;
+  padding: 12px 80px 18px;
+  overflow-y: auto;
+  text-align: center;
+  white-space: pre-wrap;
+}

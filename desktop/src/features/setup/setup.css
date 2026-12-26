@@ -1,163 +1,590 @@
-.usb-setup {
+/* Read from an arm's length, by somebody who holds a phone: everything here grows with the window. */
+.cable-guide {
+  --say: 600 clamp(1.375rem, min(0.7rem + 1.9cqw, 5.4vh), 2.5rem) / 1.2 var(--font);
+
+  --t-small: 0.875em;
+  --t-meta: 0.8em;
+
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  /* The title is this far down in every step, and nothing that comes or goes below moves it. */
+  margin-top: clamp(4px, (100vh - 820px) * 0.4, 24vh);
+  font-size: clamp(0.9375rem, min(0.75rem + 0.56cqw, 2.35vh), 1.25rem);
+}
+
+.cable-guide h2 {
+  font: var(--say);
+  text-wrap: balance;
+}
+
+.cable-guide p {
+  text-wrap: pretty;
+}
+
+.cable-guide .button {
+  font-size: 0.9em;
+}
+
+.cable-guide .button[data-size="large"] {
+  min-height: 2.75em;
+  padding: 0 1.4em;
+  font-size: 1em;
+}
+
+.guide-pick {
+  margin-bottom: 20px;
+}
+
+.guide {
+  display: grid;
+  flex: 1 0 auto;
+  gap: clamp(28px, 5cqw, 72px);
+  align-items: start;
+}
+
+.guide-words {
+  display: grid;
+  gap: 0.7em;
+  justify-items: start;
+}
+
+/* The phone itself, once it is linked and says what it is. */
+.guide-words > h2:has(> .device) {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+}
+
+/* Taller than the line, which stays where it was without it. */
+.guide-words > h2 > .device {
+  margin-block: -0.5lh;
+}
+
+/* One question of the phone's, large, with its words beside it. */
+.guide[data-drawn="phone"] {
+  grid-template-columns: auto minmax(0, 24em);
+}
+
+/* The list of the setup, with what it fills beside it. In words small enough that all of it is in sight. */
+.guide[data-drawn="run"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32em);
+  width: min(100%, 72em);
+  font-size: clamp(0.9375rem, min(0.75rem + 0.56cqw, 2.15vh), 1.25rem);
+}
+
+/* In the middle of the height, which the list beside it only changes where it is taller than the window. */
+.guide[data-drawn="run"] > svg,
+.guide[data-drawn="run"] > .drawn-phone {
+  align-self: center;
+  justify-self: center;
+}
+
+.guide[data-drawn="run"] .guide-words {
+  gap: 0.5em;
+}
+
+/* As on a laptop's screen of 768 pixels: closer together, so that nothing of it is below the button there either. */
+@media (height < 760px) {
+  .cable-guide h2 {
+    font-size: 1.75rem;
+  }
+
+  .guide[data-drawn="run"] .plan > * {
+    padding-block: 0.25em;
+  }
+
+  .guide[data-drawn="run"] .plan-group {
+    --between: 8px;
+  }
+}
+
+/* About the cable itself: one large drawing, and the words under it. Where they have too little room it is the drawing that gives way. */
+.guide[data-drawn="cable"] {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: min(460px, 100%);
-  padding: 16px 18px;
-  border-radius: var(--r-card);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
+  gap: clamp(16px, 4vh, 40px);
+  align-items: center;
+  width: min(100%, 760px);
+  text-align: center;
+}
+
+.cable-guide:has(> [data-drawn="cable"]),
+.guide[data-drawn="cable"] {
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+.guide[data-drawn="cable"] > .drawn-cable {
+  min-height: 7rem;
+}
+
+/* As tall as the longest of the short ones, so that the drawing stays as it is while the words change. */
+.guide[data-drawn="cable"] .guide-words {
+  flex: none;
+  align-content: start;
+  justify-items: center;
+  width: min(100%, 34em);
+  min-height: 8.6em;
+}
+
+.guide[data-drawn="cable"] p {
+  text-wrap: balance;
+}
+
+/* Its room is kept from the start, so that nothing moves when it comes. */
+.guide-hint:not([data-shown]) {
+  visibility: hidden;
+}
+
+.guide-hint[data-shown] {
+  animation: fade var(--pop) var(--ease-out);
+}
+
+.guide[data-drawn="cable"] .guide-actions {
+  justify-content: center;
+}
+
+.guide[data-drawn="cable"] .settings-group {
   text-align: left;
 }
 
-.usb-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.usb-head strong {
-  font-weight: 600;
-}
-
-.usb-easiest {
-  padding: 2px 8px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-/* Inside the pairing screen, whose own list styles would otherwise win. */
-.usb-setup .usb-steps li,
-.usb-setup .usb-device {
-  font-size: 13px;
-}
-
-.usb-setup .usb-steps li {
-  display: list-item;
-}
-
-.usb-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-left: 20px;
-  font-size: 13px;
-  list-style: decimal;
-  text-wrap: pretty;
-}
-
-.usb-steps b {
-  font-weight: 600;
-}
-
-.usb-devices {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.usb-setup .usb-device {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 0;
-}
-
-.usb-device > .lucide {
-  color: var(--text-dim);
-}
-
-.usb-device strong {
-  font-size: 15px;
-  font-weight: 500;
-}
-
-.usb-device p {
-  color: var(--text-dim);
-  font-size: 13px;
-  text-wrap: pretty;
-}
-
-.usb-device[data-busy] p {
-  color: var(--accent-ink);
-}
-
-.usb-device[data-problem] p {
-  color: var(--danger);
-}
-
-.usb-note {
-  font-size: 12px;
-  text-wrap: pretty;
-}
-
-/* In Settings, below the phones, it belongs to their pane rather than being a card of its own. */
-.usb-setup[data-linked] {
+.guide-words > .settings-group {
   width: 100%;
-  margin-top: 6px;
-  padding: 14px 8px 2px;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
+  margin: 0.4em 0;
+}
+
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 0.4em;
+}
+
+/* The one button of a long list stays in sight in a low window. */
+.guide[data-drawn="run"] .guide-actions:has(> [data-size="large"]) {
+  position: sticky;
+  bottom: -32px;
+  width: 100%;
+  margin: 0 0 -32px;
+  padding: 0.6em 0 32px;
+  background: var(--bg);
+}
+
+/* A list that goes on below the button fades into it, wherever it happens to be cut. */
+.guide[data-drawn="run"] .guide-actions:has(> [data-size="large"])::before {
+  position: absolute;
+  inset: auto 0 100%;
+  height: 1em;
+  background: linear-gradient(to top, var(--bg), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+/* Its words line up with the text above. */
+.guide-actions > .button[data-kind="quiet"]:first-child {
+  margin-left: -12px;
+}
+
+.guide-waiting {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--text-dim);
+}
+
+/* What to do on the phone: up to three steps side by side, and the pressed one grows */
+
+.guide-steps,
+.guide-stopped {
+  display: grid;
+  gap: clamp(20px, 4.5vh, 40px);
+  justify-items: center;
+  width: 100%;
+}
+
+.guide-steps > header,
+.guide-stopped > header {
+  display: grid;
+  gap: 0.5em;
+  justify-items: center;
+  max-width: 36em;
+  text-align: center;
+}
+
+.guide-steps > span > .button {
+  color: var(--text-dim);
+}
+
+.steps {
+  display: grid;
+}
+
+.steps button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.1em;
+  align-content: start;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  padding: clamp(10px, 1.6cqw, 22px);
+  border-radius: var(--r-pane);
+  transition: background-color var(--fast) var(--ease-out);
+}
+
+.steps button:hover {
+  background: var(--hover);
+}
+
+.steps button:active {
+  background: var(--press);
+}
+
+/* What a pressed step says more comes once there is room for it. */
+.step-words > .step-more {
+  transition:
+    opacity var(--pop) var(--ease-out),
+    transform var(--pop) var(--ease-out);
+}
+
+@starting-style {
+  .step-words > .step-more {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--rise)));
+  }
+}
+
+.step-words {
+  display: grid;
+  grid-template-columns: minmax(0, auto);
+  gap: 0.35em;
+  justify-items: center;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.step-words > strong {
+  font-size: 1.25em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+[aria-expanded="true"] > .step-words > strong {
+  font-size: 1.5em;
+}
+
+.step-number {
+  display: grid;
+  place-items: center;
+  width: 1.9em;
+  height: 1.9em;
+  margin-bottom: 0.2em;
+  border: 1.5px solid var(--edge);
+  border-radius: 50%;
+  font-weight: 600;
+}
+
+.step-path {
+  color: var(--text-dim);
+}
+
+.step-path > span {
+  display: inline-block;
+  max-width: 100%;
+  white-space: pre-wrap;
+}
+
+/* What the setup turns on: a card with a cell for each thing, or for the few that one switch covers */
+
+.plan {
+  width: 100%;
+  margin: 0.2em 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--group);
+}
+
+.plan > * + * {
   border-top: 1px solid var(--line);
 }
 
-.usb-held {
+.plan > * {
+  padding: 0.4em 0.8em;
+}
+
+.plan-group {
+  --between: 10px;
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--r-row);
-  background: var(--danger-soft);
-  border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
+  gap: var(--between);
 }
 
-.usb-held p {
-  margin: 0;
-  line-height: 1.45;
+/* As close under its line as the words inside the other lines. */
+.plan-group > p {
+  margin-top: calc(-1 * var(--between));
+  padding-left: 28px;
+  color: var(--text-dim);
+  font-size: 0.875em;
+  text-wrap: pretty;
 }
 
-.usb-servers {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.plan-group[data-shared="true"] > p {
+  margin-top: 0;
 }
 
-.usb-servers li {
+.plan :is(label, li) {
   display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.plan :is(label, li) > :first-child {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: calc((1lh - 16px) / 2) 0 0;
+}
+
+.plan small {
+  display: block;
+  color: var(--text-dim);
+  font-size: 0.875em;
+}
+
+.plan li:is([data-state="will"], [data-state="skipped"], [data-state="turned-off"]) {
+  color: var(--text-dim);
+}
+
+.plan li:is([data-state="on"], [data-state="partly"]) > .lucide {
+  color: var(--accent-ink);
+  transition:
+    opacity var(--fast) var(--ease-out),
+    transform var(--large) var(--spring);
+}
+
+/* Each tick lands. */
+@starting-style {
+  .plan li:is([data-state="on"], [data-state="partly"]) > .lucide {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+.plan li[data-state="failed"] > .lucide {
+  color: var(--danger);
+}
+
+.plan-dot {
+  border-radius: 50%;
+  background: var(--edge);
+  scale: 0.375;
+}
+
+/* The phone's screen at one step */
+
+.drawn-phone {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  width: clamp(190px, min(26cqw, 44vh), 380px);
+  aspect-ratio: 2 / 3.1;
+  padding: 1.6em 10px 10px;
+  overflow: hidden;
+  border: 1.5px solid var(--edge);
+  border-radius: 24px;
+  background: var(--surface);
+  font-size: 0.85em;
+  text-align: left;
+}
+
+/* Only its upper part, with the rest of the phone out of sight. */
+.drawn-phone[data-cut="true"] {
+  width: min(100%, 340px);
+  height: clamp(130px, 31vh, 300px);
+  aspect-ratio: auto;
+  border-bottom: 0;
+  border-radius: 24px 24px 0 0;
+}
+
+[aria-expanded="true"] > .drawn-phone {
+  width: min(100%, 420px);
+  font-size: 1em;
+}
+
+.drawn-phone > strong {
+  padding: 0 8px 0.7em;
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
+.drawn-search {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  margin-bottom: 0.6em;
+  padding: 0.5em 0.9em;
+  border: 1px solid var(--edge);
+  border-radius: 2em;
+  background: var(--group);
+}
+
+.drawn-search .lucide {
+  color: var(--text-dim);
+}
+
+.drawn-phone li {
+  display: flex;
+  gap: 6px;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  border-radius: var(--r-row);
-  background: var(--surface);
-}
-
-.usb-servers li > div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.usb-servers .dim {
+  min-height: 2.6em;
+  padding: 4px 8px;
   overflow-wrap: anywhere;
-  font-size: 0.92em;
 }
 
-.usb-servers .usb-server-other {
+.drawn-other > i {
+  height: 0.45em;
+  border-radius: 1em;
+  background: var(--inset);
+}
+
+.drawn-phone li[data-press="true"] {
+  border-radius: var(--r-row);
+  outline: 2px solid var(--accent-ink);
+  outline-offset: -1px;
+  background: var(--accent-soft);
+  font-weight: 500;
+}
+
+.drawn-phone li > b {
   flex: none;
-  white-space: nowrap;
+  font-weight: 600;
 }
 
-.usb-held-actions:empty {
-  display: none;
+.drawn-phone li[data-press="true"] > i {
+  flex: none;
+  width: 24px;
+  height: 14px;
+  border-radius: 7px;
+  background: radial-gradient(circle at 17px 7px, var(--surface) 4px, var(--accent-ink) 4.6px);
 }
 
-.usb-held-error {
-  color: var(--danger);
+/* A question lies over the screen, in the place where the phone shows it. */
+.drawn-dialog {
+  display: grid;
+  position: absolute;
+  inset: auto 10px 10px;
+  gap: 0.9em;
+  padding: 1.2em 1em 1em;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--group);
+}
+
+.drawn-phone[data-asks="middle"] .drawn-dialog {
+  bottom: 50%;
+  translate: 0 50%;
+}
+
+.drawn-dialog > strong {
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
+.drawn-tick {
+  position: relative;
+  padding-left: 24px;
+}
+
+.drawn-tick::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--accent-ink);
+  color: var(--surface);
+  font-size: 11px;
+}
+
+.drawn-button {
+  padding: 8px;
+  border-radius: var(--r-row);
+  outline: 2px solid var(--accent-ink);
+  background: var(--accent-soft);
+  font-weight: 500;
+  text-align: center;
+}
+
+.drawn-cable {
+  width: min(100%, 90vh);
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drawn-device {
+  fill: var(--surface);
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+
+.drawn-app {
+  fill: var(--inset);
+  transition: fill var(--large) var(--ease-out);
+}
+
+/* Once all of it is over, the two devices show the same. */
+[data-over="true"] > .drawn-app {
+  fill: color-mix(in oklab, var(--accent) 34%, var(--surface));
+}
+
+.drawn-pane {
+  fill: var(--group);
+  stroke: var(--line);
+}
+
+/* What came over from the phone. */
+.drawn-arrived {
+  fill: color-mix(in oklab, var(--accent) 34%, var(--surface));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.drawn-names {
+  stroke: var(--inset);
+  stroke-width: 5;
+}
+
+.drawn-wire {
+  stroke: var(--accent-ink);
+  stroke-width: 3;
+}
+
+.drawn-plug {
+  fill: var(--accent-ink);
+}
+
+@media (width < 860px) {
+  .guide[data-drawn="run"] {
+    grid-template-columns: minmax(0, 34em);
+    align-content: start;
+    justify-content: center;
+  }
+  .guide[data-drawn="run"] > .drawn-phone {
+    order: 1;
+  }
+  .guide[data-drawn="run"] > .drawn-cable {
+    display: none;
+  }
+  /* While the phone asks, its question and the buttons are what counts. */
+  .guide[data-drawn="run"] > .drawn-phone + .guide-words > .plan {
+    display: none;
+  }
 }

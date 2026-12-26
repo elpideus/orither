@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  See ControlService. No event types, so it hears nothing of what other apps do. Reading window
+  content is only for typing, which before Android 13 has no other way (xml-v33 goes without).
+  It is not declared as a tool for people with disabilities, because it is not one.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_description"
+    android:summary="@string/accessibility_summary" />

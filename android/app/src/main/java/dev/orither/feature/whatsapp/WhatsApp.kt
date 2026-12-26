@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import dev.orither.R
 import dev.orither.engine.EngineClient
 import dev.orither.feature.Access
@@ -15,6 +16,7 @@ import dev.orither.feature.calls.Ringing
 import dev.orither.feature.notifications.LISTENER
 import dev.orither.feature.notifications.Shade
 import dev.orither.feature.notifications.listening
+import dev.orither.feature.notifications.missed
 import dev.orither.feature.sms.Messages
 import dev.orither.link.Link
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +35,7 @@ private data class Overview(val allowed: Boolean, val chats: List<Conversation>)
 
 /**
  * WhatsApp's recent chats, from its notifications, for the computer's home board.
- * The computer runs WhatsApp Web for everything else.
+ * The computer's WhatsApp page does everything else.
  */
 internal class WhatsApp(private val context: Context, private val engine: EngineClient) : Feature {
     override val id = "whatsapp"
@@ -54,7 +56,11 @@ internal class WhatsApp(private val context: Context, private val engine: Engine
 
     override suspend fun call(method: String, body: JsonElement, peer: String): JsonElement = withContext(Dispatchers.IO) {
         when (method) {
-            "chats" -> body(Overview(access.isGranted(context), conversations.all()))
+            "chats" -> {
+                // Without the notifications nothing says when a chat is read, so none counts as unread.
+                val allowed = access.isGranted(context)
+                body(Overview(allowed, conversations.all().map { if (allowed) it else it.copy(unread = 0) }))
+            }
             "allow" -> {
                 allow()
                 JsonPrimitive(true)
@@ -81,29 +87,66 @@ private fun StatusBarNotification.isWhatsApp() = packageName in APPS
 class WhatsAppListener : NotificationListenerService() {
     private val conversations by lazy { Conversations.of(this) }
 
+    /** What it was told is on the phone. Only the main thread touches it, where Android tells everything. */
+    private val known = HashMap<String, StatusBarNotification>()
+
     override fun onListenerConnected() {
-        val active = activeNotifications.orEmpty().toList()
+        // As the app is updated, Android can take the listener away before this runs, and refuses. It connects again.
+        val active = runCatching { activeNotifications }
+            .onFailure { Log.i("Orither", "the notifications cannot be read yet: ${it.message}") }
+            .getOrElse { return }
+            .orEmpty().toList()
         runCatching { conversations.showing(active.filter { it.isWhatsApp() }) }
+        Messages.showing(this, active.filter { it.isTexting() })
         Shade.connected(this, active)
         Ringing.connected(this, active)
+        known.clear()
+        active.associateByTo(known) { it.key }
+        bound = this
     }
 
     override fun onListenerDisconnected() {
+        if (bound === this) bound = null
+        Messages.unseen()
         Shade.disconnected(this)
         Ringing.disconnected()
     }
 
     override fun onNotificationPosted(posted: StatusBarNotification) {
+        known[posted.key] = posted
         if (posted.isWhatsApp()) runCatching { conversations.record(posted) }
-        // The SMS app's notification is how a new text shows itself to an app without SMS access.
-        if (posted.packageName == Telephony.Sms.getDefaultSmsPackage(this)) Messages.textMayHaveArrived()
+        if (posted.isTexting()) Messages.posted(posted)
         Shade.take(this, posted, announce = true)
         Ringing.posted(this, posted)
     }
 
-    override fun onNotificationRemoved(removed: StatusBarNotification) {
+    override fun onNotificationRemoved(removed: StatusBarNotification, ranking: RankingMap?, reason: Int) {
+        known.remove(removed.key)
         if (removed.isWhatsApp()) runCatching { conversations.seen(removed) }
+        Messages.removed(removed.key, reason)
         Shade.removed(removed.key)
         Ringing.removed(removed.key)
     }
+
+    /** Makes up for what Android did not tell, by what is on the phone. False where Android gives this listener no answer. */
+    private fun look(): Boolean {
+        val there = runCatching { activeNotifications }.getOrNull()?.associateBy { it.key } ?: return false
+        val missed = missed(known.mapValues { it.value.postTime }, there.mapValues { it.value.postTime }, System.currentTimeMillis())
+        missed.gone.mapNotNull(known::get).forEach { onNotificationRemoved(it, null, REASON_CANCEL) }
+        missed.came.mapNotNull(there::get).forEach(::onNotificationPosted)
+        if (missed.gone.isNotEmpty() || missed.came.isNotEmpty()) {
+            Log.i("Orither", "Android had not told of ${missed.gone.size} notifications that went and ${missed.came.size} that came")
+        }
+        return true
+    }
+
+    companion object {
+        @Volatile private var bound: WhatsAppListener? = null
+
+        /** Has the listener look for itself, on the main thread. False where there is none that Android answers. */
+        fun look(): Boolean = bound?.look() ?: false
+    }
+
+    /** From the phone's SMS app, whose notification is how a new text shows itself to an app without SMS access. */
+    private fun StatusBarNotification.isTexting() = packageName == Telephony.Sms.getDefaultSmsPackage(this@WhatsAppListener)
 }

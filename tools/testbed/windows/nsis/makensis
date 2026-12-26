@@ -1,0 +1,34 @@
+#!/bin/sh
+# NSIS's makensis for tauri's bundler on Linux (installer.sh puts this first on PATH): NSIS's
+# own Windows program under wine, with a home and a prefix in the checkout's target folder, and
+# none of the desktop's display, menus or session bus.
+nsis=${ORITHER_NSIS:-$HOME/.cache/orither-testbed/nsis/nsis-3.11}
+state=$(cd "$(dirname "$0")/../../../.." && pwd)/target/wine-nsis
+mkdir -p "$state/home" "$state/prefix"
+export HOME="$state/home" XDG_CONFIG_HOME="$state/home/config" XDG_DATA_HOME="$state/home/data" XDG_CACHE_HOME="$state/home/cache"
+export WINEPREFIX="$state/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree=d;mshtml=d"
+unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+# Wine has this computer's files on drive Z:, and NSIS takes what starts with a slash for an
+# option or a relative path: the script itself, and the files it names, get the drive's letter.
+for last; do :; done
+case $last in
+/*.nsi)
+  python3 -I - "$(dirname "$last")" <<'PY'
+import pathlib, re, sys
+
+for script in pathlib.Path(sys.argv[1]).glob('*.ns[ih]'):
+    text = script.read_bytes()
+    named = rb'"(/(?:home|mnt|media|opt|run|srv|tmp|usr|var)/[^"\r\n]*)"'
+    fixed = re.sub(named, lambda found: b'"Z:' + found[1].replace(b'/', b'\\') + b'"', text)
+    if fixed != text:
+        script.write_bytes(fixed)
+PY
+  ;;
+esac
+n=$#
+while [ "$n" -gt 0 ]; do
+  case $1 in /*) set -- "$@" "Z:$1" ;; *) set -- "$@" "$1" ;; esac
+  shift
+  n=$((n - 1))
+done
+exec wine "$nsis/makensis.exe" "$@"

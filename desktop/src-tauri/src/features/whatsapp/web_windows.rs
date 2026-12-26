@@ -53,12 +53,12 @@ use windows::{
 use super::{
     Chat,
     common::{
-        FOLDER, HOME, HOST, OUTSIDE, QUIET_KEPT, START_AFTER, State, Status, free_name, is_about, on_main, phone_number,
-        reveal, unread,
+        FOLDER, HOME, HOST, OUTSIDE, QUIET_KEPT, Retry, START_AFTER, State, Status, is_about, on_main, phone_number,
+        unread,
     },
 };
 use crate::{
-    features::{Phone, notifications},
+    features::{Phone, notifications, transfer},
     theme,
 };
 
@@ -151,6 +151,7 @@ struct Web {
     refocus: Cell<bool>,
     /// The page load under way, by WebView2's id for it.
     loading: Cell<Option<u64>>,
+    retry: Retry,
     quiet: RefCell<VecDeque<Quiet>>,
     /// The last number given to a kept notification.
     serial: Cell<u64>,
@@ -231,6 +232,7 @@ fn start(phone: &Phone) -> Result<Rc<Web>> {
         focused: Cell::default(),
         refocus: Cell::default(),
         loading: Cell::default(),
+        retry: Retry::default(),
         quiet: RefCell::default(),
         serial: Cell::default(),
     });
@@ -420,6 +422,26 @@ impl Web {
             status.state = State::Failed;
             status.error = Some(error);
         });
+        if let Some(wait) = self.retry.wait() {
+            let phone = self.phone.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(wait).await;
+                let _ = on_main(&phone, |_| {
+                    if let Some(web) = current() {
+                        web.retry.due();
+                        web.try_again();
+                    }
+                    Ok(())
+                });
+            });
+        }
+    }
+
+    /// Loads WhatsApp Web again, if it failed.
+    fn try_again(self: &Rc<Self>) {
+        if self.status.borrow().state == State::Failed {
+            self.load(HOME);
+        }
     }
 
     /// Lets go of a view whose browser is gone. Trying again makes another.
@@ -574,11 +596,14 @@ impl Web {
             .is_ok_and(|()| code > 0);
         match failure(success.as_bool(), error, answered) {
             Some(error) => self.failed(error),
-            None => self.update(|status| {
-                if status.state == State::Opening {
-                    status.state = State::Open;
-                }
-            }),
+            None => {
+                self.retry.worked();
+                self.update(|status| {
+                    if status.state == State::Opening {
+                        status.state = State::Open;
+                    }
+                });
+            }
         }
         Ok(())
     }
@@ -649,7 +674,7 @@ impl Web {
         let Some(args) = args else { return Ok(()) };
         if let Ok(downloads) = self.phone.app.path().download_dir() {
             let suggested = text(|value| unsafe { args.ResultFilePath(value) });
-            let path = free_name(&downloads, &suggested);
+            let path = transfer::free_name(&downloads, &suggested);
             unsafe { args.SetResultFilePath(&HSTRING::from(path.as_path()))? };
         }
         let phone = self.phone.clone();
@@ -846,8 +871,7 @@ fn saved(phone: &Phone, download: &ICoreWebView2DownloadOperation) -> Handled {
     unsafe { download.State(&mut state)? };
     if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
         let path = PathBuf::from(text(|value| unsafe { download.ResultFilePath(value) }));
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
-        phone.tell_ui("whatsapp", "saved", json!({ "name": name, "path": path }));
+        transfer::tell_saved(phone, "Downloads", vec![path]);
     } else if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
         let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
         unsafe { download.InterruptReason(&mut reason)? };
@@ -922,6 +946,8 @@ fn why(error: COREWEBVIEW2_WEB_ERROR_STATUS) -> String {
             "WhatsApp's certificate is not one to trust, so the connection may not be private".into()
         }
         COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => "The proxy asks for a login".into(),
+        // What it says of a name that leads nowhere, as where something on the way blocks WhatsApp.
+        COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN => "Could not reach WhatsApp. Is this computer online?".into(),
         _ => format!("WhatsApp Web did not load (WebView2 error {})", error.0),
     }
 }
@@ -973,7 +999,6 @@ pub async fn command(phone: &Phone, method: &str, body: &Value) -> Result<Value>
             start(phone)?.load(HOME);
             Ok(Value::Null)
         }),
-        "reveal" => return reveal(phone, body),
         _ => bail!("WhatsApp Web has no {method}"),
     };
     done?.await.context("the window went away")?
@@ -989,9 +1014,13 @@ fn place_at(phone: &Phone, place: Option<Place>) -> Result<()> {
             None => return Ok(()),
         },
     };
-    web.place.replace(place);
+    let was_hidden = web.place.replace(place).is_none();
     web.relay();
     web.show_if_ready();
+    // Someone looking at the page does not wait for the next try.
+    if was_hidden && web.place.borrow().is_some() {
+        web.try_again();
+    }
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Unattended Windows 11 install for Orither's test VM: UEFI disk layout, the hardware checks a VM
-     fails bypassed, a local account that logs on by itself, and a command agent started at logon. -->
+     fails bypassed, a local account that logs on by itself, and setup.ps1 at first logon. -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
   <settings pass="windowsPE">
     <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -89,8 +89,8 @@
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=(Get-Volume -FileSystemLabel ORITHERTEST).DriveLetter; New-Item -ItemType Directory -Force C:\agent | Out-Null; Copy-Item ($d+':\agent.ps1') C:\agent\; Copy-Item ($d+':\agent.vbs') C:\agent\; New-Item -ItemType Directory -Force ($env:APPDATA+'\Microsoft\Windows\Start Menu\Programs\Startup') | Out-Null; Copy-Item C:\agent\agent.vbs ($env:APPDATA+'\Microsoft\Windows\Start Menu\Programs\Startup\orither-agent.vbs'); powercfg /change monitor-timeout-ac 0; powercfg /change standby-timeout-ac 0; Start-Process wscript.exe C:\agent\agent.vbs"</CommandLine>
-          <Description>Install and start the test agent</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "&amp; ((Get-Volume -FileSystemLabel ORITHERTEST).DriveLetter + ':\setup.ps1')"</CommandLine>
+          <Description>Set the test machine up</Description>
         </SynchronousCommand>
       </FirstLogonCommands>
     </component>

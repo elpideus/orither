@@ -1,6 +1,8 @@
+import { Smartphone } from "lucide-react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { call, focusedId, useCall, usePeers, useNotice } from "../../core/link";
+import { announce } from "../../core/island";
+import { call, focusedId, useAgainInFront, useCall, usePeers, useNotice } from "../../core/link";
 import { setting, useSetting } from "../../core/settings";
 
 /** A call on a phone, cellular or through an app such as WhatsApp. */
@@ -26,9 +28,49 @@ export interface PhoneCall {
 
 /** Where a phone's call audio is heard, from the computer's side. */
 export interface Audio {
+  /** How Bluetooth stands, which carries calls when the link cannot. */
   state: "unsupported" | "no-bluetooth" | "unknown-phone" | "unpaired" | "pairing" | "disconnected" | "connecting" | "connected";
-  where: "computer" | "phone";
+  /** `another`: at another computer the phone is linked with. */
+  where: "computer" | "phone" | "another";
+  /** Where the person talks in the calls they answer or dial here. */
+  prefers: "computer" | "phone";
+  /** Whether a call can sound here at all. */
+  here: boolean;
+  /**
+   * `failed`: this call's sound should have come here and did not. `another`: the person has it at
+   * another computer.
+   */
+  why?: "computer" | "microphone" | "helper" | "slow-link" | "failed" | "another" | null;
   detail: string | null;
+}
+
+/** How long a word about a call's sound stays on screen. */
+const SAID_LASTS = 10_000;
+
+/** Says where a call's sound is, when it is not here. The call itself goes on. */
+function talkOnPhone(title: string, detail?: string) {
+  announce({ id: "call-sound", icon: Smartphone, title, detail, lasts: SAID_LASTS });
+}
+
+/** Before a call is answered or dialled here: brings its sound where the person talks then, and says whether that is here. */
+const talk = (peer: string | undefined) => call<boolean>("calls", "talk", { peer }).catch(() => false);
+
+/** Where a phone's calls sound, and whether they can sound here. */
+export function useCallSound(peer: string | undefined) {
+  const audio = useCall<Audio>("calls", "audio", { peer }, peer);
+  useNotice("calls", "audio", audio.reload, { everyPhone: true });
+  // A microphone may have been plugged in or allowed meanwhile.
+  useAgainInFront(audio);
+  // What the phone allows decides whether it can hand the sound over.
+  useNotice("access", "changed", audio.reload, { everyPhone: true });
+  if (!audio.data) return undefined;
+  const move = (to: "computer" | "phone") =>
+    void call("calls", "route", { to, peer })
+      .catch((reason: unknown) => talkOnPhone(to === "computer" ? "The call's sound is on your phone" : "The call's sound did not move", String(reason)))
+      .finally(audio.reload);
+  const prefer = (to: "computer" | "phone") => void call("calls", "prefer", { to, peer }).catch(() => {}).finally(audio.reload);
+  const pair = () => void call("calls", "pair", { peer }).catch(() => {}).finally(audio.reload);
+  return { ...audio.data, can: audio.data.here, move, prefer, pair };
 }
 
 let byPhone: Record<string, Call[]> = {};
@@ -46,7 +88,7 @@ function subscribe(notify: () => void) {
   return () => void listeners.delete(notify);
 }
 
-/** Keeps every connected phone's calls; mounted once, by the calls feature. */
+/** Keeps every connected phone's calls, and says when a sound did not come; mounted once, by the calls feature. */
 export function useFollowCalls() {
   const peers = usePeers() ?? [];
   const online = peers.filter((peer) => peer.online).map((peer) => peer.id);
@@ -62,6 +104,7 @@ export function useFollowCalls() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   useNotice<{ calls: Call[] }>("calls", "changed", ({ calls }, peer) => peer && put(peer, calls ?? []), { everyPhone: true });
+  useNotice<{ error: string }>("calls", "failed", ({ error }) => talkOnPhone("The call's sound is on your phone", error.replace(/^Call sound: /, "")), { everyPhone: true });
 }
 
 /** Every call on every phone, ringing ones first. */
@@ -70,14 +113,16 @@ export function useCalls(): PhoneCall[] {
   return useMemo(() => [...all].sort((a, b) => Number(b.call.state === "ringing") - Number(a.call.state === "ringing") || b.call.since - a.call.since), [all]);
 }
 
-/** The phones with a call ringing, for the orrery's ripple. */
+/** The phones with a call ringing, for the ripple around their mark. */
 export function useRingingPhones(): string[] {
   const all = useSyncExternalStore(subscribe, () => flat);
   return useMemo(() => [...new Set(all.filter(({ call }) => call.state === "ringing").map(({ peer }) => peer))], [all]);
 }
 
-export function act(entry: PhoneCall, action: "answer" | "decline" | "hangup") {
-  return call("calls", action, { id: entry.call.id }, entry.peer);
+/** Answers, declines or ends a call. */
+export async function act({ call: { id }, peer }: PhoneCall, action: "answer" | "decline" | "hangup") {
+  if (action === "answer") await talk(peer);
+  await call("calls", action, { id }, peer);
 }
 
 export function describe({ call: entry }: PhoneCall): string {
@@ -103,10 +148,12 @@ export interface Sim {
   label: string;
 }
 
-interface Sims {
+export interface Sims {
   sims: Sim[];
   /** The SIM Android uses by itself, when one is set. */
   preferred: string | null;
+  /** The phone's, as "IT", in which its numbers without a country's code are. A phone from before says none. */
+  country?: string | null;
 }
 
 /** The phone's SIMs, and the one calls from here go out on: the one picked here, else Android's, else the first. */
@@ -119,9 +166,18 @@ export function useSims(): { sims: Sim[]; sim: string | undefined; pick: (id: st
   return { sims, sim, pick };
 }
 
-/** Calls a number from the phone in focus, with its sound on this computer. */
+/** Calls somebody through an app of the phone in focus, by the contact's entry for it. */
+export async function placeCall(data: string) {
+  const phone = focusedId();
+  await talk(phone);
+  await call("calls", "place", { data }, phone);
+}
+
+/** Calls a number from the phone in focus. */
 export async function dialNumber(number: string, sim?: string) {
-  const chosen = sim ?? setting<string | null>(`calls.sim.${focusedId()}`, null) ?? undefined;
-  await call("calls", "route", { to: "computer" }).catch(() => {});
-  await call("calls", "dial", chosen ? { number, sim: chosen } : { number });
+  const phone = focusedId();
+  const chosen = sim ?? setting<string | null>(`calls.sim.${phone}`, null) ?? undefined;
+  const here = await talk(phone);
+  await call("calls", "dial", chosen ? { number, sim: chosen } : { number }, phone);
+  if (!here) talkOnPhone("Calling", "Talk on your phone.");
 }

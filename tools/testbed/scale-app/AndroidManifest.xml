@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="scale.app" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
+  <application android:name=".App" android:label="Scale">
+    <!-- Android makes it anew for a new size and density, as it does for most apps. -->
+    <activity android:name=".Main" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <!-- It takes the change itself. -->
+    <activity android:name=".Kept" android:exported="true" android:taskAffinity="scale.kept"
+      android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|touchscreen"/>
+    <!-- Starts the process without anything to show, as a push message does. -->
+    <receiver android:name=".Woken" android:exported="true"/>
+  </application>
+</manifest>

@@ -1,0 +1,463 @@
+.viewer {
+  position: fixed;
+  inset: var(--watched, 0) 0 0;
+  /* Over the page, and under what just happened and a call: .stage-foot. */
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  outline: none;
+}
+
+.viewer[data-idle="true"] {
+  cursor: none;
+}
+
+.viewer-back {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+.viewer-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  min-height: 3.25rem;
+  padding: 0 12px 0 20px;
+  background: var(--bg);
+}
+
+.viewer-name {
+  overflow: hidden;
+  min-width: 4ch;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-facts {
+  overflow: hidden;
+  flex: 0 1 auto;
+  margin-left: 8px;
+  font-size: var(--t-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.viewer-tools:not(:empty) {
+  margin-right: 8px;
+  padding-right: 8px;
+  border-right: 1px solid var(--line);
+}
+
+.viewer-percent {
+  min-width: 3.25rem;
+  height: var(--control);
+  border-radius: var(--r-control);
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.viewer-percent:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.viewer-select {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: var(--control);
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.viewer-select:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.viewer-select[aria-checked="true"] {
+  color: var(--accent-ink);
+}
+
+.viewer-stage {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  margin: 0 16px 16px;
+}
+
+.viewer-one {
+  position: absolute;
+  inset: 0;
+}
+
+.viewer-one[hidden] {
+  display: none;
+}
+
+.viewer-one > .waiting,
+.look > .waiting {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+}
+
+.viewer:fullscreen .viewer-stage,
+:root:fullscreen .viewer-stage {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
+
+.viewer-step {
+  position: absolute;
+  top: calc(50% + 0.5rem);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 56px;
+  border-radius: var(--r-card);
+  background: color-mix(in oklab, var(--raised) 84%, transparent);
+  color: var(--text);
+  translate: 0 -50%;
+  transition: opacity var(--fast) var(--ease-out);
+}
+
+.viewer-step[data-to="before"] {
+  left: 12px;
+}
+
+.viewer-step[data-to="after"] {
+  right: 12px;
+}
+
+.viewer-step:hover {
+  background: var(--hover);
+}
+
+.viewer-bar,
+.player-bar {
+  transition: opacity var(--pop) var(--ease-out);
+}
+
+.viewer[data-idle="true"] :is(.viewer-bar, .viewer-step),
+.player[data-idle="true"] .player-bar {
+  opacity: 0;
+}
+
+/* A picture */
+
+.look {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.look[data-near="true"] {
+  cursor: grab;
+}
+
+.look[data-held="true"] {
+  cursor: grabbing;
+}
+
+.look-place,
+.look-picture {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.look-picture[data-glides="true"] {
+  transition: transform var(--move) var(--ease-out);
+}
+
+.look-picture > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.look-picture > img[data-coming="true"] {
+  opacity: 0;
+}
+
+/* A video or a sound */
+
+.player {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.player[data-idle="true"] {
+  cursor: none;
+}
+
+.player-video {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #000;
+}
+
+.player-video > :is(video, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.player-video > .waiting {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-color: rgb(255 255 255 / 0.3);
+  border-top-color: #fff;
+}
+
+.player-start {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  transition: background-color var(--fast) var(--ease-out);
+}
+
+.player-start:hover {
+  background: rgb(0 0 0 / 0.8);
+}
+
+.player-sound {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  align-items: center;
+  max-width: min(100%, 480px);
+  padding-bottom: 72px;
+  text-align: center;
+}
+
+.player-sound h2 {
+  overflow-wrap: anywhere;
+}
+
+.player-cover {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  width: 200px;
+  height: 200px;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  color: var(--text-dim);
+}
+
+.player-cover > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: min(720px, calc(100% - 24px));
+  padding: 4px 8px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  font-size: var(--t-small);
+  translate: -50% 0;
+}
+
+/* What just happened is said above it. */
+:root:has(.player-bar) .toasts {
+  bottom: calc(100% + 56px);
+}
+
+.player-bar > .player-line {
+  flex: 1;
+  min-width: 0;
+}
+
+.player-volume {
+  display: flex;
+  align-items: center;
+}
+
+.player-volume > .player-line {
+  width: 72px;
+}
+
+/* How far it is, and how much of it is here already. */
+.player-line {
+  height: 20px;
+  margin: 0;
+  background: none;
+  appearance: none;
+}
+
+.player-line::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent-ink) calc(var(--at) * 100%), var(--edge) 0 calc(var(--here) * 100%), var(--line-strong) 0);
+}
+
+.player-line::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  appearance: none;
+}
+
+/* What does not show, and why */
+
+.viewer-cannot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.viewer-cannot > * {
+  max-width: 52ch;
+  overflow-wrap: anywhere;
+}
+
+.viewer-cannot > p {
+  color: var(--text-dim);
+  text-wrap: balance;
+}
+
+.viewer-cannot > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.viewer-away {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  padding: 6px 12px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  translate: -50% 0;
+}
+
+/* A document */
+
+.pages {
+  height: 100%;
+  overflow: auto;
+  border-radius: var(--r-card);
+  outline-offset: -2px;
+  background: var(--surface);
+}
+
+.pages-page {
+  display: grid;
+  place-items: center;
+  margin: 12px auto;
+  /* Paper is white in the dark too. */
+  background: #fff;
+  color: #333;
+}
+
+.pages-page > canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.pages-count {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  padding: 4px 10px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  font-size: var(--t-small);
+  translate: -50% 0;
+}
+
+/* Words */
+
+.words {
+  height: 100%;
+  padding: 20px max(24px, 50% - 34rem);
+  overflow: auto;
+  border-radius: var(--r-card);
+  outline-offset: -2px;
+  background: var(--surface);
+}
+
+.words > pre {
+  margin: 0;
+  font: 0.8125rem/1.6 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  white-space: pre-wrap;
+}
+
+.words-rest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--text-dim);
+}
+
+@media (width < 1080px) {
+  .viewer-facts {
+    display: none;
+  }
+}

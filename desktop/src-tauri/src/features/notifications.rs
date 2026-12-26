@@ -32,8 +32,9 @@ use tokio::{
 };
 
 use super::{
-    Feature, Phone,
+    Feature, Phone, calls,
     screen::{self, Lead, Screen},
+    transfer,
     whatsapp::{self, Chat},
 };
 use crate::preferences;
@@ -89,6 +90,15 @@ struct Note {
     origin: String,
     icon: Option<PathBuf>,
     picture: Option<Pixels>,
+    /// What to press on it while a phone rings. It then stays on the screen until it is closed.
+    ringing: Option<Vec<Button>>,
+}
+
+/// A button of a notification, by its id, as "answer".
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    pub id: &'static str,
+    pub label: &'static str,
 }
 
 /// A picture as a notification service takes it, in rows of red, green, blue and alpha.
@@ -133,22 +143,97 @@ fn png(picture: &Pixels) -> Option<Vec<u8>> {
     Some(png)
 }
 
+/// A file's address, with the marks an address reads otherwise written as codes: a folder such
+/// as "Photos #2" would end it there, and "100%" would be read as a code itself.
+#[cfg(any(windows, test))]
+fn address(path: &std::path::Path) -> String {
+    format!("file:///{}", path.display().to_string().replace('%', "%25").replace('#', "%23"))
+}
+
+/// What a toast is launched with, which Windows hands back when it is clicked: all that the click
+/// needs, also in an Orither that the click started.
+#[cfg(any(windows, test))]
+#[derive(serde::Serialize, Deserialize)]
+struct Launch {
+    key: String,
+    app: String,
+    label: String,
+    title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conversation: Option<String>,
+    /// Which showing of the notification it is: two of one person's texts say the same in all else.
+    #[serde(default)]
+    showing: u64,
+    /// The button pressed, if it was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    button: Option<String>,
+}
+
+#[cfg(any(windows, test))]
+impl Launch {
+    /// The words of it, kept short: Windows takes no toast of more than 5 KB. Of many files
+    /// only the first are named, which is enough to show their folder.
+    fn write(mut self) -> String {
+        let cut = |text: &mut String| *text = text.chars().take(LAUNCH_WORDS).collect();
+        cut(&mut self.label);
+        cut(&mut self.title);
+        if self.app == FILES {
+            let files: Vec<String> = self.conversation.as_deref().and_then(|files| serde_json::from_str(files).ok()).unwrap_or_default();
+            let mut length = 0;
+            let first: Vec<&String> = files
+                .iter()
+                .enumerate()
+                .take_while(|(at, file)| {
+                    length += file.len();
+                    *at == 0 || length <= LAUNCH_FILES
+                })
+                .map(|(_, file)| file)
+                .collect();
+            self.conversation = serde_json::to_string(&first).ok();
+        }
+        serde_json::to_string(&self).unwrap_or_default()
+    }
+}
+
+#[cfg(any(windows, test))]
+const LAUNCH_WORDS: usize = 120;
+#[cfg(any(windows, test))]
+const LAUNCH_FILES: usize = 1500;
+
 /// What a Windows toast shows of a notification. Its title and text are bound to the
 /// toast's data, so that an update changes them where they show without popping up again.
 /// The logo is the notification's own picture, round as the phone shows a person's, or
-/// else the app's icon.
+/// else the app's icon. A `ringing` one stays on the screen, with its buttons, each given with
+/// what Windows hands back when it is pressed. The phone rings by itself, so it sounds once.
 #[cfg(any(windows, test))]
-fn toast(logo: Option<(&std::path::Path, bool)>, attribution: &str, silent: bool) -> String {
+fn toast(launched: &str, logo: Option<(&std::path::Path, bool)>, attribution: &str, silent: bool, ringing: Option<&[(Button, String)]>) -> String {
     let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     let logo = logo.map_or_else(String::new, |(path, round)| {
         let crop = if round { r#" hint-crop="circle""# } else { "" };
-        let source = escape(&format!("file:///{}", path.display()));
+        let source = escape(&address(path));
         format!(r#"<image placement="appLogoOverride"{crop} src="{source}"/>"#)
     });
     let attribution = escape(attribution);
-    let audio = if silent { r#"<audio silent="true"/>"# } else { "" };
+    let launched = escape(launched);
+    let audio = match (silent, ringing) {
+        (true, _) => r#"<audio silent="true"/>"#,
+        (false, Some(_)) => r#"<audio src="ms-winsoundevent:Notification.Default" loop="false"/>"#,
+        (false, None) => "",
+    };
+    let (scenario, actions) = ringing.map_or_else(Default::default, |buttons| {
+        let action = |(button, launched): &(Button, String)| {
+            let style = if button.id == "decline" { "Critical" } else { "Success" };
+            format!(r#"<action content="{}" arguments="{}" hint-buttonStyle="{style}"/>"#, escape(button.label), escape(launched))
+        };
+        let mut actions: String = buttons.iter().map(action).collect();
+        // Windows wants a button on what stays on the screen, and has one that only closes it.
+        if actions.is_empty() {
+            actions = r#"<action activationType="system" arguments="dismiss" content=""/>"#.into();
+        }
+        (r#" scenario="incomingCall" useButtonStyle="true""#, format!("<actions>{actions}</actions>"))
+    });
     format!(
-        r#"<toast><visual><binding template="ToastGeneric">{logo}<text>{{title}}</text><text>{{text}}</text><text placement="attribution">{attribution}</text></binding></visual>{audio}</toast>"#
+        r#"<toast launch="{launched}"{scenario}><visual><binding template="ToastGeneric">{logo}<text>{{title}}</text><text>{{text}}</text><text placement="attribution">{attribution}</text></binding></visual>{actions}{audio}</toast>"#
     )
 }
 
@@ -167,6 +252,8 @@ enum Order {
 enum Answer {
     /// With the title it showed, and the conversation it is from.
     Clicked { lead: Lead, title: String, conversation: Option<String> },
+    /// One of its buttons, by the notification's key and the button's id.
+    Pressed { key: String, button: String },
     Dismissed(String),
 }
 
@@ -175,7 +262,10 @@ enum Change {
     Posted(PeerId, Shown),
     Removed(PeerId, String),
     Connected(PeerId),
-    Own(OwnNote),
+    /// One of this computer's own, and whether it comes quietly.
+    Own(OwnNote, bool),
+    /// A phone that rings, shown for the first time or with other words than before.
+    Ringing(Box<Rings>),
     OwnGone(String),
 }
 
@@ -199,9 +289,25 @@ pub struct OwnNote {
     pub conversation: Option<String>,
 }
 
+/// A phone that rings, as a notification.
+pub struct Rings {
+    pub note: OwnNote,
+    /// The phone's name.
+    pub origin: String,
+    /// The caller's picture, as PNG.
+    pub picture: Option<Vec<u8>>,
+    pub buttons: Vec<Button>,
+    /// Whether it showed before, which brings nothing back that was closed since.
+    pub again: bool,
+}
+
 /// The start of an [`OwnNote`]'s app that opens a page of Orither's window, which no
 /// phone app's name has.
 const PAGE: &str = "orither:";
+
+/// The app of an [`OwnNote`] whose click shows files in their folder, which its
+/// conversation lists as a JSON array of paths.
+pub const FILES: &str = "orither-files";
 
 /// The app of an [`OwnNote`] whose click shows Orither's window on `page`, as the UI
 /// names its pages ("settings").
@@ -230,14 +336,52 @@ pub fn orither_icon(app: &tauri::AppHandle) -> Option<PathBuf> {
 pub struct Own(UnboundedSender<Change>);
 
 impl Own {
-    pub fn show(&self, mut note: OwnNote) {
+    pub fn show(&self, note: OwnNote) {
+        self.send(note, false);
+    }
+
+    /// Leaves it with the others, without a sound and without popping up.
+    pub fn show_quietly(&self, note: OwnNote) {
+        self.send(note, true);
+    }
+
+    fn send(&self, mut note: OwnNote, quiet: bool) {
         note.key = format!("{OWN}{}", note.key);
-        let _ = self.0.send(Change::Own(note));
+        let _ = self.0.send(Change::Own(note, quiet));
+    }
+
+    /// Shows a phone that rings until [`Self::close`]. A press on one of its buttons goes to
+    /// [`calls::pressed`] with the note's key.
+    pub fn ring(&self, mut rings: Rings) {
+        rings.note.key = format!("{OWN}{}", rings.note.key);
+        let _ = self.0.send(Change::Ringing(Box::new(rings)));
     }
 
     pub fn close(&self, key: String) {
         let _ = self.0.send(Change::OwnGone(format!("{OWN}{key}")));
     }
+}
+
+/// Kept once the person was told that closing the window leaves Orither running.
+const TOLD_IT_STAYS: &str = "told-it-stays";
+
+/// Says so the first time the window is closed, and never again.
+pub fn say_it_stays(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let Some(notes) = app.try_state::<Own>() else { return };
+    if preferences::read(app, TOLD_IT_STAYS).unwrap_or(false) {
+        return;
+    }
+    preferences::write(app, TOLD_IT_STAYS, &true);
+    notes.show(OwnNote {
+        key: TOLD_IT_STAYS.into(),
+        app: opens("home"),
+        label: "Orither".into(),
+        title: "Orither keeps running beside the clock".into(),
+        text: "So your phone stays connected. To end it, right-click it there and choose Quit.".into(),
+        icon: orither_icon(app),
+        conversation: None,
+    });
 }
 
 /// The queue the notifications follow, made before them, so that features made
@@ -349,7 +493,7 @@ impl Shared {
         if whatsapp::owns(&shown.app) && whatsapp::tells_of_messages(&self.phone.app) {
             return Ok(());
         }
-        let session = self.phone.node.session(&peer).context("your phone is not connected")?;
+        let session = self.phone.session_of(&peer)?;
         let own = std::mem::take(&mut shown.key);
         shown.key = scoped(&peer, &own);
         // Before fetching anything, as the same one can come many times a second.
@@ -359,8 +503,7 @@ impl Shared {
             Heed::Hush => shown.quiet = true,
             Heed::Show => {}
         }
-        let phone = self.phone.node.peers().into_iter().find(|status| status.peer.id == peer);
-        let origin = phone.map_or_else(|| "Your phone".into(), |status| status.peer.device.name);
+        let origin = self.phone.name(&peer);
         let icon = timeout(FETCH_WITHIN, screen::app_icon(&self.phone, &session, &shown.app)).await;
         let icon = icon.unwrap_or_else(|_| Err(anyhow!("the phone took too long")));
         if let Err(err) = &icon {
@@ -374,13 +517,13 @@ impl Shared {
         } else {
             None
         };
-        self.shade.order(Order::Show(Note { shown, origin, icon: icon.ok(), picture }));
+        self.shade.order(Order::Show(Note { shown, origin, icon: icon.ok(), picture, ringing: None }));
         Ok(())
     }
 
-    fn own(&self, note: OwnNote) {
+    fn own(&self, note: OwnNote, quiet: bool) {
         let OwnNote { key, app, label, title, text, icon, conversation } = note;
-        let mut shown = Shown { key, app, label, title, text, alert: true, quiet: false, picture: false, conversation };
+        let mut shown = Shown { key, app, label, title, text, alert: true, quiet, picture: false, conversation };
         // Each is a new message, even in the same words as the one before: only too many at once hold back.
         let mut memory = self.memory();
         memory.removed(&shown.key);
@@ -391,7 +534,15 @@ impl Shared {
             Heed::Hush => shown.quiet = true,
             Heed::Show => {}
         }
-        self.shade.order(Order::Show(Note { shown, origin: "Orither".into(), icon, picture: None }));
+        self.shade.order(Order::Show(Note { shown, origin: "Orither".into(), icon, picture: None, ringing: None }));
+    }
+
+    /// However many notifications came just now, a phone that rings shows.
+    fn ringing(&self, rings: Rings) {
+        let Rings { note: OwnNote { key, app, label, title, text, icon, conversation }, origin, picture, buttons, again } = rings;
+        let picture = picture.as_deref().and_then(pixels);
+        let shown = Shown { key, app, label, title, text, alert: !again, quiet: false, picture: picture.is_some(), conversation };
+        self.shade.order(Order::Show(Note { shown, origin, icon, picture, ringing: Some(buttons) }));
     }
 
     async fn picture(&self, session: &Session, key: &str) -> Option<Pixels> {
@@ -450,8 +601,12 @@ async fn follow(shared: Arc<Shared>, mut changes: UnboundedReceiver<Change>) {
                 Ok(())
             }
             Change::Connected(peer) => shared.connected(peer).await,
-            Change::Own(note) => {
-                shared.own(note);
+            Change::Own(note, quiet) => {
+                shared.own(note, quiet);
+                Ok(())
+            }
+            Change::Ringing(rings) => {
+                shared.ringing(*rings);
                 Ok(())
             }
             Change::OwnGone(key) => {
@@ -466,31 +621,85 @@ async fn follow(shared: Arc<Shared>, mut changes: UnboundedReceiver<Change>) {
     }
 }
 
+/// Opens the folder of the files a notification of Orither's own told of.
+fn show_files(phone: &Phone, files: Option<String>) {
+    let files: Vec<PathBuf> = files.and_then(|files| serde_json::from_str(&files).ok()).unwrap_or_default();
+    let app = phone.app.clone();
+    async_runtime::spawn(async move {
+        if let Err(err) = transfer::show(&app, files).await {
+            tracing::warn!("showing files from the phone: {err:#}");
+        }
+    });
+}
+
+/// What a click on a notification opens.
+#[derive(Debug, PartialEq)]
+enum Opens<'a> {
+    /// A page of the window.
+    Page(&'a str),
+    /// The folder of the files it told of.
+    Files,
+    /// Its chat, on the WhatsApp page.
+    WhatsApp,
+    /// Its app, on the phone that has it under this key.
+    App(PeerId, &'a str),
+}
+
+/// By its key and app. Only Orither's own open a page or files, as a phone may give its app any name.
+fn opened_by<'a>(key: &'a str, app: &'a str) -> Option<Opens<'a>> {
+    let own = key.starts_with(OWN);
+    match app.strip_prefix(PAGE) {
+        Some(page) if own => Some(Opens::Page(page)),
+        None if own && app == FILES => Some(Opens::Files),
+        _ if whatsapp::owns(app) => Some(Opens::WhatsApp),
+        _ => unscoped(key).map(|(peer, key)| Opens::App(peer, key)),
+    }
+}
+
 async fn answer(shared: Arc<Shared>, screen: Screen, mut answers: UnboundedReceiver<Answer>) {
+    let started = Instant::now();
     while let Some(answer) = answers.recv().await {
         match answer {
             Answer::Clicked { mut lead, title, conversation } => {
-                // The phone knows its notification by its own key.
-                if let Some((_, own)) = unscoped(&lead.key) {
-                    lead.key = own.to_owned();
-                }
-                if let Some(page) = lead.app.strip_prefix(PAGE) {
-                    crate::show_window(&shared.phone.app);
-                    shared.phone.tell_ui("nav", "open", json!({ "page": page }));
-                    continue;
-                }
-                if whatsapp::owns(&lead.app) {
-                    whatsapp::open(&shared.phone, Chat { title, id: conversation });
-                    continue;
-                }
+                // On Windows a click may be what started Orither, before its window listens.
+                #[cfg(windows)]
+                crate::window_listens().await;
+                let (peer, own) = match opened_by(&lead.key, &lead.app) {
+                    Some(Opens::Page(page)) => {
+                        crate::show_window(&shared.phone.app);
+                        shared.phone.tell_ui("nav", "open", json!({ "page": page }));
+                        continue;
+                    }
+                    Some(Opens::Files) => {
+                        show_files(&shared.phone, conversation);
+                        continue;
+                    }
+                    Some(Opens::WhatsApp) => {
+                        whatsapp::open(&shared.phone, Chat { title, id: conversation });
+                        continue;
+                    }
+                    Some(Opens::App(peer, own)) => (peer, own.to_owned()),
+                    None => continue,
+                };
+                lead.key = own;
                 let (screen, phone) = (screen.clone(), shared.phone.clone());
                 async_runtime::spawn(async move {
-                    if let Err(err) = screen.notification(lead).await {
+                    // A click that started Orither comes before the phone is back.
+                    while phone.session_of(&peer).is_err() && started.elapsed() < crate::PHONE_APPEARS_IN {
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                    let opened = async { screen.notification(phone.session_of(&peer)?, lead).await };
+                    if let Err(err) = opened.await {
                         tracing::warn!("opening a notification: {err:#}");
                         phone.tell_ui("screen", "failed", json!({ "error": format!("{err:#}") }));
                         crate::show_window(&phone.app);
                     }
                 });
+            }
+            Answer::Pressed { key, button } => {
+                #[cfg(windows)]
+                crate::window_listens().await;
+                calls::pressed(&shared.phone, key.strip_prefix(OWN).unwrap_or(&key), &button);
             }
             // Orither's own are on no phone.
             Answer::Dismissed(key) if key.starts_with(OWN) => {}
@@ -507,7 +716,7 @@ async fn answer(shared: Arc<Shared>, screen: Screen, mut answers: UnboundedRecei
 // WhatsApp Web asks, which is built in on Linux only so far.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn mirrored(phone: &Phone) -> bool {
-    phone.session().is_ok() && preferences::read(&phone.app, ENABLED).unwrap_or(true)
+    phone.node.any_session().is_some() && preferences::read(&phone.app, ENABLED).unwrap_or(true)
 }
 
 pub struct Notifications {
@@ -540,9 +749,10 @@ impl Notifications {
             whatsapp::open(&self.shared.phone, Chat { title: text("title").unwrap_or_default(), id: text("conversation") });
             return Ok(Value::Null);
         }
+        let session = self.shared.phone.session_for(body["peer"].as_str())?;
         let (screen, phone) = (self.screen.clone(), self.shared.phone.clone());
         async_runtime::spawn(async move {
-            if let Err(err) = screen.notification(lead).await {
+            if let Err(err) = screen.notification(session, lead).await {
                 phone.tell_ui("screen", "failed", json!({ "error": format!("{err:#}") }));
             }
         });
@@ -567,7 +777,10 @@ impl Feature for Notifications {
 
     async fn command(&self, method: &str, body: &Value) -> Option<Result<Value>> {
         Some(match method {
-            "state" => Ok(json!({ "enabled": self.shared.enabled.load(Ordering::Relaxed) })),
+            "state" => Ok(json!({
+                "enabled": self.shared.enabled.load(Ordering::Relaxed),
+                "held": shade::held_back(&self.shared.phone),
+            })),
             "enable" => Ok(self.enable(body["on"].as_bool().unwrap_or(true))),
             "open" => self.open(body),
             _ => return None,
@@ -608,37 +821,56 @@ impl Feature for Notifications {
 }
 
 /// The desktop's own notifications, through the freedesktop.org service that
-/// Linux desktops run. It says when one is clicked or closed.
+/// Linux desktops run. It says when one is clicked or closed. The service may come after Orither,
+/// as at login, and end before it: what comes meanwhile shows nowhere here, except that a phone
+/// that still rings shows once there is a service again.
 #[cfg(target_os = "linux")]
 mod shade {
     use std::{
         collections::HashMap,
-        sync::mpsc::{self, Receiver, Sender, TryRecvError},
-        time::Duration,
+        ops::ControlFlow,
+        rc::Rc,
+        sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
+        time::{Duration, Instant},
     };
 
     use anyhow::Result;
     use dbus::{
         arg::{PropMap, RefArg, Variant},
-        blocking::{Connection, Proxy},
+        blocking::{Connection, Proxy, stdintf::org_freedesktop_dbus::Properties},
+        channel::MatchingReceiver,
         message::MatchRule,
     };
     use tokio::sync::mpsc::UnboundedSender;
 
-    use super::{Answer, Lead, Note, Order, Phone};
+    use super::{Answer, FILES, Lead, Note, Order, Phone};
+    use crate::features::on_show;
 
     const SERVICE: &str = "org.freedesktop.Notifications";
     const PATH: &str = "/org/freedesktop/Notifications";
     const CALL_TIMEOUT: Duration = Duration::from_secs(2);
     /// How long the thread listens to the service before it looks for orders.
     const LISTEN_FOR: Duration = Duration::from_millis(200);
+    /// How long after a failure the service is tried again.
+    const AGAIN_AFTER: Duration = Duration::from_secs(3);
     /// Why the service closed a notification.
     const EXPIRED: u32 = 1;
     const DISMISSED: u32 = 2;
     const LOW: u8 = 0;
     const NORMAL: u8 = 1;
+    /// Desktops keep these on the screen, and show them while they hold others back.
+    const CRITICAL: u8 = 2;
+    /// When a notification goes by itself: after as long as the desktop thinks right, or never.
+    const AS_USUAL: i32 = -1;
+    const NEVER: i32 = 0;
+    const SHORTLY: i32 = 8_000;
     /// The action a click on the notification itself invokes.
     const CLICK: &str = "default";
+
+    /// Linux has no setting an app can read that keeps its notifications back.
+    pub fn held_back(_phone: &Phone) -> Option<&'static str> {
+        None
+    }
 
     pub struct Shade {
         orders: Sender<Order>,
@@ -646,10 +878,22 @@ mod shade {
 
     impl Shade {
         pub fn start(_phone: &Phone, answers: UnboundedSender<Answer>) -> Self {
+            Self::start_on(Connection::new_session, answers)
+        }
+
+        fn start_on(bus: impl Fn() -> Result<Connection, dbus::Error> + Send + 'static, answers: UnboundedSender<Answer>) -> Self {
             let (orders, taken) = mpsc::channel();
             std::thread::spawn(move || {
-                if let Err(err) = Desktop::run(&taken, answers) {
-                    tracing::warn!("no notifications on this desktop: {err:#}");
+                let mut ringing = Ringing::default();
+                let mut said = false;
+                while let Err(err) = bus().map_err(Into::into).and_then(|bus| Desktop::run(bus, &taken, &answers, &mut ringing)) {
+                    // A desktop without any service would fill the log.
+                    if !std::mem::replace(&mut said, true) {
+                        tracing::warn!("no notifications on this desktop for now: {err:#}");
+                    }
+                    if ringing.wait(&taken).is_break() {
+                        return;
+                    }
                 }
             });
             Self { orders }
@@ -660,10 +904,48 @@ mod shade {
         }
     }
 
-    #[derive(Clone, Copy)]
     enum Signal {
-        Clicked(u32),
+        /// Which notification, and the action: [`CLICK`], or a button's id.
+        Clicked(u32, String),
         Closed(u32, u32),
+        /// The service ended, and with it all that it showed. Another one numbers its own anew.
+        Ended,
+    }
+
+    /// The phones that ring, by the keys of their notifications, for as long as nobody closed these.
+    #[derive(Default)]
+    struct Ringing(HashMap<String, Rc<Note>>);
+
+    impl Ringing {
+        /// Takes in what a phone that rings shows now, unless it is news of one that was closed.
+        fn told(&mut self, note: Note) -> Option<Rc<Note>> {
+            let key = note.shown.key.clone();
+            if !note.shown.alert && !self.0.contains_key(&key) {
+                return None;
+            }
+            let note = Rc::new(note);
+            self.0.insert(key, note.clone());
+            Some(note)
+        }
+
+        /// Waits before the service is tried again. Meanwhile nothing shows.
+        fn wait(&mut self, orders: &Receiver<Order>) -> ControlFlow<()> {
+            let until = Instant::now() + AGAIN_AFTER;
+            loop {
+                match orders.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                    Ok(Order::Show(note)) if note.ringing.is_some() => drop(self.told(note)),
+                    Ok(Order::Close(key)) => drop(self.0.remove(&key)),
+                    Ok(Order::CloseAll) => self.0.clear(),
+                    Ok(Order::Show(_) | Order::Keep { .. }) => {}
+                    Ok(Order::Stop(done)) => {
+                        let _ = done.send(());
+                        return ControlFlow::Break(());
+                    }
+                    Err(RecvTimeoutError::Timeout) => return ControlFlow::Continue(()),
+                    Err(RecvTimeoutError::Disconnected) => return ControlFlow::Break(()),
+                }
+            }
+        }
     }
 
     /// One of the phone's notifications, as the service knows it.
@@ -677,12 +959,15 @@ mod shade {
         expired: bool,
     }
 
-    struct Desktop {
+    struct Desktop<'a> {
         bus: Connection,
         /// Whether the service reads a little HTML in a notification's text.
         markup: bool,
         shown: HashMap<String, Entry>,
-        answers: UnboundedSender<Answer>,
+        ringing: &'a mut Ringing,
+        /// When one that rings could not be shown.
+        failed: Option<Instant>,
+        answers: &'a UnboundedSender<Answer>,
     }
 
     fn hint(value: impl RefArg + 'static) -> Variant<Box<dyn RefArg>> {
@@ -693,20 +978,28 @@ mod shade {
         text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
     }
 
-    impl Desktop {
-        fn run(orders: &Receiver<Order>, answers: UnboundedSender<Answer>) -> Result<()> {
-            let bus = Connection::new_session()?;
+    impl<'a> Desktop<'a> {
+        /// Ends with an error when the service cannot be reached, and otherwise as Orither quits.
+        fn run(bus: Connection, orders: &Receiver<Order>, answers: &'a UnboundedSender<Answer>, ringing: &'a mut Ringing) -> Result<()> {
             let (heard, signals) = mpsc::channel();
+            let ended = heard.clone();
+            let changed = MatchRule::new_signal("org.freedesktop.DBus", "NameOwnerChanged");
+            // Not each program that comes and goes.
+            bus.add_match_no_cb(&format!("{},arg0='{SERVICE}'", changed.match_str()))?;
+            let on_change = move |change: dbus::Message, _: &Connection| {
+                let ends = change.read2::<&str, &str>().is_ok_and(|(name, before)| name == SERVICE && !before.is_empty());
+                !ends || ended.send(Signal::Ended).is_ok()
+            };
+            bus.start_receive(changed, Box::new(on_change));
             let clicked = heard.clone();
-            let on_click = move |(id, _action): (u32, String), _: &Connection, _: &_| clicked.send(Signal::Clicked(id)).is_ok();
+            let on_click = move |(id, action): (u32, String), _: &Connection, _: &_| clicked.send(Signal::Clicked(id, action)).is_ok();
             bus.add_match(MatchRule::new_signal(SERVICE, "ActionInvoked"), on_click)?;
             let on_close = move |(id, reason): (u32, u32), _: &Connection, _: &_| heard.send(Signal::Closed(id, reason)).is_ok();
             bus.add_match(MatchRule::new_signal(SERVICE, "NotificationClosed"), on_close)?;
-            let service = bus.with_proxy(SERVICE, PATH, CALL_TIMEOUT);
-            let (capabilities,): (Vec<String>,) = service.method_call(SERVICE, "GetCapabilities", ())?;
-            let markup = capabilities.iter().any(|capability| capability == "body-markup");
-            let mut desktop = Self { bus, markup, shown: HashMap::new(), answers };
+            let mut desktop = Self { bus, markup: false, shown: HashMap::new(), ringing, failed: None, answers };
+            desktop.meet()?;
             loop {
+                desktop.ring();
                 desktop.bus.process(LISTEN_FOR)?;
                 while let Ok(signal) = signals.try_recv() {
                     desktop.heard(signal);
@@ -730,9 +1023,23 @@ mod shade {
             self.bus.with_proxy(SERVICE, PATH, CALL_TIMEOUT)
         }
 
+        /// Asks the service what it can do, and so whether it is there and answers.
+        fn meet(&mut self) -> Result<()> {
+            let (capabilities,): (Vec<String>,) = self.service().method_call(SERVICE, "GetCapabilities", ())?;
+            self.markup = capabilities.iter().any(|capability| capability == "body-markup");
+            Ok(())
+        }
+
         fn follow(&mut self, order: Order) {
             let done = match order {
-                Order::Show(note) => self.show(note),
+                Order::Show(note) if note.ringing.is_some() => match self.ringing.told(note) {
+                    Some(note) if self.shown.contains_key(&note.shown.key) => self.show(&note),
+                    // It is up next, see [`Self::ring`].
+                    _ => Ok(()),
+                },
+                // An update that asks for no attention brings nothing back.
+                Order::Show(note) if !note.shown.alert && self.shown.get(&note.shown.key).is_none_or(|entry| entry.expired) => Ok(()),
+                Order::Show(note) => self.show(&note),
                 Order::Close(key) => self.close(&key),
                 Order::Keep { phone, keys } => {
                     let gone: Vec<String> =
@@ -749,13 +1056,26 @@ mod shade {
             }
         }
 
-        fn show(&mut self, note: Note) -> Result<()> {
-            let Note { shown, origin, icon, picture } = note;
-            let before = self.shown.get(&shown.key).map(|entry| (entry.id, entry.expired));
-            // An update that asks for no attention brings nothing back.
-            if !shown.alert && before.is_none_or(|(_, expired)| expired) {
-                return Ok(());
+        /// Shows those that ring and do not show yet, or not any more as the service ended.
+        fn ring(&mut self) {
+            if self.failed.is_some_and(|at| at.elapsed() < AGAIN_AFTER) {
+                return;
             }
+            let due: Vec<_> = self.ringing.0.iter().filter(|(key, _)| !self.shown.contains_key(*key)).map(|(_, note)| note.clone()).collect();
+            if due.is_empty() {
+                return;
+            }
+            // Sent to a service that is on its way, it would show there after all, once Orither has given up on it.
+            let shown = self.meet().and_then(|()| due.iter().try_for_each(|note| self.show(note)));
+            if let Err(err) = &shown {
+                tracing::warn!("showing that a phone rings: {err:#}");
+            }
+            self.failed = shown.is_err().then(Instant::now);
+        }
+
+        fn show(&mut self, note: &Note) -> Result<()> {
+            let Note { shown, origin, icon, picture, ringing } = note;
+            let before = self.shown.get(&shown.key).map(|entry| (entry.id, entry.expired));
             let replaces = match before {
                 Some((id, false)) => id,
                 // A new one takes the place of the one left in the history.
@@ -766,29 +1086,48 @@ mod shade {
                 None => 0,
             };
             let mut hints = PropMap::new();
-            hints.insert("urgency".into(), hint(if shown.quiet { LOW } else { NORMAL }));
-            hints.insert("x-kde-origin-name".into(), hint(origin));
-            if !shown.alert {
+            // Sent from a phone that shows this computer's screens, or is one. The desktop holds
+            // notifications back for that, but the person waits for this one.
+            let through = shown.app == FILES && !shown.quiet && on_show::any() && self.holds_back();
+            let urgency = match (ringing, shown.quiet) {
+                _ if through => CRITICAL,
+                (Some(_), _) => CRITICAL,
+                (None, true) => LOW,
+                (None, false) => NORMAL,
+            };
+            hints.insert("urgency".into(), hint(urgency));
+            if ringing.is_some() {
+                hints.insert("category".into(), hint("call.incoming".to_owned()));
+            }
+            hints.insert("x-kde-origin-name".into(), hint(origin.clone()));
+            if !shown.alert && before.is_some() {
                 hints.insert("suppress-sound".into(), hint(true));
             }
             if let Some(picture) = picture {
-                let data = (picture.width, picture.height, picture.row, true, 8, 4, picture.data);
+                let data = (picture.width, picture.height, picture.row, true, 8, 4, picture.data.clone());
                 hints.insert("image-data".into(), hint(data));
             }
-            let icon = icon.map(|icon| icon.to_string_lossy().into_owned()).unwrap_or_default();
+            let icon = icon.as_ref().map(|icon| icon.to_string_lossy().into_owned()).unwrap_or_default();
             let summary = if shown.title.is_empty() { &shown.label } else { &shown.title };
             let body = if self.markup { escape(&shown.text) } else { shown.text.clone() };
-            let actions = vec![CLICK, "Open"];
-            let arguments = (shown.label.as_str(), replaces, icon, summary.as_str(), body, actions, hints, -1);
+            let mut actions = vec![CLICK, "Open"];
+            actions.extend(ringing.iter().flatten().flat_map(|button| [button.id, button.label]));
+            let expires = if ringing.is_some() { NEVER } else if through { SHORTLY } else { AS_USUAL };
+            let arguments = (shown.label.as_str(), replaces, icon, summary.as_str(), body, actions, hints, expires);
             let (id,): (u32,) = self.service().method_call(SERVICE, "Notify", arguments)?;
-            let title = summary.clone();
-            let (app, label, conversation) = (shown.app, shown.label, shown.conversation);
+            let (app, label, title, conversation) = (shown.app.clone(), shown.label.clone(), summary.clone(), shown.conversation.clone());
             let entry = Entry { id, app, label, title, conversation, expired: false };
-            self.shown.insert(shown.key, entry);
+            self.shown.insert(shown.key.clone(), entry);
             Ok(())
         }
 
+        /// Whether the desktop shows no notifications for now, as KDE says.
+        fn holds_back(&self) -> bool {
+            self.service().get(SERVICE, "Inhibited").unwrap_or(false)
+        }
+
         fn close(&mut self, key: &str) -> Result<()> {
+            self.ringing.0.remove(key);
             if let Some(entry) = self.shown.remove(key) {
                 self.service().method_call::<(), _, _, _>(SERVICE, "CloseNotification", (entry.id,))?;
             }
@@ -796,6 +1135,7 @@ mod shade {
         }
 
         fn close_all(&mut self) {
+            self.ringing.0.clear();
             let keys: Vec<String> = self.shown.keys().cloned().collect();
             for key in keys {
                 let _ = self.close(&key);
@@ -803,7 +1143,10 @@ mod shade {
         }
 
         fn heard(&mut self, signal: Signal) {
-            let (Signal::Clicked(id) | Signal::Closed(id, _)) = signal;
+            let (Signal::Clicked(id, _) | Signal::Closed(id, _)) = signal else {
+                self.shown.clear();
+                return;
+            };
             // The service tells every app about every notification.
             let Some(key) = self.shown.iter().find(|(_, entry)| entry.id == id).map(|(key, _)| key.clone()) else {
                 return;
@@ -813,29 +1156,225 @@ mod shade {
                 Signal::Closed(_, EXPIRED) => self.shown.get_mut(&key).expect("just found").expired = true,
                 Signal::Closed(_, reason) => {
                     self.shown.remove(&key);
+                    self.ringing.0.remove(&key);
                     if reason == DISMISSED {
                         let _ = self.answers.send(Answer::Dismissed(key));
                     }
                 }
-                Signal::Clicked(_) => {
+                Signal::Clicked(_, action) => {
                     let entry = self.shown.remove(&key).expect("just found");
-                    let lead = Lead { key, app: entry.app, label: entry.label };
-                    let (title, conversation) = (entry.title, entry.conversation);
-                    let _ = self.answers.send(Answer::Clicked { lead, title, conversation });
+                    self.ringing.0.remove(&key);
+                    let answer = if action == CLICK {
+                        let lead = Lead { key, app: entry.app, label: entry.label };
+                        Answer::Clicked { lead, title: entry.title, conversation: entry.conversation }
+                    } else {
+                        Answer::Pressed { key, button: action }
+                    };
+                    let _ = self.answers.send(answer);
                     // It goes from here as a tap closes the phone's shade, which is not
                     // a dismissal: whether a click reads it is for the app to say.
                     let _: Result<(), _> = self.service().method_call(SERVICE, "CloseNotification", (entry.id,));
                 }
+                Signal::Ended => unreachable!("it is about no notification"),
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::{
+            path::{Path, PathBuf},
+            process::{Child, Command, Stdio},
+            sync::{
+                Arc,
+                atomic::{AtomicBool, Ordering},
+            },
+            thread::JoinHandle,
+        };
+
+        use dbus::channel::Sender as _;
+        use tokio::sync::mpsc::unbounded_channel;
+
+        use super::*;
+        use crate::features::notifications::{Button, Shown};
+
+        const SOON: Duration = Duration::from_secs(10);
+
+        /// A bus of the test's own in this folder, at an address that is the same each time it starts. As with
+        /// KDE's, whatever is asked of a service that is not there waits until it is.
+        struct Bus(Child);
+
+        impl Bus {
+            fn start(folder: &Path) -> Self {
+                let _ = std::fs::remove_dir_all(folder);
+                std::fs::create_dir(folder).unwrap();
+                std::fs::write(folder.join("waits.service"), format!("[D-BUS Service]\nName={SERVICE}\nExec=/bin/true\n")).unwrap();
+                let settings = format!(
+                    r#"<busconfig><listen>{}</listen><servicedir>{}</servicedir><policy context="default">
+                    <allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
+                    address(folder),
+                    folder.display(),
+                );
+                std::fs::write(folder.join("settings"), settings).unwrap();
+                let mut bus = Command::new("dbus-daemon");
+                bus.args(["--nofork", "--nopidfile", "--config-file"]).arg(folder.join("settings")).stderr(Stdio::null());
+                let bus = Self(bus.spawn().expect("dbus-daemon is there"));
+                while Connection::new_address(&address(folder)).is_err() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                bus
+            }
+        }
+
+        impl Drop for Bus {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        fn address(folder: &Path) -> String {
+            format!("unix:path={}", folder.join("bus").display())
+        }
+
+        /// A notification service that says what it is asked, until it is let go of.
+        struct Service(Arc<AtomicBool>, Option<JoinHandle<()>>);
+
+        impl Service {
+            fn start(folder: &Path, says: Sender<String>) -> Self {
+                let ends = Arc::new(AtomicBool::new(false));
+                let (bus, ended) = (Connection::new_address(&address(folder)).unwrap(), ends.clone());
+                let mut last = 0;
+                let answer = move |message: dbus::Message, bus: &Connection| {
+                    let answer = message.method_return();
+                    let answer = match message.member().as_deref() {
+                        Some("GetCapabilities") => answer.append1(vec!["actions", "body"]),
+                        Some("Notify") => {
+                            type Asked = (String, u32, String, String, String, Vec<String>, PropMap, i32);
+                            let (_, replaces, _, title, _, _, hints, expires): Asked = message.read_all().unwrap();
+                            last = if replaces == 0 { last + 1 } else { replaces };
+                            let urgent = dbus::arg::prop_cast::<u8>(&hints, "urgency") == Some(&CRITICAL);
+                            let through = if urgent && expires == SHORTLY { " comes through" } else { "" };
+                            says.send(format!("{last} {title}{through}")).unwrap();
+                            answer.append1(last)
+                        }
+                        Some("Get") => answer.append1(Variant(true)),
+                        _ => {
+                            says.send(format!("{} closed", message.read1::<u32>().unwrap())).unwrap();
+                            answer
+                        }
+                    };
+                    bus.send(answer).is_ok()
+                };
+                bus.start_receive(MatchRule::new_method_call(), Box::new(answer));
+                bus.request_name(SERVICE, false, true, false).unwrap();
+                let runs = std::thread::spawn(move || {
+                    while !ended.load(Ordering::Relaxed) && bus.process(Duration::from_millis(20)).is_ok() {}
+                });
+                Self(ends, Some(runs))
+            }
+        }
+
+        impl Drop for Service {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+                let _ = self.1.take().unwrap().join();
+            }
+        }
+
+        fn note(key: &str, title: &str, alert: bool, rings: bool) -> Order {
+            let shown = Shown {
+                key: key.into(),
+                app: "com.example".into(),
+                label: "Example".into(),
+                title: title.into(),
+                text: String::new(),
+                alert,
+                quiet: false,
+                picture: false,
+                conversation: None,
+            };
+            let ringing = rings.then(|| vec![Button { id: "answer", label: "Answer" }]);
+            Order::Show(Note { shown, origin: "Phone".into(), icon: None, picture: None, ringing })
+        }
+
+        #[test]
+        fn files_from_a_phone_that_shows_the_screens_come_through_where_the_desktop_holds_the_rest_back() {
+            let folder: PathBuf = std::env::temp_dir().join(format!("orither-held-back-{}", std::process::id()));
+            let (at, _bus) = (address(&folder), Bus::start(&folder));
+            let (says, said) = mpsc::channel();
+            let _service = Service::start(&folder, says);
+            let (answers, _answered) = unbounded_channel();
+            let shade = Shade::start_on(move || Connection::new_address(&at), answers);
+            let show = |key: &str, app: &str| {
+                let Order::Show(mut note) = note(key, key, true, false) else { unreachable!() };
+                note.shown.app = app.into();
+                shade.order(Order::Show(note));
+                said.recv_timeout(SOON).expect("the service is asked")
+            };
+            assert_eq!(show("file", FILES), "1 file");
+            let on_show = on_show::OnShow::begin();
+            assert_eq!(show("another", FILES), "2 another comes through");
+            assert_eq!(show("message", "com.example"), "3 message");
+            drop(on_show);
+            assert_eq!(show("last", FILES), "4 last");
+            let _ = std::fs::remove_dir_all(&folder);
+        }
+
+        #[test]
+        fn a_service_that_comes_late_or_anew_shows_what_still_rings() {
+            let folder: PathBuf = std::env::temp_dir().join(format!("orither-notifications-{}", std::process::id()));
+            let at = address(&folder);
+            let (answers, _answered) = unbounded_channel();
+            // There is no bus yet, as little as a service.
+            let shade = Shade::start_on(move || Connection::new_address(&at), answers);
+            shade.order(note("chat", "A message", true, false));
+            shade.order(note("over", "Somebody", true, true));
+            shade.order(note("ada", "A number", true, true));
+            shade.order(note("ada", "Ada", false, true));
+            shade.order(Order::Close("over".into()));
+            let bus = Bus::start(&folder);
+            let (says, said) = mpsc::channel();
+            let service = Service::start(&folder, says.clone());
+            let next = || said.recv_timeout(SOON).expect("the service is asked");
+            assert_eq!(next(), "1 Ada");
+            shade.order(note("chat", "A message", true, false));
+            assert_eq!(next(), "2 A message");
+            shade.order(note("ada", "Ada Lovelace", false, true));
+            assert_eq!(next(), "1 Ada Lovelace");
+
+            // The desktop's shell starts anew, which takes it a while, and counts from 1 again.
+            drop(service);
+            std::thread::sleep(CALL_TIMEOUT + Duration::from_millis(500));
+            let service = Service::start(&folder, says.clone());
+            assert_eq!(next(), "1 Ada Lovelace");
+            shade.order(note("chat", "Another one", true, false));
+            assert_eq!(next(), "2 Another one");
+            shade.order(Order::Close("ada".into()));
+            assert_eq!(next(), "1 closed");
+            // What was closed stays so, whatever is still said of it.
+            shade.order(note("ada", "Ada", false, true));
+
+            drop((service, bus));
+            let bus = Bus::start(&folder);
+            let _service = Service::start(&folder, says);
+            shade.order(note("grace", "Grace", true, true));
+            assert_eq!(next(), "1 Grace");
+            let (done, stopped) = mpsc::channel();
+            shade.order(Order::Stop(done));
+            stopped.recv_timeout(SOON).unwrap();
+            assert_eq!(next(), "1 closed");
+            drop(bus);
+            let _ = std::fs::remove_dir_all(folder);
         }
     }
 }
 
 /// The desktop's own notifications on Windows: toasts under Orither's name, which say when
-/// one is clicked or closed. Windows says so to the running app only, as Orither has no COM
-/// server for toasts, which an app needs for Windows to start it on a click: a click on a
-/// toast left in the Action Center after Orither quits does nothing. Orither takes its
-/// toasts away as it quits, and any a crash left behind as it starts again.
+/// one is clicked or closed, or one of its buttons pressed. An installed Orither leaves them as
+/// it quits, and a click then starts it (`activation.rs`), except those for a phone that rings,
+/// which only a running Orither can end. Any other takes its toasts away as it quits, and those a
+/// crash left behind as it starts again.
 #[cfg(windows)]
 mod shade {
     use std::{
@@ -843,6 +1382,7 @@ mod shade {
         fs,
         path::{Path, PathBuf},
         sync::mpsc::{self, Receiver, Sender},
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
     use anyhow::Result;
@@ -850,16 +1390,22 @@ mod shade {
     use tokio::sync::mpsc::UnboundedSender;
     use windows::{
         Data::Xml::Dom::XmlDocument,
-        Foundation::TypedEventHandler,
+        Foundation::{DateTime, IReference, PropertyValue, TypedEventHandler},
         UI::Notifications::{
-            NotificationData, NotificationSetting, NotificationUpdateResult, ToastDismissalReason, ToastDismissedEventArgs,
+            NotificationData, NotificationSetting, NotificationUpdateResult, ToastActivatedEventArgs, ToastDismissalReason, ToastDismissedEventArgs,
             ToastFailedEventArgs, ToastNotification, ToastNotificationHistory, ToastNotificationManager, ToastNotifier,
         },
-        core::{HSTRING, IInspectable},
+        core::{HSTRING, IInspectable, Interface, h},
     };
 
-    use super::{Answer, Lead, Note, Order, Phone, Pixels};
+    use super::{Answer, Button, Launch, Lead, Note, Order, Phone, Pixels};
 
+    /// How long Windows keeps a notification in the Action Center unless told otherwise.
+    const KEPT_FOR: Duration = Duration::from_secs(3 * 24 * 60 * 60);
+    /// A second word of one click, as both Windows' ways of telling may bring it.
+    const SAME_CLICK: Duration = Duration::from_secs(3);
+    /// How long a phone rings at most. One left by an Orither that crashed goes by itself.
+    const RINGS_FOR: Duration = Duration::from_secs(3 * 60);
     /// The group of the toasts for the phone's notifications, apart from Orither's others.
     const GROUP: &str = "phone";
     /// The app id a build that is not installed borrows, as it has no Start menu shortcut
@@ -874,10 +1420,22 @@ mod shade {
         pub fn start(phone: &Phone, answers: UnboundedSender<Answer>) -> Self {
             let (heard, hearing) = mpsc::channel();
             let pictures = phone.app.path().app_cache_dir().ok().map(|folder| folder.join("notifications"));
-            let (app, told) = (app_id(phone), heard.clone());
-            std::thread::spawn(move || match Toasts::new(app, pictures, told, answers) {
-                Ok(toasts) => toasts.run(&hearing),
-                Err(err) => tracing::warn!("no notifications on this desktop: {err:#}"),
+            let icon = super::orither_icon(&phone.app);
+            let (app, told, installed) = (app_id(phone), heard.clone(), !built());
+            std::thread::spawn(move || {
+                // The thread that answers COM for as long as Orither runs. A build that is not
+                // installed borrows an app id, which is not its to answer for.
+                let clicks = told.clone();
+                let lasting = installed
+                    && crate::activation::listen(&app.to_string(), icon.as_deref(), move |launched| {
+                        let _ = clicks.send(Heard::Activated(launched));
+                    })
+                    .inspect_err(|err| tracing::warn!("no clicks from the Action Center: {err:#}"))
+                    .is_ok();
+                match Toasts::new(app, pictures, lasting, told, answers) {
+                    Ok(toasts) => toasts.run(&hearing),
+                    Err(err) => tracing::warn!("no notifications on this desktop: {err:#}"),
+                }
             });
             Self { heard }
         }
@@ -887,13 +1445,29 @@ mod shade {
         }
     }
 
+    /// Who keeps Windows from showing Orither's notifications, if anyone does. Windows often
+    /// cannot say for a program from outside the Store, and then nobody is said to.
+    pub fn held_back(phone: &Phone) -> Option<&'static str> {
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&app_id(phone)).ok()?;
+        match notifier.Setting().ok()? {
+            NotificationSetting::DisabledForApplication => Some("app"),
+            NotificationSetting::DisabledForUser => Some("user"),
+            NotificationSetting::DisabledByGroupPolicy => Some("policy"),
+            _ => None,
+        }
+    }
+
     /// The app id Orither's installer gives its Start menu shortcut, its bundle identifier.
     /// Windows shows a toast under the name and icon of the shortcut with the toast's app id.
     fn app_id(phone: &Phone) -> HSTRING {
+        HSTRING::from(if built() { BORROWED } else { phone.app.config().identifier.as_str() })
+    }
+
+    /// Whether this is a build as cargo leaves it, not one the installer put in place.
+    fn built() -> bool {
         let exe = std::env::current_exe().ok();
         let folder = exe.as_deref().and_then(Path::parent);
-        let built = folder.is_some_and(|folder| folder.ends_with("target/debug") || folder.ends_with("target/release"));
-        HSTRING::from(if built { BORROWED } else { phone.app.config().identifier.as_str() })
+        folder.is_some_and(|folder| folder.ends_with("target/debug") || folder.ends_with("target/release"))
     }
 
     /// A toast's tag, which Windows keeps to 64 characters, where the phone's keys run longer.
@@ -906,10 +1480,18 @@ mod shade {
         text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect()
     }
 
+    /// A moment as Windows counts it, in tenths of a microsecond since 1601.
+    fn windows_time(at: SystemTime) -> DateTime {
+        const UNTIL_1970: u64 = 11_644_473_600;
+        let since = at.duration_since(UNIX_EPOCH).unwrap_or_default() + Duration::from_secs(UNTIL_1970);
+        DateTime { UniversalTime: i64::try_from(since.as_nanos() / 100).unwrap_or(i64::MAX) }
+    }
+
     /// What the toasts' thread hears: orders, and what the user did with a toast, by its serial.
     enum Heard {
         Order(Box<Order>),
-        Clicked(u64),
+        /// A click, with what the toast was launched with.
+        Activated(String),
         Closed(u64, ToastDismissalReason),
     }
 
@@ -919,11 +1501,11 @@ mod shade {
         serial: u64,
         toast: ToastNotification,
         tag: HSTRING,
-        app: String,
-        label: String,
         title: String,
         conversation: Option<String>,
         picture: Option<PathBuf>,
+        /// A phone that rings, which only this Orither can say has stopped.
+        ringing: bool,
     }
 
     struct Toasts {
@@ -937,12 +1519,17 @@ mod shade {
         serial: u64,
         /// Numbers each update, so that Windows never takes an older one for the newer.
         sequence: u32,
+        /// Whether a click reaches Orither when its toast's own events do not: from the Action
+        /// Center, and after Orither has quit. Its notifications then stay when it does.
+        lasting: bool,
+        /// The last click, as it was launched.
+        clicked: Option<(String, Instant)>,
         heard: Sender<Heard>,
         answers: UnboundedSender<Answer>,
     }
 
     impl Toasts {
-        fn new(app: HSTRING, pictures: Option<PathBuf>, heard: Sender<Heard>, answers: UnboundedSender<Answer>) -> Result<Self> {
+        fn new(app: HSTRING, pictures: Option<PathBuf>, lasting: bool, heard: Sender<Heard>, answers: UnboundedSender<Answer>) -> Result<Self> {
             let notifier = ToastNotificationManager::CreateToastNotifierWithId(&app)?;
             // Toasts from an app id without a Start menu shortcut go nowhere, and nothing says so.
             // Windows often cannot say for an app from outside the Store ("Element not found")
@@ -954,14 +1541,15 @@ mod shade {
             }
             let history = ToastNotificationManager::History()?;
             let group = HSTRING::from(GROUP);
-            // Those of an Orither that ended without taking them away lead nowhere now.
-            if let Err(err) = history.RemoveGroupWithId(&group, &app) {
+            // Those of an Orither that ended without taking them away lead nowhere, unless a
+            // click can start it again.
+            if !lasting && let Err(err) = history.RemoveGroupWithId(&group, &app) {
                 tracing::debug!("clearing old notifications: {err}");
             }
             if let Some(folder) = &pictures {
-                let _ = fs::remove_dir_all(folder);
+                forget_old_pictures(folder, if lasting { KEPT_FOR } else { Duration::ZERO });
             }
-            Ok(Self { app, group, notifier, history, pictures, shown: HashMap::new(), serial: 0, sequence: 0, heard, answers })
+            Ok(Self { app, group, notifier, history, pictures, shown: HashMap::new(), serial: 0, sequence: 0, lasting, clicked: None, heard, answers })
         }
 
         fn run(mut self, hearing: &Receiver<Heard>) {
@@ -969,13 +1557,17 @@ mod shade {
                 match heard {
                     Heard::Order(order) => match *order {
                         Order::Stop(done) => {
-                            self.close_all();
+                            if self.lasting {
+                                self.stop_ringing();
+                            } else {
+                                self.close_all();
+                            }
                             let _ = done.send(());
                             return;
                         }
                         order => self.follow(order),
                     },
-                    Heard::Clicked(serial) => self.clicked(serial),
+                    Heard::Activated(launched) => self.activated(launched),
                     Heard::Closed(serial, reason) => self.closed(serial, reason),
                 }
             }
@@ -992,7 +1584,7 @@ mod shade {
                     let gone: Vec<String> =
                         self.shown.keys().filter(|key| key.starts_with(&phone) && !keys.contains(*key)).cloned().collect();
                     gone.iter().for_each(|key| self.close(key));
-                    Ok(())
+                    self.close_left_over(&phone, &keys).map_err(Into::into)
                 }
                 Order::CloseAll | Order::Stop(_) => {
                     self.close_all();
@@ -1005,7 +1597,7 @@ mod shade {
         }
 
         fn show(&mut self, note: Note) -> Result<()> {
-            let Note { shown, origin, icon, picture } = note;
+            let Note { shown, origin, icon, picture, ringing } = note;
             let title = if shown.title.is_empty() { shown.label.clone() } else { shown.title.clone() };
             // An update that asks for no attention changes the words where they show, and brings nothing back.
             if !shown.alert {
@@ -1013,9 +1605,25 @@ mod shade {
             }
             let picture = picture.and_then(|picture| self.keep_picture(&picture));
             let logo = picture.as_deref().map(|path| (path, true)).or_else(|| icon.as_deref().map(|path| (path, false)));
-            let attribution = printable(&format!("{} · {origin}", shown.label));
+            // Orither's own come from Orither, which needs saying once.
+            let attribution = if shown.label == origin { origin } else { format!("{} · {origin}", shown.label) };
+            self.serial += 1;
+            let launched = |button: Option<&Button>| {
+                let launched = Launch {
+                    key: shown.key.clone(),
+                    app: shown.app.clone(),
+                    label: shown.label.clone(),
+                    title: title.clone(),
+                    conversation: shown.conversation.clone(),
+                    showing: self.serial,
+                    button: button.map(|button| button.id.into()),
+                };
+                launched.write()
+            };
+            let buttons: Option<Vec<_>> = ringing.map(|buttons| buttons.into_iter().map(|button| (button.clone(), launched(Some(&button)))).collect());
+            let launched = launched(None);
             let content = XmlDocument::new()?;
-            content.LoadXml(&HSTRING::from(super::toast(logo, &attribution, shown.quiet)))?;
+            content.LoadXml(&HSTRING::from(super::toast(&launched, logo, &printable(&attribution), shown.quiet, buttons.as_deref())))?;
             let toast = ToastNotification::CreateToastNotification(&content)?;
             let tag = tag(&shown.key);
             // A toast with the same tag and group takes the place of the one before, in the Action Center too.
@@ -1024,11 +1632,13 @@ mod shade {
             // Quiet ones go to the Action Center without popping up, as on the phone they are only listed.
             toast.SetSuppressPopup(shown.quiet)?;
             toast.SetData(&self.data(&title, &shown.text)?)?;
-            self.serial += 1;
-            self.hear(&toast, self.serial)?;
+            if buttons.is_some() {
+                let ends = windows_time(SystemTime::now() + RINGS_FOR);
+                toast.SetExpirationTime(&PropertyValue::CreateDateTime(ends)?.cast::<IReference<DateTime>>()?)?;
+            }
+            self.hear(&toast, self.serial, launched)?;
             self.notifier.Show(&toast)?;
-            let (app, label, conversation) = (shown.app, shown.label, shown.conversation);
-            let entry = Entry { serial: self.serial, toast, tag, app, label, title, conversation, picture };
+            let entry = Entry { serial: self.serial, toast, tag, title, conversation: shown.conversation, picture, ringing: buttons.is_some() };
             if let Some(before) = self.shown.insert(shown.key, entry) {
                 self.forget_picture(before.picture);
             }
@@ -1069,10 +1679,13 @@ mod shade {
 
         /// Has Windows tell this thread when the toast is clicked or closed. It calls from
         /// threads of its own, and about a toast it replaced as well.
-        fn hear(&self, toast: &ToastNotification, serial: u64) -> Result<()> {
+        fn hear(&self, toast: &ToastNotification, serial: u64, launched: String) -> Result<()> {
             let heard = self.heard.clone();
-            toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, _| {
-                let _ = heard.send(Heard::Clicked(serial));
+            toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, activated| {
+                // What was launched is the toast's own words, or those of the button pressed.
+                let said = activated.as_ref().and_then(|args| args.cast::<ToastActivatedEventArgs>().ok()?.Arguments().ok());
+                let said = said.map(|said| said.to_string()).filter(|said| !said.is_empty());
+                let _ = heard.send(Heard::Activated(said.unwrap_or_else(|| launched.clone())));
                 Ok(())
             }))?;
             let heard = self.heard.clone();
@@ -1096,16 +1709,46 @@ mod shade {
             self.shown.iter().find(|(_, entry)| entry.serial == serial).map(|(key, _)| key.clone())
         }
 
-        fn clicked(&mut self, serial: u64) {
-            let Some((key, entry)) = self.find(serial).and_then(|key| self.shown.remove_entry(&key)) else {
+        fn activated(&mut self, launched: String) {
+            if self.clicked.as_ref().is_some_and(|(before, at)| *before == launched && at.elapsed() < SAME_CLICK) {
+                return;
+            }
+            let Ok(Launch { key, app, label, title, conversation, button, .. }) = serde_json::from_str(&launched) else {
+                tracing::warn!("a click on a notification that says nothing Orither knows");
                 return;
             };
+            self.clicked = Some((launched, Instant::now()));
             // It goes from here as a tap closes the phone's shade, which is not a dismissal:
-            // whether a click reads it is for the app to say.
-            self.take_away(&entry);
-            self.forget_picture(entry.picture);
-            let lead = Lead { key, app: entry.app, label: entry.label };
-            let _ = self.answers.send(Answer::Clicked { lead, title: entry.title, conversation: entry.conversation });
+            // whether a click reads it is for the app to say. One shown before Orither was
+            // last started is not among these, and goes with the click.
+            let (title, conversation) = match self.shown.remove(&key) {
+                Some(entry) => {
+                    self.take_away(&entry);
+                    self.forget_picture(entry.picture);
+                    (entry.title, entry.conversation)
+                }
+                None => (title, conversation),
+            };
+            let _ = self.answers.send(match button {
+                Some(button) => Answer::Pressed { key, button },
+                None => Answer::Clicked { lead: Lead { key, app, label }, title, conversation },
+            });
+        }
+
+        /// Closes those of one phone, shown before Orither was last started, that are gone
+        /// from the phone by now.
+        fn close_left_over(&self, phone: &str, keys: &std::collections::HashSet<String>) -> windows::core::Result<()> {
+            if !self.lasting {
+                return Ok(());
+            }
+            for toast in self.history.GetHistoryWithId(&self.app)? {
+                let launched = toast.Content()?.DocumentElement()?.GetAttribute(h!("launch"))?.to_string();
+                let Ok(Launch { key, .. }) = serde_json::from_str(&launched) else { continue };
+                if key.starts_with(phone) && !keys.contains(&key) {
+                    self.history.RemoveGroupedTagWithId(&toast.Tag()?, &self.group, &self.app)?;
+                }
+            }
+            Ok(())
         }
 
         fn closed(&mut self, serial: u64, reason: ToastDismissalReason) {
@@ -1129,6 +1772,12 @@ mod shade {
             }
         }
 
+        /// Takes away the phones that ring, which nothing would once Orither has quit.
+        fn stop_ringing(&mut self) {
+            let keys: Vec<String> = self.shown.iter().filter(|(_, entry)| entry.ringing).map(|(key, _)| key.clone()).collect();
+            keys.iter().for_each(|key| self.close(key));
+        }
+
         fn close_all(&mut self) {
             for entry in std::mem::take(&mut self.shown).into_values() {
                 let _ = self.notifier.Hide(&entry.toast);
@@ -1137,7 +1786,7 @@ mod shade {
                 tracing::warn!("closing the notifications: {err}");
             }
             if let Some(folder) = &self.pictures {
-                let _ = fs::remove_dir_all(folder);
+                forget_old_pictures(folder, Duration::ZERO);
             }
         }
 
@@ -1175,6 +1824,17 @@ mod shade {
             }
         }
     }
+
+    /// Deletes the pictures that no toast in the Action Center can still show, but for
+    /// Orither's own icon, which its registration names.
+    fn forget_old_pictures(folder: &Path, older_than: Duration) {
+        for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let age = file.metadata().and_then(|about| about.modified()).ok().and_then(|at| at.elapsed().ok());
+            if file.file_name() != "orither.png" && age.is_none_or(|age| age >= older_than) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+    }
 }
 
 /// On macOS they show through Tauri, which hears no clicks.
@@ -1185,6 +1845,10 @@ mod shade {
     use tokio::sync::mpsc::UnboundedSender;
 
     use super::{Answer, Order, Phone};
+
+    pub fn held_back(_phone: &Phone) -> Option<&'static str> {
+        None
+    }
 
     pub struct Shade {
         app: AppHandle,
@@ -1218,6 +1882,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_orithers_own_notifications_open_a_page_or_files() {
+        let phone = super::super::tests::phone(1);
+        let theirs = scoped(&phone, "own/1");
+        for app in [FILES.to_owned(), opens("settings"), "com.example.app".to_owned()] {
+            assert_eq!(opened_by(&theirs, &app), Some(Opens::App(phone, "own/1")), "{app}");
+        }
+        assert_eq!(opened_by("own/share/1", FILES), Some(Opens::Files));
+        assert_eq!(opened_by("own/window/1", &opens("home")), Some(Opens::Page("home")));
+        assert_eq!(opened_by("own/1", "com.whatsapp"), Some(Opens::WhatsApp));
+        assert_eq!(opened_by(&theirs, "com.whatsapp"), Some(Opens::WhatsApp));
+    }
+
+    #[test]
     fn reads_a_picture_as_rows_of_pixels() {
         let mut png = Vec::new();
         let mut encoder = png::Encoder::new(&mut png, 2, 3);
@@ -1242,16 +1919,55 @@ mod tests {
     #[test]
     fn a_toast_binds_its_words_and_escapes_the_rest() {
         let logo = std::path::Path::new(r"C:\Users\Ada & Bo\cache\a.png");
-        let xml = toast(Some((logo, true)), "Mail <work> · Ada's phone", false);
-        assert!(xml.starts_with(r#"<toast><visual><binding template="ToastGeneric">"#));
+        let xml = toast(r#"{"key":"a"}"#, Some((logo, true)), "Mail <work> · Ada's phone", false, None);
+        assert!(xml.starts_with(r#"<toast launch="{&quot;key&quot;:&quot;a&quot;}"><visual><binding template="ToastGeneric">"#));
         assert!(xml.contains(r#"<image placement="appLogoOverride" hint-crop="circle" src="file:///C:\Users\Ada &amp; Bo\cache\a.png"/>"#));
         assert!(xml.contains("<text>{title}</text><text>{text}</text>"));
         assert!(xml.contains(r#"<text placement="attribution">Mail &lt;work&gt; · Ada's phone</text>"#));
         assert!(!xml.contains("<audio"));
-        let xml = toast(Some((logo, false)), "Mail", true);
+        let marked = std::path::Path::new(r"C:\Users\a\100% #2\a.png");
+        assert!(toast("", Some((marked, false)), "Mail", true, None).contains(r#"src="file:///C:\Users\a\100%25 %232\a.png""#));
+        let xml = toast("", Some((logo, false)), "Mail", true, None);
         assert!(xml.contains(r#"<image placement="appLogoOverride" src="#));
         assert!(xml.ends_with(r#"</binding></visual><audio silent="true"/></toast>"#));
-        assert!(!toast(None, "Mail", false).contains("<image"));
+        assert!(!toast("", None, "Mail", false, None).contains("<image"));
+    }
+
+    #[test]
+    fn a_ringing_phone_stays_on_the_screen_with_its_buttons() {
+        let answer = (Button { id: "answer", label: "Answer" }, r#"{"button":"answer"}"#.to_owned());
+        let decline = (Button { id: "decline", label: "Decline" }, r#"{"button":"decline"}"#.to_owned());
+        let xml = toast("", None, "Ada's phone", false, Some(&[answer, decline]));
+        assert!(xml.starts_with(r#"<toast launch="" scenario="incomingCall" useButtonStyle="true"><visual>"#));
+        let buttons = concat!(
+            r#"<actions><action content="Answer" arguments="{&quot;button&quot;:&quot;answer&quot;}" hint-buttonStyle="Success"/>"#,
+            r#"<action content="Decline" arguments="{&quot;button&quot;:&quot;decline&quot;}" hint-buttonStyle="Critical"/></actions>"#
+        );
+        assert!(xml.contains(buttons), "{xml}");
+        assert!(xml.contains(r#"loop="false""#));
+        // Without anything to press, Windows would not keep it on the screen.
+        assert!(toast("", None, "Ada's phone", false, Some(&[])).contains(r#"<action activationType="system" arguments="dismiss" content=""/>"#));
+        assert!(!toast("", None, "Mail", false, None).contains("scenario"));
+    }
+
+    #[test]
+    fn a_toast_is_launched_with_all_a_click_needs_and_not_too_much() {
+        let files: Vec<String> = (0..200).map(|number| format!(r"C:\Users\Ada\Downloads\photo {number}.jpg")).collect();
+        let launched = Launch {
+            key: "own/files/1".into(),
+            app: FILES.into(),
+            label: "Orither".into(),
+            title: "long ".repeat(100),
+            conversation: serde_json::to_string(&files).ok(),
+            showing: 7,
+            button: None,
+        }
+        .write();
+        assert!(launched.len() < 2500, "{}", launched.len());
+        let read: Launch = serde_json::from_str(&launched).unwrap();
+        assert_eq!((read.key.as_str(), read.title.chars().count()), ("own/files/1", LAUNCH_WORDS));
+        let named: Vec<String> = serde_json::from_str(&read.conversation.unwrap()).unwrap();
+        assert!(named.len() > 10 && named == files[..named.len()], "{}", named.len());
     }
 
     fn shown(key: &str, text: &str) -> Shown {

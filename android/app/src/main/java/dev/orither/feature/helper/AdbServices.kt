@@ -9,17 +9,22 @@ import java.net.NetworkInterface
 import java.net.Socket
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapMerge
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val DISCOVER_WITHIN_MS = 15_000L
 private const val PROBE_MS = 1_000
+private const val RESOLVE_EVERY_MS = 300L
 
 /**
  * Finds the ports of this phone's own Wireless debugging. adbd takes a new port each time, and
@@ -30,11 +35,14 @@ internal class AdbServices(context: Context) {
     private val nsd = context.getSystemService(NsdManager::class.java)
 
     /** The port of adbd's [type] service on this phone, or null when none answers in time. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Suppress("DEPRECATION") // NsdServiceInfo.host: its replacement needs Android 14.
     suspend fun find(type: String, within: Long = DISCOVER_WITHIN_MS): Int? = withTimeoutOrNull(within) {
         val own = ownAddresses()
         services(type)
-            .mapNotNull { resolve(it) }
+            // Turned off and on again, adbd has the same name and another port, and Android names it only once.
+            .flatMapMerge { found -> flow { while (true) { emit(resolve(found)); delay(RESOLVE_EVERY_MS) } } }
+            .filterNotNull()
             .firstOrNull { it.host?.hostAddress?.substringBefore('%') in own && answers(it.port) }
             ?.port
     }
@@ -75,7 +83,7 @@ internal class AdbServices(context: Context) {
     }
 
     /** An announcement can outlive the adbd that made it. */
-    private suspend fun answers(port: Int) = withContext(Dispatchers.IO) {
+    suspend fun answers(port: Int) = withContext(Dispatchers.IO) {
         runCatching { Socket().use { it.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), PROBE_MS) } }
             .isSuccess
     }

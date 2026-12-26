@@ -2,9 +2,8 @@ package dev.orither.ui
 
 import android.view.HapticFeedbackConstants
 import android.view.SurfaceView
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +13,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,7 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,8 +44,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.orither.R
 import dev.orither.feature.input.KeyCatcher
 import dev.orither.feature.input.RemoteInput
@@ -80,95 +79,120 @@ internal fun ComputerScreens(peerId: String, onClose: () -> Unit) {
     val catcher = remember(input) { KeyCatcher(view.context, input).apply { dismiss() } }
     var zooming by remember(trackpad) { mutableStateOf(false) }
     val typing = WindowInsets.isImeVisible
-    BackHandler(onBack = onClose)
-    LaunchedEffect(input) { input.stayOpen() }
-    LaunchedEffect(viewer) { viewer.open() }
+    StaysOpen(input)
+    LifecycleStartEffect(viewer) {
+        viewer.seen()
+        onStopOrDispose { viewer.unseen() }
+    }
     DisposableEffect(viewer) {
         input.onElsewhere = catcher::forget
         onDispose {
             input.releaseKeys()
-            catcher.dismiss()
             viewer.close()
         }
     }
+    // It said that it takes no input while it asks. It does as soon as somebody answered.
+    LaunchedEffect(viewer.waiting) { if (!viewer.waiting && input.problem != null) input.open(ask = false) }
     val touched = {
         if (viewer.problem != null) viewer.retry()
         if (input.problem != null) scope.launch { input.open(ask = true) }
     }
     val note = when {
-        peer?.online == false -> stringResource(R.string.remote_offline)
-        viewer.problem != null -> viewer.problem
+        peer?.online == false -> stringResource(R.string.tool_offline)
+        viewer.problem != null -> againAfter(viewer.problem)
         viewer.waiting -> stringResource(R.string.screens_waiting)
-        input.problem != null -> input.problem
+        input.problem != null -> whyNoInput(input.problem)
         !viewer.playing -> stringResource(R.string.screens_starting)
         else -> null
     }
 
-    Column(
+    val (width, height) = viewer.size ?: (16 to 9)
+    val shape = width.coerceAtLeast(1) / height.coerceAtLeast(1).toFloat()
+    val window = LocalConfiguration.current
+    val side = largerBesideBar(window.screenWidthDp.toFloat(), window.screenHeightDp.toFloat(), TOOL_BAR.value, shape)
+    WithoutBars(lowScreen(), buttons = true)
+    val zoom = {
+        zooming = !zooming
+        trackpad.zooming = zooming
+    }
+    val keyboard = { if (typing) catcher.dismiss() else catcher.summon() }
+    val picks: @Composable () -> Unit = {
+        viewer.screens.forEachIndexed { index, screen -> Pick(index, screen.name, chosen = index == viewer.shown) { viewer.show(index) } }
+    }
+    val several = viewer.screens.size > 1
+    ToolFrame(
+        side,
+        bar = {
+            if (side) {
+                SideBar(
+                    6.dp,
+                    onClose,
+                    middle = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { if (several) picks() } },
+                ) {
+                    IconToggle(stringResource(R.string.tool_zoom), R.drawable.ic_zoom, on = zooming, onClick = zoom)
+                    IconToggle(stringResource(R.string.screens_keyboard), R.drawable.ic_keyboard, on = typing, onClick = keyboard)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    CloseTool(onClose)
+                    if (several) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { picks() }
+                    } else {
+                        Text(peer?.device?.name.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Toggle(stringResource(R.string.tool_zoom), R.drawable.ic_zoom, on = zooming, onClick = zoom)
+                    Toggle(stringResource(R.string.screens_keyboard), R.drawable.ic_keyboard, on = typing, onClick = keyboard)
+                }
+            }
+        },
+        keys = { if (typing) Keys(input, side) },
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(MaterialTheme.colorScheme.page)
             .safeDrawingPadding()
             .padding(horizontal = 8.dp, vertical = 6.dp),
-        Arrangement.spacedBy(6.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            IconButton(onClose, Modifier.focusProperties { canFocus = false }) {
-                Glyph(R.drawable.ic_close, size = 22.dp)
-            }
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                Arrangement.spacedBy(6.dp),
-                Alignment.CenterVertically,
-            ) {
-                if (viewer.screens.size > 1) {
-                    viewer.screens.forEachIndexed { index, screen ->
-                        Pick(index, screen.name, chosen = index == viewer.shown) { viewer.show(index) }
-                    }
-                } else {
-                    Text(peer?.device?.name.orEmpty(), color = Palette.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                }
-            }
-            if (input.canZoom) {
-                Toggle(stringResource(R.string.remote_zoom), R.drawable.ic_zoom, on = zooming) {
-                    zooming = !zooming
-                    trackpad.zooming = zooming
-                }
-            }
-            Toggle(stringResource(R.string.screens_keyboard), R.drawable.ic_keyboard, on = typing) {
-                if (typing) catcher.dismiss() else catcher.summon()
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-            val (width, height) = viewer.size ?: (16 to 9)
+        Box(contentAlignment = Alignment.Center) {
             AndroidView(
                 factory = { context -> SurfaceView(context).apply { holder.addCallback(viewer) } },
-                modifier = Modifier.aspectRatio(width.coerceAtLeast(1) / height.coerceAtLeast(1).toFloat()),
+                modifier = Modifier.aspectRatio(shape),
             )
             AndroidView({ catcher }, Modifier.size(1.dp))
             note?.let {
-                Text(
-                    it,
-                    Modifier
-                        .padding(24.dp)
-                        .background(Palette.Surface.copy(alpha = 0.9f), Shapes.Card)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    color = Palette.Text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
+                Surface(Modifier.padding(24.dp).widthIn(max = 420.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.control, border = hairline()) {
+                    Text(it, Modifier.padding(horizontal = 20.dp, vertical = 16.dp), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                }
             }
+            val pad = stringResource(R.string.trackpad)
             // Above the picture, so that the surface never takes the touches.
             Box(
                 Modifier
                     .matchParentSize()
                     .trackpad(trackpad, touched)
-                    .semantics { contentDescription = "Trackpad" },
+                    .semantics { contentDescription = pad },
             )
         }
-        if (typing) Keys(input)
     }
 }
+
+/** What went wrong, and that a tap tries again. */
+@Composable
+internal fun againAfter(problem: String?) = "${withoutTap(problem.orEmpty())}\n\n${stringResource(R.string.tap_again)}"
+
+/** [problem] without what a tap does, which some of the computer's own words end with. */
+internal fun withoutTap(problem: String) = problem.replace(TAP, "")
+
+private val TAP = Regex("""\s*Tap to [^.]+\.$""")
+
+/** Why the computer takes no input, and that a tap tries again where that helps. */
+@Composable
+internal fun whyNoInput(problem: String?) = if (tapHelps(problem.orEmpty())) againAfter(problem) else problem.orEmpty()
+
+/**
+ * Whether a tap may undo [problem], which keeps the computer from taking input. The computer ends its
+ * sentence with it then. What is no sentence is the link's own word, such as "connection lost".
+ */
+internal fun tapHelps(problem: String) = TAP.containsMatchIn(problem) || !problem.endsWith(".")
 
 /** A screen's number, which shows that screen. */
 @Composable
@@ -177,18 +201,16 @@ private fun Pick(index: Int, name: String?, chosen: Boolean, onClick: () -> Unit
     Surface(
         onClick = onClick,
         modifier = Modifier
-            .height(40.dp)
-            .width(44.dp)
+            .size(48.dp)
             .focusProperties { canFocus = false }
             .semantics {
                 contentDescription = if (name != null) "$label, $name" else label
                 role = Role.Tab
                 selected = chosen
             },
-        shape = Shapes.Small,
-        color = if (chosen) Palette.Accent else Palette.Surface,
-        contentColor = if (chosen) Palette.OnAccent else Palette.Text,
-        border = BorderStroke(1.dp, Palette.Border),
+        shape = MaterialTheme.shapes.large,
+        color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.control,
+        border = hairline(lit = chosen),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text("${index + 1}", style = MaterialTheme.typography.labelLarge)

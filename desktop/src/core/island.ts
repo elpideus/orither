@@ -10,6 +10,8 @@ export interface Activity {
   /** From 0 to 1, for something under way. */
   progress?: number;
   action?: { label: string; run: () => void };
+  /** Ends what is under way. Until that is over it cannot be put aside. */
+  cancel?: () => void;
   /** How long it stays, in milliseconds. Until dismissed if left out. */
   lasts?: number;
   tone?: "problem";

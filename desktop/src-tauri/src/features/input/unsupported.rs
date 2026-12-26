@@ -35,6 +35,9 @@ pub fn zoom_step() -> f64 {
     1.2
 }
 
+/// What a pinch zooms here.
+pub const PINCH_ZOOMS: &str = "screen";
+
 pub fn smooth_zoom() -> bool {
     false
 }

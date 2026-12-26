@@ -1,0 +1,37 @@
+/* The choice between the two WhatsApps, in Settings. */
+
+.wa-option {
+  width: 100%;
+  text-align: left;
+  transition: background-color var(--fast) ease;
+}
+
+.wa-option:disabled {
+  opacity: 0.5;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wa-option:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+.wa-radio {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  transition:
+    border-color var(--fast) ease,
+    box-shadow 200ms var(--ease-out);
+}
+
+.wa-option[aria-checked="true"] .wa-radio {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 9px var(--accent);
+}
+
+.settings-options.wa-own {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}

@@ -1,54 +1,97 @@
-import { AppWindow, LayoutGrid } from "lucide-react";
-import { useMemo, useState } from "react";
+import { LayoutGrid } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 
 import type { Feature } from "../../core/feature";
-import { Empty, Loaded, Search, Toggle } from "../../ui/kit";
-import { Icon, launch, useApps, useIntegrated } from "./shared";
+import { usePhone } from "../../core/link";
+import { OffNotice, OffPage, useOff } from "../../ui/Access";
+import { Empty, Loaded, Notice, PageHead, Search, Segmented } from "../../ui/kit";
+import { index, query, rank } from "../search/rank";
+import { AppTile } from "./AppTile";
+import { launch, useApps, useIntegrated, useMostUsed } from "./shared";
+import { names } from "../files/sort";
 import "./apps.css";
 
-function Page() {
-  const apps = useApps();
-  const [integrated, setIntegrated] = useIntegrated();
-  const [search, setSearch] = useState("");
-  const shown = useMemo(() => {
-    const words = search.trim().toLowerCase();
-    return apps.data?.filter(({ label }) => label.toLowerCase().includes(words));
-  }, [apps.data, search]);
+/** Moves between tiles as they lie on the page, up and down included. */
+function moveInGrid(event: React.KeyboardEvent<HTMLElement>) {
+  const tiles = [...event.currentTarget.querySelectorAll<HTMLElement>(".app-tile")];
+  const at = tiles.indexOf(document.activeElement as HTMLElement);
+  if (at < 0) return;
+  const top = tiles[0].offsetTop;
+  const across = Math.max(1, tiles.findIndex((tile) => tile.offsetTop > top));
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: across, ArrowUp: -across }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  tiles[Math.min(Math.max(at + step, 0), tiles.length - 1)].focus();
+}
 
-  return (
-    <section className="pane apps-page">
-      <div className="pane-head apps-head">
-        <div className="apps-search">
-          <Search value={search} onChange={setSearch} placeholder={apps.data ? `Search ${apps.data.length} apps` : "Search apps"} autoFocus />
-        </div>
-        <span className="spacer" />
-        <label className="apps-mode">
-          <AppWindow size={17} />
-          <span>
-            <strong>Integrated Mode</strong>
-            <span className="dim">{integrated ? "Apps open in windows here" : "Apps open on the phone"}</span>
-          </span>
-          <Toggle on={integrated} label="Integrated Mode" onChange={setIntegrated} />
-        </label>
+function Page() {
+  const phone = usePhone();
+  const apps = useApps();
+  const off = useOff("apps");
+  const windows = useOff("app-windows");
+  const [integrated, setIntegrated] = useIntegrated();
+  const [order, setOrder] = useState<"name" | "used">("name");
+  const [search, setSearch] = useState("");
+  const most = useMostUsed(apps.data);
+  const page = useRef<HTMLDivElement>(null);
+  const indexed = useMemo(() => {
+    const sorted = order === "used" ? most : [...(apps.data ?? [])].sort((a, b) => names.compare(a.label, b.label));
+    return sorted.map((app, at) => ({ item: app, indexed: index({ title: app.label }), worth: -at }));
+  }, [apps.data, most, order]);
+  const shown = useMemo(() => (search.trim() ? rank(query(search), indexed, 400) : indexed).map(({ item }) => item), [indexed, search]);
+
+  if (off && !apps.data) {
+    return (
+      <div className="page">
+        <PageHead title="Apps" />
+        <OffPage access={off} />
       </div>
-      <Loaded remote={apps} icon={LayoutGrid}>
+    );
+  }
+  return (
+    <div className="page" ref={page}>
+      <PageHead title="Apps">
+        <div className="apps-search" onKeyDown={(event) => event.key === "Enter" && shown[0] && void launch(shown[0], integrated)}>
+          <Search value={search} onChange={setSearch} placeholder="Search" autoFocus />
+        </div>
+        <Segmented
+          label="Order"
+          value={order}
+          options={[
+            { value: "name", label: "A to Z" },
+            { value: "used", label: "Most used" },
+          ]}
+          onChange={setOrder}
+        />
+        <Segmented
+          label="Open apps"
+          value={integrated ? "here" : "phone"}
+          options={[
+            { value: "here", label: "In windows here" },
+            { value: "phone", label: "On the phone" },
+          ]}
+          onChange={(where) => setIntegrated(where === "here")}
+        />
+      </PageHead>
+      {windows && integrated && <OffNotice access={windows} />}
+      {apps.away && apps.data && <Notice>{phone?.device.name} is not connected. Its apps open again as soon as it is back.</Notice>}
+      <Loaded remote={apps} shape="tiles">
         {() =>
-          shown?.length ? (
-            <div className="apps-grid">
-              {shown.map((app) => (
-                <button key={app.package} className="apps-item" onClick={() => void launch(app, integrated)}>
-                  <Icon app={app} size={56} />
-                  <span>{app.label}</span>
-                </button>
-              ))}
+          shown.length ? (
+            <div className="page-body">
+              <div className="apps-grid fills" data-away={apps.away} onKeyDown={moveInGrid}>
+                {shown.map((app) => (
+                  <AppTile key={app.package} app={app} />
+                ))}
+              </div>
             </div>
           ) : (
-            <Empty icon={LayoutGrid} title={`No app called “${search.trim()}”`} />
+            <Empty title={search.trim() ? `No app called “${search.trim()}”` : "No apps on this phone"} />
           )
         }
       </Loaded>
-    </section>
+    </div>
   );
 }
 
-export const apps: Feature = { id: "apps", title: "Apps", icon: LayoutGrid, Page };
+export const apps: Feature = { id: "apps", title: "Apps", icon: LayoutGrid, Page, tab: true };

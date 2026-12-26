@@ -1,5 +1,6 @@
 package dev.orither.feature
 
+import dev.orither.feature.access.What
 import dev.orither.link.LinkStream
 import dev.orither.link.Peer
 import kotlinx.serialization.json.JsonElement
@@ -31,11 +32,17 @@ interface Feature {
 
     fun disconnected(peer: String) {}
 
+    /** A computer is no longer linked. */
+    fun unlinked(peer: String) {}
+
     /** The way to reach [peer] changed. [route] is one of local, nearby, internet, relay. */
     fun route(peer: String, route: String) {}
 
-    /** The user just allowed something on the phone, maybe this feature's [access]. */
+    /** The user may just have allowed something, maybe this feature's [access]: also each time they come back to Orither. */
     fun allowed() {}
+
+    /** The person turned [what] off: whatever of it this feature still runs has to end. Streams end by themselves. */
+    fun turnedOff(what: What) {}
 }
 
 /** A feature used to check that the link works end to end. */

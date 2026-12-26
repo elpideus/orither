@@ -1,7 +1,7 @@
 {
   "name": "orither-desktop",
   "private": true,
-  "version": "0.6.5",
+  "version": "0.7.0",
   "type": "module",
   "packageManager": "pnpm@12.20.0",
   "scripts": {
@@ -14,8 +14,11 @@
     "@tauri-apps/api": "2.12.4",
     "@tauri-apps/plugin-autostart": "^2.7.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",
+    "emojibase-data": "^18.0.0",
+    "libphonenumber-js": "1.13.19",
     "lucide-react": "1.66.0",
     "motion": "14.9.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "uqr": "0.1.3"

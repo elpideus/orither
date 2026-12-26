@@ -9,10 +9,12 @@ export interface Feature {
   id: string;
   title: string;
   icon: LucideIcon;
-  /** A page of its own, reached from the tabs at the top. */
+  /** A page of its own, reached from the sidebar. */
   Page?: ComponentType;
-  /** Whether the tab bar shows it. Pages without a tab are reached from elsewhere. */
+  /** Whether the sidebar lists it. Pages it does not list are reached from elsewhere. */
   tab?: boolean;
+  /** How many things wait to be read, shown at the end of its row in the sidebar. */
+  useCount?: () => number;
   /** Stays mounted while the window is open, for listeners and floating UI. */
   Ambient?: ComponentType;
 }

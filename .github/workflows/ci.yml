@@ -33,12 +33,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # What Tauri builds against on Linux, D-Bus for BlueZ, and GStreamer for the monitor and screens.
+      # A test of the notifications starts a bus of its own with dbus-daemon.
       - name: System libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev libdbus-1-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev dbus
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -85,10 +86,10 @@ jobs:
         run: pnpm test
 
       - name: Clippy
-        run: cargo clippy -p orither-link -p orither-viewer -p orither-desktop --all-targets --locked
+        run: cargo clippy -p orither-link -p orither-viewer -p orither-monitor -p orither-camera -p orither-desktop --all-targets --locked
 
       - name: Rust tests
-        run: cargo test -p orither-link -p orither-viewer -p orither-desktop --locked
+        run: cargo test -p orither-link -p orither-viewer -p orither-monitor -p orither-camera -p orither-desktop --locked
 
       # The helper behind Orither's own WhatsApp client, a workspace of its own.
       - name: WhatsApp's helper
@@ -138,16 +139,24 @@ jobs:
         run: pnpm build
 
       - name: Clippy
-        run: cargo clippy -p orither-link -p orither-viewer -p orither-desktop --all-targets --locked
+        run: cargo clippy -p orither-link -p orither-viewer -p orither-monitor -p orither-camera -p orither-desktop --all-targets --locked
 
       - name: Rust tests
-        run: cargo test -p orither-link -p orither-viewer -p orither-desktop --locked
+        run: cargo test -p orither-link -p orither-viewer -p orither-monitor -p orither-camera -p orither-desktop --locked
 
-      # The helper behind Orither's own WhatsApp client, a workspace of its own.
+      # The helper behind Orither's own WhatsApp client, a workspace of its own, built as the
+      # release builds it: with the Visual C++ runtime in itself.
       - name: WhatsApp's helper
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: |
           cargo clippy --manifest-path helpers/whatsapp/Cargo.toml --locked
           cargo run --quiet --manifest-path helpers/whatsapp/Cargo.toml --locked -- --version
+
+      - name: Nothing needs a runtime Windows lacks
+        run: |
+          cargo build -p orither-desktop --locked
+          node scripts/check-windows-imports.mjs target/debug/orither.exe helpers/whatsapp/target/debug/orither-whatsapp.exe
 
   android:
     name: Android
@@ -188,4 +197,4 @@ jobs:
 
       - name: Build
         working-directory: android
-        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:assembleFullDebug :app:testFullDebugUnitTest :app:testBasicDebugUnitTest

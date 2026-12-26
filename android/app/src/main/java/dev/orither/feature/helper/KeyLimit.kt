@@ -15,6 +15,8 @@ import androidx.core.content.edit
 import dev.orither.MainActivity
 import dev.orither.R
 import dev.orither.engine.DEFAULT_KEY_TIMEOUT_MS
+import dev.orither.feature.cancelApart
+import dev.orither.feature.notifyApart
 
 private const val TAG = "Orither"
 private const val TIMEOUT = "adb_allowed_connection_time"
@@ -33,8 +35,9 @@ private const val RESET = "reset"
  * Once the app may write secure settings, it turns that limit off, after telling the person once
  * with a notification, or on the app's own screen if they get none. "Keep the 7-day limit" undoes
  * it. It only ever undoes its own change, and leaves the limit alone once the person changes it.
+ * Once nothing needs it off any more, by [wanted], it goes back too ([release]).
  */
-internal class KeyLimit(private val context: Context) {
+internal class KeyLimit(private val context: Context, private val wanted: () -> Boolean = { true }) {
     private val resolver = context.contentResolver
     private val memory = context.getSharedPreferences("key-limit", Context.MODE_PRIVATE)
 
@@ -58,8 +61,8 @@ internal class KeyLimit(private val context: Context) {
 
     @Synchronized
     fun apply() {
-        if (!granted() || memory.getBoolean(DECLINED, false)) return
-        if (global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) == "0") return resetByAndroid()
+        if (!granted() || !wanted() || memory.getBoolean(DECLINED, false)) return
+        if (DebuggingSwitches(context).developer() == "0") return resetByAndroid()
         if (!memory.getBoolean(TOLD, false)) {
             if (!notify()) return
             memory.edit { putBoolean(TOLD, true) }
@@ -82,7 +85,18 @@ internal class KeyLimit(private val context: Context) {
     @Synchronized
     fun keep() {
         memory.edit { putBoolean(DECLINED, true) }
-        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        putBack()
+    }
+
+    /** Puts the limit back because nothing needs it off now. The next computer turns it off again, and the person hears of it again. */
+    @Synchronized
+    fun release() {
+        putBack()
+        memory.edit { remove(TOLD).remove(RESET).remove(PREVIOUS) }
+    }
+
+    private fun putBack() {
+        context.getSystemService(NotificationManager::class.java).cancelApart(NOTIFICATION)
         if (!memory.getBoolean(OURS, false)) return
         val current = runCatching { Settings.Global.getString(resolver, TIMEOUT) }.getOrNull()
         if (current == null || current == "0") {
@@ -116,11 +130,8 @@ internal class KeyLimit(private val context: Context) {
             .setContentIntent(open)
             .setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.limit_keep), keep).build())
-            .build()
-        return runCatching { notifications.notify(NOTIFICATION, notice) }.isSuccess
+        return runCatching { notifications.notifyApart(NOTIFICATION, notice) }.isSuccess
     }
-
-    private fun global(name: String) = runCatching { Settings.Global.getString(resolver, name) }.getOrNull().orEmpty()
 }
 
 /** "Keep the 7-day limit" on the notice. */

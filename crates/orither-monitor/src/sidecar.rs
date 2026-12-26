@@ -12,7 +12,6 @@
 //! The PipeWire connection the portal opened is handed down as an inherited descriptor.
 
 use std::{
-    cell::Cell,
     env,
     io::{self, BufReader, BufWriter, Read, Write},
     os::{
@@ -28,8 +27,9 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail};
 
 use crate::{
-    capture::{Encoder, Frame},
-    session::{self, Control, Picture, Video},
+    capture::Encoder,
+    session,
+    video::{Control, Frame, Picture, Video},
 };
 
 pub const NAME: &str = "orither-capture";
@@ -358,19 +358,7 @@ pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
         }
         // Orither closed its end: the helper is done.
     });
-    let ended = Cell::new(false);
-    session::pump(
-        capture,
-        || match controls.try_recv() {
-            Ok(control) => Some(control),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                ended.set(true);
-                None
-            }
-        },
-        |frame| !ended.get() && write_record(&mut out, &Record::Frame(frame)).and_then(|()| out.flush()).is_ok(),
-    );
+    session::pump(capture, || controls.try_recv(), |frame| write_record(&mut out, &Record::Frame(frame)).and_then(|()| out.flush()).is_ok());
     Ok(())
 }
 

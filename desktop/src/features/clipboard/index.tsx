@@ -1,10 +1,19 @@
-import { ClipboardList, File, Laptop, Smartphone } from "lucide-react";
+import { ClipboardList, Copy, ListX, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import type { Feature } from "../../core/feature";
-import { call, useCall, useNotice } from "../../core/link";
-import { CopyButton, Empty, Loaded, Toggle, when } from "../../ui/kit";
+import { announce } from "../../core/island";
+import { call, useHere, useNotice } from "../../core/link";
+import { listed } from "../../core/motion";
+import { OffNotice, useOff } from "../../ui/Access";
+import { linkEntries } from "../../ui/anywhere";
+import { Button, CopyButton, Empty, Loaded, PageHead, Toggle, when } from "../../ui/kit";
+import { menuOf, type Entry } from "../../ui/Menu";
+import { sendFiles } from "../files/send";
 import "./clipboard.css";
+
+/** Long enough to read why, and to send them instead. */
+const TOO_LARGE_LASTS = 12_000;
 
 interface Clip {
   id: number;
@@ -19,67 +28,90 @@ interface State {
   history: Clip[];
 }
 
-function useClipboard() {
-  const state = useCall<State>("clipboard", "state");
+/** What was copied on either side. The computer keeps it, so it shows with the phone away too. */
+export function useClipboard() {
+  const state = useHere<State>("clipboard", "state");
   useNotice("clipboard", "changed", state.reload);
-  return state;
+  const share = (on: boolean) => void call("clipboard", "enable", { on }).then(state.reload);
+  return { state, share };
 }
 
+/** Takes one out of the list, or all of them. What is on the clipboards stays there. */
+const forget = (id?: number) => void call("clipboard", "forget", { id });
 
-function Item({ clip }: { clip: Clip }) {
-  const From = clip.from === "phone" ? Smartphone : Laptop;
-  return (
-    <motion.li className="clipboard-item" layout initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
-      <From size={16} className="dim" />
-      {clip.text !== null ? (
-        <p className="selectable">{clip.text}</p>
-      ) : (
-        <p>
-          {clip.files.map((file) => (
-            <span className="clipboard-file" key={file}>
-              <File size={14} />
-              {file}
-            </span>
-          ))}
-        </p>
-      )}
-      <time className="dim">{when(clip.time)}</time>
-      {clip.text !== null && <CopyButton text={clip.text} />}
-    </motion.li>
-  );
+const ADDRESS = /^https?:\/\/\S+$/;
+
+function clipEntries({ id, text }: Clip): Entry[] {
+  const address = text?.trim() ?? "";
+  return [
+    text !== null && { icon: Copy, label: "Copy", run: () => void call("clipboard", "copy", { text }) },
+    ...(ADDRESS.test(address) ? linkEntries(address).slice(0, 1) : []),
+    "line",
+    { icon: X, label: "Remove from the list", run: () => forget(id) },
+    { icon: ListX, label: "Clear the list", run: () => forget() },
+  ];
 }
 
 function Page() {
-  const state = useClipboard();
+  const { state, share } = useClipboard();
+  const off = useOff("clipboard");
   return (
-    <section className="pane clipboard-page">
-    <Loaded remote={state} icon={ClipboardList}>
-      {({ enabled, history }) => (
-        <>
-          <div className="pane-head">
-            <h2>Clipboard</h2>
-            <span className="spacer" />
-            <span className="dim">{enabled ? "Copied on one, ready to paste on the other" : "Kept apart"}</span>
-            <Toggle on={enabled} label="Share the clipboard" onChange={(on) => void call("clipboard", "enable", { on }).then(state.reload)} />
-          </div>
-          {history.length === 0 ? (
-            <Empty icon={ClipboardList} title="Nothing copied yet">
-              <p>Copy text or files on either device, and they are ready to paste on the other.</p>
+    <div className="page">
+      <PageHead title="Clipboard">
+        {state.data && (
+          <>
+            {state.data.history.length > 0 && (
+              <Button kind="quiet" onClick={() => forget()}>
+                Clear
+              </Button>
+            )}
+            <span className="dim">Share with the phone</span>
+            <Toggle on={state.data.enabled} label="Share the clipboard with the phone" onChange={share} />
+          </>
+        )}
+      </PageHead>
+      {off && <OffNotice access={off} />}
+      <Loaded remote={state}>
+        {({ enabled, history }) =>
+          history.length === 0 ? (
+            <Empty title={enabled ? "Nothing copied yet" : "The clipboard is not shared"}>
+              <p>{enabled ? "Copy text or files on either device, and paste them on the other." : "Turn it on to copy on one device and paste on the other."}</p>
             </Empty>
           ) : (
-            <ul className="clipboard-list">
-              <AnimatePresence initial={false}>
-                {history.map((clip) => (
-                  <Item key={clip.id} clip={clip} />
+            <ul className="page-body clips">
+              <AnimatePresence initial={false} mode="popLayout">
+                {history.map((clip, at) => (
+                  <motion.li key={clip.id} {...listed(at)} className="clip" {...menuOf("Copied", () => clipEntries(clip))}>
+                    <p dir="auto" className="selectable">{clip.text ?? clip.files.join(", ")}</p>
+                    <span className="clip-from">
+                      {clip.from === "phone" ? "From the phone" : "From this computer"}, <time className="num">{when(clip.time)}</time>
+                    </span>
+                    {clip.text !== null && <CopyButton text={clip.text} kind="quiet" />}
+                  </motion.li>
                 ))}
               </AnimatePresence>
             </ul>
-          )}
-        </>
-      )}
-    </Loaded>
-    </section>
+          )
+        }
+      </Loaded>
+    </div>
   );
 }
 
-export const clipboard: Feature = { id: "clipboard", title: "Clipboard", icon: ClipboardList, Page, tab: true };
+/** Says that copied files stayed where they were, and how they get across. */
+function Ambient() {
+  useNotice<{ from: Clip["from"] }>("clipboard", "too-large", ({ from }) => {
+    const here = from === "computer";
+    announce({
+      id: "too-large",
+      icon: ClipboardList,
+      title: here ? "Too large to paste on the phone" : "Too large to paste here",
+      detail: `Files are copied across up to 256 MB. ${here ? "Send these instead." : "On the phone, share these and choose “Send to computer”."}`,
+      action: here ? { label: "Send files", run: () => void sendFiles().catch(() => {}) } : undefined,
+      lasts: TOO_LARGE_LASTS,
+    });
+  });
+  return null;
+}
+
+export const clipboard: Feature = { id: "clipboard", title: "Clipboard", icon: ClipboardList, Page, Ambient, tab: true };

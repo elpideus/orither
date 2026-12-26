@@ -6,7 +6,7 @@
 
 adaptive
 
-The desktop app is a Tauri window (React UI) that should feel at home on the Linux desktop it runs on; the phone app is native Android (Jetpack Compose).
+The desktop app is a Tauri window (React UI) that should feel at home on the Linux or Windows desktop it runs on; the phone app is native Android (Jetpack Compose).
 
 ## Users
 
@@ -15,6 +15,8 @@ One person and their own phones. They link one or more of their phones (for exam
 ## Product Purpose
 
 Orither puts the phone on the computer: messages, WhatsApp, notifications, calls, apps, screen, photos, files, clipboard, and the phone's microphone, speaker and camera, at home or across the world. It is an open source alternative to Phone Link and KDE Connect. Success is that the person stops reaching for the phone while at the computer.
+
+Later, not yet: computers linked with each other (a laptop as a second screen, or to control the main computer from bed, and one day to play on it from afar), and phones with each other. What is built until then keeps that possible, see [docs/architecture.md](docs/architecture.md#computers-with-computers-phones-with-phones).
 
 ## Positioning
 
@@ -28,7 +30,8 @@ Most used, in order: apps in Integrated Mode, WhatsApp, calls and notifications,
 
 ## Capabilities and Constraints
 
-- Linking by QR code or 8-character code; several phones per computer.
+- Linking over a USB cable, once, which also installs the phone's app and turns everything on. There is no other way to link, and phones linked before stay linked. Several phones per computer.
+- One search for the phone's apps, people, chats, settings and actions (Ctrl+K, or typing on Home).
 - Features: SMS (read, one-time codes), WhatsApp Web by default (WhatsApp's own site inside Orither, styled only with a CSS user style sheet; never scripted), or, opt-in after a ban-risk warning and a tick box, Orither's own WhatsApp client (a linked device through the `orither-whatsapp` helper, chats drawn in Orither's own UI; WhatsApp Web never starts while it is on), notifications (click opens the app in a window), calls (answer and place cellular and app calls, audio through the computer as a Bluetooth hands-free device), apps and Integrated Mode, Send to computer, screen mirroring and control, gallery, files, clipboard sync, phone microphone/speaker/camera as computer devices, phone as trackpad and keyboard for the computer.
 - A helper (engine) runs on the phone as the shell user; it needs a USB connection with USB debugging once, and is restarted over Wi-Fi after phone restarts.
 - Linux (KDE Plasma first) is the tested desktop; Windows is configured but untested.
@@ -37,9 +40,9 @@ Most used, in order: apps in Integrated Mode, WhatsApp, calls and notifications,
 ## Brand Commitments
 
 - Name: Orither. Mark: a ring with a smaller device in orbit (`desktop/src/ui/Logo.tsx`).
-- Colours follow the desktop fully: surfaces, text and accent come from the desktop theme (KDE `kdeglobals`, else the XDG portal), light or dark. When nothing is known, fall back to a neutral dark palette close to Breeze Dark (window #171717, view #1c1c1c, button #252525, text #ebebeb, dim #a0a0a0) with a green accent.
+- Colours follow the desktop fully: surfaces, text and accent come from the desktop theme (KDE's scheme, named GTK colours, the GTK theme, the XDG portal, or Windows' settings), light or dark, and change with it. The accent, dim text and edges are moved only as far as it takes to read them. When nothing is known, Orither's own neutral greys (#171717 is the darkest) and the icon's green, dark or light (DESIGN.md).
 - The phone app mirrors the desktop's language.
-- Voice: plain, short, second person, no hype, no exclamation marks.
+- Voice: plain, short, second person, no hype, no exclamation marks. DESIGN.md has the words to use and to avoid.
 
 ## Evidence on Hand
 
@@ -49,11 +52,11 @@ Most used, in order: apps in Integrated Mode, WhatsApp, calls and notifications,
 ## Product Principles
 
 1. The computer is where the phone's things open, not a remote control for the phone.
-2. Fast in, fast out: the frequent jobs (open an app, answer, copy a code) take one click from wherever the window opens.
+2. Fast in, fast out: the frequent jobs (open an app, answer, copy a code) take one click, or three letters and Enter, from wherever the window opens.
 3. Belongs to the desktop: native colours, native behaviour, nothing that looks like a website inside a window.
 4. Private by construction: say plainly what each permission enables, and never surprise the person.
 5. One phone in focus at a time, every phone reachable in one move.
 
 ## Accessibility & Inclusion
 
-Keyboard reachable throughout, reduced motion honoured, contrast at least 4.5:1 for text in both light and dark desktop themes.
+Keyboard reachable throughout, reduced motion honoured, contrast at least 4.5:1 for text and 3:1 for the edges of controls with any desktop colours, light or dark, and usable with text at 150%.

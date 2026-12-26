@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- From Android 13 on, the service cannot read the screen at all. -->
+    <string name="accessibility_description">With this on, the computers you linked can touch this phone\'s screen, type on it, press Back and Home, open its apps, and turn on its microphone and camera once you allow each.\n\nThis doesn\'t let Orither read your screen or what you type.\n\nYou can switch each of these off in Orither, under “What your computer can use”.</string>
+</resources>

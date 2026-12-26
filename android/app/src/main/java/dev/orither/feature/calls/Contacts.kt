@@ -1,8 +1,11 @@
 package dev.orither.feature.calls
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -13,6 +16,11 @@ import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.PhoneLookup
 import androidx.core.graphics.scale
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.serialization.Serializable
 
 private const val ITEM = "vnd.android.cursor.item/"
@@ -96,10 +104,37 @@ internal fun recentType(type: Int): String = when (type) {
     else -> "incoming"
 }
 
+/** A sync touches many contacts, one by one. Nothing is told before it paused this long… */
+private const val SETTLES_WITHIN_MS = 1_000L
+
+/** …and then not again for this long. */
+private const val TOLD_EVERY_MS = 4_000L
+
+/** Runs [tell] after changes, however many there are, a few seconds apart, and always after the last of them. */
+internal suspend fun Flow<Unit>.tellNowAndThen(tell: () -> Unit) = conflate().collect {
+    delay(SETTLES_WITHIN_MS)
+    tell()
+    delay(TOLD_EVERY_MS)
+}
+
 /** The phone's contacts and call history, as a dialer on the computer needs them. */
 internal class Contacts(private val context: Context) {
     private val resolver get() = context.contentResolver
     private val packages get() = context.packageManager
+
+    fun mayRead() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    /** Each change to the contacts, whoever makes it. Only for as long as [mayRead]. */
+    fun changes(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+        }
+        // The permission may have gone since.
+        runCatching { resolver.registerContentObserver(ContactsContract.AUTHORITY_URI, true, observer) }
+        awaitClose { resolver.unregisterContentObserver(observer) }
+    }
 
     /** Contacts with a number or an app's call, sorted by name. */
     fun find(query: String?, limit: Int): List<Contact> {

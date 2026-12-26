@@ -1,286 +1,278 @@
-//! Introducing two devices that have never met.
+//! Introducing two devices that have never met, over the cable between them.
 //!
-//! The invite token is everything both sides share, so both derive a throwaway
-//! endpoint from it: the host listens as that endpoint and the joiner dials it.
-//! Over that channel, each device hands over its permanent identity. Nothing
-//! but the token is needed, so pairing works across networks exactly like it
-//! does on a LAN, and a short typed code and a QR code are the same flow.
+//! The computer makes a key for the phone at the other end of its cable, and setup hands it to
+//! that phone by adb. Each side then proves to the other that it holds the key. On a cable both
+//! use their permanent identity from the first byte, so a proof can only be about the device
+//! that gives it, and is of no use to anybody who sees it.
 //!
 //! The order of saving matters: the host saves before it replies and the joiner
 //! saves before it hangs up. Each side starts dialing only after the other has
 //! saved, so neither can be refused as a stranger during the handover.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, fmt, sync::Arc, time::Duration};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
-use argon2::{Algorithm, Argon2, Params, Version};
-use iroh::{Endpoint, EndpointId, SecretKey, endpoint::presets};
-use iroh_mdns_address_lookup::MdnsAddressLookup;
+use anyhow::{Context, Result, bail, ensure};
+use iroh::{
+    Endpoint, EndpointAddr, TransportAddr,
+    endpoint::{Connection, ConnectionError, SendStream, VarInt},
+};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use tokio::{
-    sync::oneshot,
-    time::{sleep, timeout},
-};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::{
     frame,
+    nearby::Nearby,
+    place::Place,
     store::{Device, PeerId},
 };
 
-const ALPN: &[u8] = b"orither/pair/1";
-const SALT: &[u8] = b"orither-pairing-v1";
-const CODE_ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const CODE_LEN: usize = 8;
-const QR_LEN: usize = 26;
-const URI_PREFIX: &str = "orither://pair/";
+pub(crate) const ALPN: &[u8] = b"orither/pair/2";
+const CONTEXT: &str = "orither 2026-12-25 linking over a cable";
+const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/// 130 bits, so nobody has to count guesses.
+const KEY_LEN: usize = 26;
 
-const INVITE_LIFETIME: Duration = Duration::from_secs(300);
-const JOIN_LIFETIME: Duration = Duration::from_secs(45);
-/// How long one dial may take before the joiner looks the host up again.
-const ATTEMPT_WITHIN: Duration = Duration::from_secs(10);
+/// How long a phone looks for the computer whose key it was given.
+const JOIN_WITHIN: Duration = Duration::from_secs(30);
+/// How long a joiner may take over its part, so that one that went quiet holds up nobody.
+const EXCHANGE_WITHIN: Duration = Duration::from_secs(10);
+/// A cable answers in milliseconds, or was pulled out.
+const ATTEMPT_WITHIN: Duration = Duration::from_secs(5);
+/// How long a joiner that was turned down waits for another computer. Then it says so, and the
+/// setup that gave it the key makes another.
+const OTHERS_WITHIN: Duration = Duration::from_secs(2);
+/// How often a joiner looks for a computer that was plugged in meanwhile.
+const CABLE_CHECK: Duration = Duration::from_millis(250);
+/// What a joiner hangs up with once it has saved the host.
+pub(crate) const PAIRED: &[u8] = b"paired";
+/// What a host hangs up with that turned the joiner down.
+const WRONG_KEY: VarInt = VarInt::from_u32(1);
+const NO_KEY: VarInt = VarInt::from_u32(2);
 
-const MAX_ATTEMPTS: usize = 5;
+pub(crate) type Mac = [u8; 32];
 
-/// One pairing invitation, shown as both a short code and a QR code.
-#[derive(Clone, Debug, Serialize)]
-pub struct Invite {
-    /// Short and typeable, for example `K7QM-2XPD`.
-    pub code: String,
-    /// Longer, unguessable, and encoded in the QR code.
-    pub uri: String,
-    pub expires_in_secs: u64,
-}
-
-impl Invite {
-    pub(crate) fn tokens(&self) -> [String; 2] {
-        [normalize(&self.code), normalize(&self.uri)]
-    }
-
-    pub(crate) fn generate() -> Self {
-        let code = random_token(CODE_LEN);
-        Self {
-            code: format!("{}-{}", &code[..CODE_LEN / 2], &code[CODE_LEN / 2..]),
-            uri: format!("{URI_PREFIX}{}", random_token(QR_LEN)),
-            expires_in_secs: INVITE_LIFETIME.as_secs(),
-        }
-    }
-}
-
-fn random_token(len: usize) -> String {
+/// Another key each time, as setup hands it to the phone.
+pub(crate) fn random_key() -> String {
     let mut rng = rand::rng();
-    (0..len).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect()
+    (0..KEY_LEN).map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char).collect()
 }
 
-/// Reduces what a person typed or a camera read to its canonical form.
-fn normalize(input: &str) -> String {
-    input
-        .trim()
-        .trim_start_matches(URI_PREFIX)
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| match c.to_ascii_uppercase() {
-            'O' => '0',
-            'I' | 'L' => '1',
-            'U' => 'V',
-            other => other,
-        })
-        .collect()
-}
-
-struct Keys {
-    endpoint: SecretKey,
-    mac: [u8; 32],
-}
-
-/// Stretches the token so that a short code resists guessing for its lifetime.
-fn derive(token: &str) -> Result<Keys> {
-    let params = Params::new(8 * 1024, 3, 1, Some(64)).map_err(|err| anyhow!("{err}"))?;
-    let mut output = [0u8; 64];
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(token.as_bytes(), SALT, &mut output)
-        .map_err(|err| anyhow!("{err}"))?;
-    let (endpoint, mac) = output.split_at(32);
-    Ok(Keys {
-        endpoint: SecretKey::from_bytes(endpoint.try_into()?),
-        mac: mac.try_into()?,
-    })
+/// What the proofs are made with.
+pub(crate) fn mac_of(key: &str) -> Mac {
+    blake3::derive_key(CONTEXT, key.as_bytes())
 }
 
 #[derive(Serialize, Deserialize)]
-struct Introduction {
-    id: PeerId,
-    device: Device,
+pub(crate) struct Introduction {
+    pub id: PeerId,
+    pub device: Device,
     proof: String,
+    /// Where the device is. Only the host says so here, in answer to a proof: the first
+    /// session needs it, before either has told the other.
+    #[serde(default, skip_serializing_if = "Place::is_empty")]
+    pub at: Place,
 }
 
-/// Binding the identity to the token stops anyone who only saw the throwaway
-/// endpoint id from introducing themselves.
-fn proof(mac: &[u8; 32], id: &PeerId) -> blake3::Hash {
+impl Introduction {
+    pub(crate) fn new(id: PeerId, device: &Device, mac: &Mac) -> Self {
+        Self { id, device: device.clone(), proof: proof(mac, &id).to_hex().to_string(), at: Place::default() }
+    }
+
+    pub(crate) fn proves(&self, mac: &Mac) -> bool {
+        blake3::Hash::from_hex(&self.proof).is_ok_and(|given| given == proof(mac, &self.id))
+    }
+}
+
+/// Bound to who gives it, so that what one device said is no proof for another.
+fn proof(mac: &Mac, id: &PeerId) -> blake3::Hash {
     blake3::keyed_hash(mac, id.as_bytes())
 }
 
-fn check(mac: &[u8; 32], intro: &Introduction) -> Result<()> {
-    let expected = proof(mac, &intro.id);
-    let given = blake3::Hash::from_hex(&intro.proof).context("malformed proof")?;
-    ensure!(expected == given, "wrong pairing code");
-    Ok(())
+/// Persists a newly introduced device, and where it is as far as it said.
+pub(crate) type Save = Arc<dyn Fn(PeerId, Device, Place) + Send + Sync>;
+
+/// Why a host turned a joiner down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TurnedDown {
+    /// It does not hold the key that was made for it.
+    WrongKey,
+    /// There is none for it, or none any more.
+    NoKey,
 }
 
-async fn throwaway_endpoint(secret: SecretKey, alpns: Vec<Vec<u8>>) -> Result<Endpoint> {
-    let id = secret.public();
-    let endpoint = Endpoint::builder(presets::N0)
-        .secret_key(secret)
-        .alpns(alpns)
-        .bind()
-        .await
-        .context("binding pairing endpoint")?;
-    if let Ok(mdns) = MdnsAddressLookup::builder().build(id) {
-        endpoint.address_lookup()?.add(mdns);
-    }
-    Ok(endpoint)
-}
-
-/// Persists a newly introduced device.
-pub(crate) type Save = Arc<dyn Fn(PeerId, Device) + Send + Sync>;
-
-/// Waits for a joiner holding either of `tokens`. Only one can win, and dropping
-/// the other end of `cancelled` withdraws the invite.
-pub(crate) async fn host(
-    tokens: &[String; 2],
-    me: PeerId,
-    device: &Device,
-    save: Save,
-    cancelled: oneshot::Receiver<()>,
-) -> Result<PeerId> {
-    let keys = [derive(&tokens[0])?, derive(&tokens[1])?];
-    let code = throwaway_endpoint(keys[0].endpoint.clone(), vec![ALPN.to_vec()]).await?;
-    let qr = throwaway_endpoint(keys[1].endpoint.clone(), vec![ALPN.to_vec()]).await?;
-    let outcome = tokio::select! {
-        outcome = serve_invite(&code, &keys[0].mac, me, device, save.clone()) => outcome,
-        outcome = serve_invite(&qr, &keys[1].mac, me, device, save) => outcome,
-        () = sleep(INVITE_LIFETIME) => Err(anyhow!("invite expired")),
-        _ = cancelled => Err(anyhow!("invite withdrawn")),
-    };
-    tokio::join!(code.close(), qr.close());
-    outcome
-}
-
-async fn serve_invite(
-    endpoint: &Endpoint,
-    mac: &[u8; 32],
-    me: PeerId,
-    device: &Device,
-    save: Save,
-) -> Result<PeerId> {
-    for _ in 0..MAX_ATTEMPTS {
-        let incoming = endpoint.accept().await.context("pairing endpoint closed")?;
-        let Ok(accepting) = incoming.accept() else { continue };
-        let Ok(conn) = accepting.await else { continue };
-        let Ok((mut send, mut recv)) = conn.accept_bi().await else { continue };
-        let Ok(joiner) = frame::read::<Introduction>(&mut recv).await else { continue };
-        if check(mac, &joiner).is_err() {
-            conn.close(1u32.into(), b"wrong code");
-            continue;
+impl TurnedDown {
+    pub(crate) fn hang_up(self, conn: &Connection) {
+        match self {
+            Self::WrongKey => conn.close(WRONG_KEY, b"wrong key"),
+            Self::NoKey => conn.close(NO_KEY, b"no key"),
         }
-        save(joiner.id, joiner.device);
-        let reply = Introduction {
-            id: me,
-            device: device.clone(),
-            proof: proof(mac, &me).to_hex().to_string(),
-        };
-        frame::write(&mut send, &reply).await?;
+    }
+
+    /// What a host that ended `conn` meant by it.
+    fn said_on(conn: &Connection) -> Option<Self> {
+        let Some(ConnectionError::ApplicationClosed(close)) = conn.close_reason() else { return None };
+        [(WRONG_KEY, Self::WrongKey), (NO_KEY, Self::NoKey)].into_iter().find(|(code, _)| *code == close.error_code).map(|(_, why)| why)
+    }
+}
+
+impl fmt::Display for TurnedDown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::WrongKey => "the computer turned the key down",
+            Self::NoKey => "the computer has no key for this phone",
+        })
+    }
+}
+
+impl std::error::Error for TurnedDown {}
+
+/// How the visit of a joiner that proved the key ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Visit {
+    Paired,
+    /// The connection broke before the joiner said that it saved this device.
+    Unsure,
+}
+
+/// Hears who a joiner says it is, and where the answer to that goes.
+pub(crate) async fn introduced(conn: &Connection) -> Result<(SendStream, Introduction)> {
+    let introduced = async {
+        let (send, mut recv) = conn.accept_bi().await?;
+        anyhow::Ok((send, frame::read_small(&mut recv).await?))
+    };
+    timeout(EXCHANGE_WITHIN, introduced).await.context("the joiner went quiet")?
+}
+
+/// Introduces this device to a joiner that proved the key and is saved.
+pub(crate) async fn reply(conn: &Connection, mut send: SendStream, me: Introduction) -> Visit {
+    let goodbye = async {
+        frame::write(&mut send, &me).await?;
         send.finish()?;
         // The joiner hangs up once it has saved us too.
-        conn.closed().await;
-        return Ok(joiner.id);
-    }
-    bail!("too many wrong attempts")
-}
-
-/// Redeems an invite from this device's own endpoint, which is up already: a second
-/// endpoint sometimes never finished binding on a phone, and the join waited on it
-/// until it gave up. Dials repeatedly because a host publishes its address moments
-/// after showing the code, and gives each dial a limit so that one which found
-/// nothing does not use up the whole join.
-pub(crate) async fn join(endpoint: &Endpoint, token: &str, device: &Device, save: Save) -> Result<PeerId> {
-    let token = normalize(token);
-    ensure!(token.len() == CODE_LEN || token.len() == QR_LEN, "that doesn't look like a pairing code");
-    let keys = derive(&token)?;
-    let host: EndpointId = keys.endpoint.public();
-    let me = endpoint.id();
-    let attempt = timeout(JOIN_LIFETIME, async {
-        loop {
-            match timeout(ATTEMPT_WITHIN, redeem(endpoint, host, &keys.mac, me, device, &save)).await {
-                Ok(Ok(peer)) => return Ok(peer),
-                Ok(Err(err)) if err.to_string().contains("wrong") => {
-                    tracing::info!("pairing refused: {err:#}");
-                    return Err(err);
-                }
-                Ok(Err(err)) => {
-                    tracing::info!("pairing attempt failed: {err:#}");
-                    sleep(Duration::from_secs(2)).await;
-                }
-                Err(_) => tracing::info!("pairing attempt found nothing within {}s", ATTEMPT_WITHIN.as_secs()),
-            }
-        }
-    })
-    .await;
-    attempt.map_err(|_| anyhow!("couldn't find that device. Check the code and try again"))?
-}
-
-async fn redeem(
-    endpoint: &Endpoint,
-    host: EndpointId,
-    mac: &[u8; 32],
-    me: PeerId,
-    device: &Device,
-    save: &Save,
-) -> Result<PeerId> {
-    let conn = endpoint.connect(host, ALPN).await?;
-    let (mut send, mut recv) = conn.open_bi().await?;
-    let intro = Introduction {
-        id: me,
-        device: device.clone(),
-        proof: proof(mac, &me).to_hex().to_string(),
+        anyhow::Ok(conn.closed().await)
     };
-    frame::write(&mut send, &intro).await?;
-    let reply: Introduction = frame::read(&mut recv).await.context("wrong code or expired invite")?;
-    check(mac, &reply)?;
-    save(reply.id, reply.device);
-    conn.close(0u32.into(), b"paired");
-    Ok(reply.id)
+    match timeout(EXCHANGE_WITHIN, goodbye).await {
+        Ok(Ok(ConnectionError::ApplicationClosed(close))) if close.reason == PAIRED => Visit::Paired,
+        _ => Visit::Unsure,
+    }
+}
+
+/// The phone that was given a key.
+pub(crate) struct Joiner {
+    device: Device,
+    save: Save,
+    mac: Mac,
+}
+
+impl Joiner {
+    pub(crate) fn new(key: &str, device: Device, save: Save) -> Result<Self> {
+        let whole = key.len() == KEY_LEN && key.bytes().all(|byte| ALPHABET.contains(&byte));
+        ensure!(whole, "this is not a key from Orither on a computer");
+        Ok(Self { device, save, mac: mac_of(key) })
+    }
+
+    /// Links with the computer that made the key, over whatever cable is plugged in, now or
+    /// while this waits.
+    pub(crate) async fn join(&self, endpoint: &Endpoint, cable: &Nearby) -> Result<PeerId> {
+        timeout(JOIN_WITHIN, self.over_cable(endpoint, cable)).await.context("no computer on a cable took the key")?
+    }
+
+    async fn over_cable(&self, endpoint: &Endpoint, cable: &Nearby) -> Result<PeerId> {
+        // Computers that turned the key down, and will again: they did not make it, or no longer
+        // know it. Whatever else is plugged in can say so too, so this gives the right one time.
+        let mut others = HashSet::new();
+        let mut turned_down: Option<(TurnedDown, Instant)> = None;
+        loop {
+            others.retain(|host| cable.has_link(host));
+            if let Some((why, since)) = turned_down
+                && since.elapsed() >= OTHERS_WITHIN
+                && cable.linked().iter().all(|host| others.contains(host))
+            {
+                bail!(why);
+            }
+            for host in cable.linked() {
+                if others.contains(&host) {
+                    continue;
+                }
+                let unplugged = async {
+                    while cable.has_link(&host) {
+                        sleep(CABLE_CHECK).await;
+                    }
+                };
+                tokio::select! {
+                    attempt = timeout(ATTEMPT_WITHIN, self.redeem(endpoint, cable, host)) => match attempt {
+                        Ok(Ok(())) => return Ok(host),
+                        Ok(Err(err)) => {
+                            tracing::info!("linking over the cable: {err:#}");
+                            if let Some(why) = err.downcast_ref::<TurnedDown>() {
+                                others.insert(host);
+                                // The first says most: a key that ended for it is unknown from then on.
+                                turned_down.get_or_insert((*why, Instant::now()));
+                            }
+                        }
+                        Err(_) => tracing::info!("the computer on the cable did not answer"),
+                    },
+                    () = unplugged => tracing::info!("the cable went away while linking"),
+                }
+            }
+            sleep(CABLE_CHECK).await;
+        }
+    }
+
+    /// Proves the key to `host`, and links with it if it proves the same.
+    pub(crate) async fn redeem(&self, endpoint: &Endpoint, cable: &Nearby, host: PeerId) -> Result<()> {
+        let address = EndpointAddr::new(host).with_addrs([TransportAddr::Custom(cable.address(&host))]);
+        let conn = endpoint.connect(address, ALPN).await?;
+        let exchange = async {
+            let (mut send, mut recv) = conn.open_bi().await?;
+            frame::write(&mut send, &Introduction::new(endpoint.id(), &self.device, &self.mac)).await?;
+            anyhow::Ok(frame::read_small::<Introduction>(&mut recv).await?)
+        };
+        let reply = match exchange.await {
+            Ok(reply) => reply,
+            Err(err) => match TurnedDown::said_on(&conn) {
+                Some(why) => bail!(why),
+                None => return Err(err),
+            },
+        };
+        // What this device says about itself proves the key too, and could come back to it.
+        if reply.id != host || !reply.proves(&self.mac) {
+            bail!(TurnedDown::WrongKey);
+        }
+        (self.save)(reply.id, reply.device, reply.at);
+        conn.close(0u32.into(), PAIRED);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DeviceKind;
 
     #[test]
-    fn typing_mistakes_are_forgiven() {
-        assert_eq!(normalize(" k7qm-2xpd "), "K7QM2XPD");
-        assert_eq!(normalize("oIlu"), "011V");
-        assert_eq!(normalize("orither://pair/ab-cd"), "ABCD");
+    fn a_proof_takes_the_key_and_is_about_one_device() {
+        let (mac, other) = (mac_of(&random_key()), mac_of(&random_key()));
+        let device = Device { name: "x".into(), kind: DeviceKind::Phone };
+        let id = || iroh::SecretKey::generate().public();
+        let mut joiner = Introduction::new(id(), &device, &mac);
+        assert!(joiner.proves(&mac) && !joiner.proves(&other));
+        joiner.id = id();
+        assert!(!joiner.proves(&mac), "somebody else's proof");
+        joiner.proof = "not hex".into();
+        assert!(!joiner.proves(&mac));
     }
 
     #[test]
-    fn invites_normalize_to_their_tokens() {
-        let invite = Invite::generate();
-        let [code, qr] = invite.tokens();
-        assert_eq!(code.len(), CODE_LEN);
-        assert_eq!(qr.len(), QR_LEN);
-    }
-
-    #[test]
-    fn proofs_require_the_token() {
-        let keys = derive("K7QM2XPD").unwrap();
-        let other = derive("K7QM2XPE").unwrap();
-        let id = SecretKey::generate().public();
-        let intro = Introduction {
-            id,
-            device: Device { name: "x".into(), kind: crate::DeviceKind::Phone },
-            proof: proof(&other.mac, &id).to_hex().to_string(),
-        };
-        assert!(check(&keys.mac, &intro).is_err());
+    fn only_a_whole_key_is_tried() {
+        let joiner = |key: &str| Joiner::new(key, Device { name: "x".into(), kind: DeviceKind::Phone }, Arc::new(|_, _, _| {})).is_ok();
+        let key = random_key();
+        assert!(joiner(&key));
+        assert_ne!(key, random_key());
+        // The codes and links of 0.6.5 among them.
+        for wrong in ["", &key[1..], &format!("{key}A"), &key.to_lowercase(), "K7QM-2XPD", &format!("orither://pair/{key}")] {
+            assert!(!joiner(wrong), "{wrong}");
+        }
     }
 }

@@ -25,13 +25,29 @@ mod touchpad;
 #[path = "input/windows_keys.rs"]
 mod windows_keys;
 
-use std::sync::Arc;
+/// Where the fingers of a pinch go, tested everywhere for the same reason.
+#[cfg(any(windows, test))]
+#[path = "input/windows_pinch.rs"]
+mod windows_pinch;
+
+#[cfg(windows)]
+#[path = "input/windows_touch.rs"]
+mod windows_touch;
+
+#[cfg(any(target_os = "linux", windows, test))]
+use std::{collections::HashMap, hash::Hash};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use anyhow::{Result, anyhow};
 use orither_link::PeerId;
 use serde_json::{Value, json};
+use tauri::async_runtime;
+use tokio::{sync::Notify, time::sleep};
 
-use super::{Feature, Phone};
+use super::{Feature, Phone, ignored::Ignored};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Button {
@@ -156,15 +172,145 @@ impl Input {
     }
 }
 
+/// What a phone's notice does here: nothing when it is no notice of input's, and nothing while the
+/// person is asked about that phone.
+fn taken(ignored: &Ignored, peer: &PeerId, method: &str, body: &Value) -> Option<Input> {
+    Input::read(method, body).filter(|_| !ignored.has(peer))
+}
+
+/// Keys or buttons that are down on the desktop, each with the phone that holds it.
+#[cfg(any(target_os = "linux", windows, test))]
+struct Held<T>(HashMap<T, PeerId>);
+
+#[cfg(any(target_os = "linux", windows, test))]
+impl<T> Default for Held<T> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+#[cfg(any(target_os = "linux", windows, test))]
+impl<T: Copy + Eq + Hash> Held<T> {
+    /// It is down for `by` now, or up for everybody.
+    fn note(&mut self, what: T, by: Option<PeerId>) {
+        match by {
+            Some(peer) => self.0.insert(what, peer),
+            None => self.0.remove(&what),
+        };
+    }
+
+    fn has(&self, what: T) -> bool {
+        self.0.contains_key(&what)
+    }
+
+    /// What `whose` phone holds, or every phone, which are to come up now.
+    fn take(&mut self, whose: Option<&PeerId>) -> Vec<T> {
+        let over = |by: &PeerId| whose.is_none_or(|peer| by == peer);
+        self.0.extract_if(|_, by| over(by)).map(|(what, _)| what).collect()
+    }
+}
+
 const METHODS: [&str; 8] = ["move", "button", "click", "scroll", "text", "key", "zoom", "pinch"];
 
-pub struct RemoteInput {
+/// How long after a phone's last word this computer still says that it is being controlled.
+/// A phone that shows its trackpad asks every two seconds (`open` with `ask` false).
+const GONE_AFTER: Duration = Duration::from_secs(6);
+/// How long a phone's `open` waits for the person to answer the question about it, before it hears
+/// of that. A desktop that remembers the answer needs less.
+const ANSWER_WITHIN: Duration = Duration::from_secs(2);
+const ASKED_ABOUT: &str = "Your computer is asking about this phone. Somebody has to answer there first. Tap to try again.";
+
+/// Whether a phone is on its trackpad now. The desktop's own leave to be controlled outlasts
+/// that by far, so that coming back asks nothing, and is not to be taken for it.
+struct Presence {
+    after: Duration,
+    last: Mutex<Option<Instant>>,
+    heard: Notify,
+}
+
+impl Presence {
+    fn new(after: Duration) -> Self {
+        Self { after, last: Mutex::default(), heard: Notify::new() }
+    }
+
+    fn last(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.last.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes in a word from a phone, and says whether none was there before it.
+    fn hear(&self) -> bool {
+        let came = self.last().replace(Instant::now()).is_none_or(|before| before.elapsed() >= self.after);
+        if came {
+            self.heard.notify_one();
+        }
+        came
+    }
+
+    fn here(&self) -> bool {
+        self.last().is_some_and(|last| last.elapsed() < self.after)
+    }
+
+    fn leave(&self) {
+        *self.last() = None;
+    }
+
+    /// Returns once a phone that came has gone quiet.
+    async fn gone(&self) {
+        self.heard.notified().await;
+        loop {
+            let left = self.last().and_then(|last| self.after.checked_sub(last.elapsed()));
+            let Some(left) = left else { return };
+            sleep(left).await;
+        }
+    }
+}
+
+struct Inner {
     remote: platform::Remote,
+    phone: Phone,
+    presence: Presence,
+}
+
+impl Inner {
+    /// The platform's state, with `active` only while a phone is there.
+    fn state(&self) -> Value {
+        let mut state = self.remote.state();
+        if !self.presence.here() {
+            state["active"] = false.into();
+        }
+        state
+    }
+
+    fn tell(&self) {
+        self.phone.tell_ui("input", "state", self.state());
+    }
+
+    fn heard(&self) {
+        if self.presence.hear() {
+            self.tell();
+        }
+    }
+}
+
+pub struct RemoteInput {
+    inner: Arc<Inner>,
 }
 
 impl RemoteInput {
     pub fn start(phone: Phone) -> Arc<dyn Feature> {
-        Arc::new(Self { remote: platform::Remote::start(phone) })
+        let inner = Arc::new(Inner {
+            remote: platform::Remote::start(phone.clone()),
+            phone,
+            presence: Presence::new(GONE_AFTER),
+        });
+        let watched = inner.clone();
+        async_runtime::spawn(async move {
+            loop {
+                watched.presence.gone().await;
+                watched.tell();
+            }
+        });
+        Arc::new(Self { inner })
     }
 }
 
@@ -176,7 +322,7 @@ impl Feature for RemoteInput {
 
     async fn command(&self, method: &str, _body: &Value) -> Option<Result<Value>> {
         match method {
-            "state" => Some(Ok(self.remote.state())),
+            "state" => Some(Ok(self.inner.state())),
             _ => None,
         }
     }
@@ -185,37 +331,89 @@ impl Feature for RemoteInput {
     /// it only reports, so a phone can check now and then without asking again
     /// someone who just said no. `zoom` says that this version takes `zoom` notices, and
     /// `zoomStep` how much one of the desktop's zoom steps zooms, for the phone to fit its pinch;
-    /// `pinch` that it zooms smoothly with `pinch` notices instead.
-    async fn answer(&self, _peer: &PeerId, method: &str, body: &Value) -> Option<Result<Value>> {
+    /// `pinch` that it zooms smoothly with `pinch` notices instead. `pinchZooms` says what: the
+    /// whole `screen`, or the `program` under the pointer. `os` is this computer's system
+    /// (`linux`, `windows`), for the phone to name its keys by.
+    ///
+    /// While the person is asked about the phone, it hears that instead, once the desktop had its say.
+    async fn answer(&self, peer: &PeerId, method: &str, body: &Value) -> Option<Result<Value>> {
         if method != "open" {
             return None;
         }
+        let ignored = &self.inner.phone.ignored;
+        if !ignored.has(peer) {
+            self.inner.heard();
+        }
         let ask = body["ask"].as_bool().unwrap_or(true);
-        Some(self.remote.open(ask).await.map(|()| json!({ "ready": true, "zoom": true, "zoomStep": platform::zoom_step(), "pinch": platform::smooth_zoom() })).map_err(|error| anyhow!(error)))
+        let ready = || {
+            json!({
+                "ready": true,
+                "zoomStep": platform::zoom_step(),
+                "pinch": platform::smooth_zoom(),
+                "pinchZooms": platform::PINCH_ZOOMS,
+                "os": std::env::consts::OS,
+            })
+        };
+        Some(match self.inner.remote.open(ask).await {
+            Ok(()) if ignored.keeps(peer, ANSWER_WITHIN).await => Err(anyhow!(ASKED_ABOUT)),
+            Ok(()) => Ok(ready()),
+            Err(error) => Err(anyhow!(error)),
+        })
     }
 
     fn notice(&self, peer: &PeerId, method: &str, body: &Value) -> bool {
-        match Input::read(method, body) {
-            Some(input) => self.remote.send(*peer, input),
-            None if METHODS.contains(&method) => tracing::debug!("odd input {method}: {body}"),
-            None => return false,
+        let ignored = &self.inner.phone.ignored;
+        match taken(ignored, peer, method, body) {
+            Some(input) => {
+                self.inner.heard();
+                self.inner.remote.send(*peer, input);
+            }
+            None if !METHODS.contains(&method) => return false,
+            None if ignored.has(peer) => {}
+            None => tracing::debug!("odd input {method}: {body}"),
         }
         true
     }
 
+    fn let_go(&self, peer: &PeerId) {
+        self.inner.remote.release(peer);
+    }
+
     /// Nothing stays held for a phone that went away mid-drag or mid-chord.
     fn disconnected(&self, peer: &PeerId) {
-        self.remote.release(peer);
+        self.inner.remote.release(peer);
+        self.inner.presence.leave();
+        self.inner.tell();
     }
 
     fn stopping(&self) {
-        self.remote.stop();
+        self.inner.remote.stop();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_phone_is_there_until_it_goes_quiet() {
+        let presence = Presence::new(Duration::from_millis(200));
+        assert!(!presence.here());
+        assert!(presence.hear(), "it came");
+        let started = Instant::now();
+        let asking = async {
+            for _ in 0..3 {
+                sleep(Duration::from_millis(100)).await;
+                assert!(!presence.hear(), "it was there all along");
+            }
+        };
+        tokio::join!(presence.gone(), asking);
+        assert!(started.elapsed() >= Duration::from_millis(500), "gone after {:?}", started.elapsed());
+        assert!(!presence.here());
+        assert!(presence.hear(), "it came back");
+        presence.leave();
+        assert!(!presence.here());
+    }
 
     #[test]
     fn reads_every_notice() {
@@ -235,6 +433,79 @@ mod tests {
         assert_eq!(Input::read("pinch", &json!({ "end": true, "done": true })), Some(Input::PinchEnd { done: true }));
         assert_eq!(Input::read("pinch", &json!({ "scale": 0 })), None);
         assert_eq!(Input::read("pinch", &json!({ "ready": true })), Some(Input::PinchReady));
+    }
+
+    /// Two phones, by keys that are valid.
+    fn phones() -> [PeerId; 2] {
+        ["d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"]
+            .map(|key| key.parse().unwrap())
+    }
+
+    /// Everything that could answer the question, as phones send it: a tap on "Allow once", and
+    /// Tab, Tab, Enter, which is "Always allow", as keys and as text.
+    fn answers() -> Vec<(&'static str, Value)> {
+        vec![
+            ("move", json!({ "dx": 113, "dy": 74 })),
+            ("click", json!({ "button": "left" })),
+            ("button", json!({ "button": "left", "down": true })),
+            ("button", json!({ "button": "left", "down": false })),
+            ("key", json!({ "key": "Tab" })),
+            ("key", json!({ "key": "Tab" })),
+            ("key", json!({ "key": "Enter" })),
+            ("key", json!({ "key": " " })),
+            ("text", json!({ "text": "\t\t\n" })),
+            ("scroll", json!({ "dy": 12 })),
+            ("zoom", json!({ "steps": 1 })),
+            ("pinch", json!({ "ready": true })),
+            ("pinch", json!({ "scale": 1.5 })),
+            ("pinch", json!({ "end": true, "done": true })),
+        ]
+    }
+
+    #[test]
+    fn a_phone_cannot_answer_the_question_about_itself() {
+        let (ignored, [asking, other]) = (Ignored::default(), phones());
+        let reach = |peer: &PeerId| answers().iter().filter(|(method, body)| taken(&ignored, peer, method, body).is_some()).count();
+        let all = answers().len();
+        assert_eq!(reach(&asking), all);
+
+        let question = ignored.add(asking);
+        assert_eq!(reach(&asking), 0, "nothing it does gets through");
+        assert_eq!(reach(&other), all, "another phone is not affected");
+
+        // It asks anew, over this connection or another, before the first question is over.
+        let again = ignored.add(asking);
+        drop(question);
+        assert_eq!(reach(&asking), 0, "there is a question still");
+        drop(again);
+        assert_eq!(reach(&asking), all, "it was answered");
+    }
+
+    #[test]
+    fn what_a_phone_holds_comes_up_and_what_others_hold_stays_down() {
+        let [asking, other] = phones();
+        let mut held = Held::default();
+        held.note("left button", Some(asking));
+        held.note("Control", Some(asking));
+        held.note("Control", None);
+        held.note("Shift", Some(other));
+        assert_eq!(held.take(Some(&asking)), ["left button"], "a drag begun before the question");
+        assert!(!held.has("left button") && held.has("Shift"));
+        assert_eq!(held.take(Some(&asking)), [""; 0]);
+        assert_eq!(held.take(None), ["Shift"]);
+    }
+
+    #[tokio::test]
+    async fn a_phone_hears_of_a_question_that_stays() {
+        let (ignored, [asking, _]) = (Ignored::default(), phones());
+        assert!(!ignored.keeps(&asking, Duration::from_secs(60)).await, "it says so at once");
+        let question = ignored.add(asking);
+        assert!(ignored.keeps(&asking, Duration::from_millis(50)).await);
+        let answered = async {
+            sleep(Duration::from_millis(50)).await;
+            drop(question);
+        };
+        assert!(!tokio::join!(ignored.keeps(&asking, Duration::from_secs(60)), answered).0, "it was answered in time");
     }
 
     #[test]

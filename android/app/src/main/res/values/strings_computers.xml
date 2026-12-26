@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What several computers want of one phone at once. -->
+<resources>
+    <string name="clip_kept">Clipboard is off for %1$s. Turn it on in Orither.</string>
+    <string name="clip_shared_with">Shared with</string>
+</resources>

@@ -1,0 +1,13 @@
+* {
+  background-clip: padding-box;
+  -GtkWidget-text-handle-width: 20;
+}
+.background { color: rgba(255, 255, 255, 0.87); background-color: #2e2e33; }
+@define-color accent_color #35A854;
+@define-color theme_fg_color rgba(255, 255, 255, 0.87);
+@define-color theme_text_color #DADADA;
+@define-color theme_bg_color #2e2e33;
+@define-color theme_base_color #333339;
+@define-color theme_selected_bg_color #35A854;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color insensitive_fg_color alpha(rgba(255, 255, 255, 0.87), 0.5);

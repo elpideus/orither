@@ -9,19 +9,33 @@
 //!
 //! Findings from the spike that shaped it are in `docs/wireless-monitor.md`.
 
+#[cfg(any(windows, test))]
+mod budget;
 #[cfg(target_os = "linux")]
 pub mod capture;
 #[cfg(target_os = "linux")]
 pub mod input;
 #[cfg(target_os = "linux")]
 pub mod kscreen;
+#[cfg(any(windows, test))]
+mod nv12;
 #[cfg(target_os = "linux")]
 pub mod portal;
 pub mod record;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(windows, path = "windows/screens.rs")]
 pub mod screens;
 #[cfg(target_os = "linux")]
 pub mod session;
 #[cfg(target_os = "linux")]
 pub mod sidecar;
 pub mod sps;
+#[cfg(any(target_os = "linux", windows))]
+pub mod video;
+#[cfg(windows)]
+pub mod windows;
+
+#[cfg(windows)]
+pub use crate::windows::encode::Encoder;
+#[cfg(target_os = "linux")]
+pub use capture::Encoder;

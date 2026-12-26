@@ -12,6 +12,9 @@
 // previous stable one, so it also lists what its pre-releases already shipped: installed apps only
 // follow stable releases and never saw those.
 //
+// A release with more commits than anybody reads says it in its own words instead, in
+// docs/release-notes/changes/<version>.md: one point per line, and "### " headings if it likes.
+//
 // What people must know before they update goes in docs/release-notes/<version>.md, one point per
 // line. It comes first, under "Before you update", and first among the changes too, which is what
 // the Updates settings of the version being replaced show before it installs. A pre-release uses
@@ -36,16 +39,23 @@ function fail(message) {
   process.exit(1);
 }
 
+const NOTES = path.join(root, 'docs', 'release-notes');
+
 /** The points to read before updating to `version`, each as a Markdown list item. */
-export function noticeFor(version, folder = path.join(root, 'docs', 'release-notes')) {
+export function noticeFor(version, folder = NOTES) {
   const file = [version, version.split('-')[0]].map((name) => path.join(folder, `${name}.md`)).find(existsSync);
   if (!file) return [];
   return readFileSync(file, 'utf8')
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line) => (line.startsWith('- ') ? line : `- ${line}`));
+    .map((line) => (line.startsWith('- ') || line.startsWith('#') ? line : `- ${line}`));
 }
+
+/** What changed in `version` in its own words, as Markdown, if it has any. */
+export const changesFor = (version, folder = path.join(NOTES, 'changes')) =>
+  // A list after a heading, and a heading after a list, need an empty line between them.
+  noticeFor(version, folder).flatMap((line, index) => (line.startsWith('#') ? [...(index ? [''] : []), line, ''] : [line]));
 
 /** The release before `tag`: the previous v* tag for a pre-release, the previous stable one otherwise. */
 function previousTag(tag) {
@@ -78,7 +88,9 @@ const subjects = git('log', '--format=%s', previous ? `${previous}..${tag}` : ta
   .split('\n')
   .map((subject) => subject.trim())
   .filter((subject) => subject && !subject.startsWith('Release v'));
-const changes = subjects.length ? subjects.map((subject) => `- ${subject}`) : ['- No changes besides the version.'];
+const listed = subjects.length ? subjects.map((subject) => `- ${subject}`) : ['- No changes besides the version.'];
+const written = changesFor(tag.slice(1));
+const changes = written.length ? written : listed;
 const notice = noticeFor(tag.slice(1));
 const before = notice.length ? ['## Before you update', '', ...notice, ''] : [];
 
@@ -96,10 +108,10 @@ const install = [
   '| **Linux**, any distribution | `Orither-x86_64.AppImage`. Make it executable and run it. |',
   '| **Debian, Ubuntu** and derivatives | `orither_amd64.deb` |',
   '| **Fedora, openSUSE** and derivatives | `orither.x86_64.rpm` |',
-  '| **Android** 10 or newer, on the phone | `Orither-android-arm64.apk` |',
+  '| **Android** 10 or newer | Nothing to download: plug the phone in, and Orither on the computer installs its app. |',
   '',
   'Orither on the computer updates itself: it downloads new versions in the background and installs them when it restarts.',
-  'The Android app does not update itself yet: install the new APK over the old one.',
+  'It updates the Android app too. By hand, install `Orither-android-arm64.apk` from the computer; `Orither-android-arm64-basic.apk` is for a download on the phone itself, and can do only part until the computer installs the rest over a cable.',
   '`SHA256SUMS` lists every file\'s checksum.',
 ];
 

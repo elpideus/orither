@@ -1,77 +1,122 @@
-.notes {
+.note-head {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 0;
-  padding: 0 6px 8px;
-  overflow-x: hidden;
-  overflow-y: auto;
+  align-items: center;
+  justify-content: space-between;
+  height: 1.265rem;
+  margin-bottom: 8px;
+}
+
+.note-head > .button {
+  margin-right: -8px;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.note-more > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-list .notice {
+  margin: 0 0 8px;
 }
 
 .note {
   position: relative;
 }
 
-.note .row time {
-  transition: opacity var(--fast) ease;
+.note > .row {
+  transition:
+    background-color var(--fast) var(--ease-out),
+    opacity var(--pop) var(--ease-out);
 }
 
-.note:focus-within .row time {
-  opacity: 0;
+.note[data-away="true"] > .row {
+  opacity: 0.55;
 }
 
 .note-picture {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 24%;
   object-fit: cover;
-  background: var(--inset);
 }
 
 .note-picture[data-person="true"] {
   border-radius: 50%;
 }
 
-.note .row p {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.note .row p .phone-mark {
-  flex: none;
-}
-
-.note-app {
-  flex: none;
-  color: var(--text);
-  opacity: 0.8;
-}
-
 .note-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--text);
 }
 
-.note-dismiss {
+/* The tools take the time's place while the row is pointed at or reached with the keyboard. */
+.note-tools {
   position: absolute;
-  top: 6px;
-  right: 4px;
+  top: 10px;
+  right: 0;
+  display: flex;
+  gap: 2px;
   opacity: 0;
-  transition: opacity var(--fast) ease;
+  transition: opacity var(--fast) var(--ease-out);
 }
 
-.note:focus-within .note-dismiss {
+.note:is(:hover, :focus-within) .note-tools {
   opacity: 1;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .note:hover .note-dismiss {
-    opacity: 1;
+.note:is(:hover, :focus-within) time {
+  visibility: hidden;
+}
+
+.note:is(:hover, :focus-within) .row {
+  padding-right: 34px;
+  background: var(--hover);
+}
+
+/* A code is what the notification is for, so its button has a place of its own. */
+.note:has(.note-tools > .button) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.note:has(.note-tools > .button) .row {
+  padding-right: 8px;
+}
+
+.note:has(.note-tools > .button) .note-tools {
+  position: static;
+  opacity: 1;
+}
+
+.note:has(.note-tools > .button) .note-more {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.note:has(.note-tools > .button) time {
+  display: none;
+}
+
+/* The icon says it too, and the notification's words need the room. */
+@media (width < 960px) {
+  .note-copy {
+    display: none;
   }
-  .note:hover .row time {
-    opacity: 0;
-  }
+}
+
+.note-more {
+  justify-content: start;
+  max-width: calc(100% - 44px);
+  min-height: 1.75rem;
+  margin: 0 0 4px 44px;
+  padding: 0 8px;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.note-more > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

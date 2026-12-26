@@ -6,6 +6,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    env,
     process::Stdio,
     thread,
     time::{Duration, Instant},
@@ -27,7 +28,7 @@ use serde_json::Value;
 use tauri::async_runtime;
 use tokio::{process::Command, sync::mpsc::UnboundedSender};
 
-use super::Facts;
+use super::{Facts, Problem, Why};
 
 const BLUEZ: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -63,6 +64,9 @@ const LISTEN_FOR: Duration = Duration::from_millis(250);
 /// In the names of the loopbacks Orither makes, so that leftovers can be found.
 const MARK: &str = "orither_call";
 const LOOPBACK_LATENCY: &str = "latency_msec=60";
+/// What plays and records a call's sound that comes over the link.
+const SOUND_PROGRAMS: [&str; 2] = ["pacat", "parec"];
+const NO_SOUND_PROGRAMS: &str = "This computer needs PipeWire or PulseAudio with its pacat and parec commands for a call's sound";
 const NO_TELEPHONY: &str = "PipeWire's Bluetooth telephony isn't running on this computer";
 
 type Objects = HashMap<Path<'static>, HashMap<String, PropMap>>;
@@ -143,6 +147,13 @@ pub fn facts(address: Option<&str>) -> Facts {
         facts.sounding = gateway.sounding;
     }
     facts
+}
+
+/// What this computer lacks to play and record a call's sound that comes over the link.
+pub fn missing() -> Option<Problem> {
+    let paths = env::var_os("PATH").unwrap_or_default();
+    let installed = |program: &str| env::split_paths(&paths).any(|path| path.join(program).exists());
+    (!SOUND_PROGRAMS.into_iter().all(installed)).then(|| Problem::new(Why::Computer, NO_SOUND_PROGRAMS))
 }
 
 /// What a person should read when BlueZ says no.
@@ -392,6 +403,44 @@ pub fn tidy() {
     leftovers(&String::from_utf8_lossy(&output.stdout)).into_iter().for_each(unload);
 }
 
+/// Call sound on the link: 16-bit mono at 16 kHz, as the phone's engine sends and takes it.
+const LINK_SOUND: [&str; 4] = ["--raw", "--format=s16le", "--rate=16000", "--channels=1"];
+/// Marks both streams as a call's, so PipeWire can apply echo cancelling and the like to them.
+const CALL_STREAM: [&str; 3] = ["--client-name=Orither", "--stream-name=Phone call", "--property=media.role=phone"];
+
+/// Plays a call's sound from the phone on this computer's default output, and sends
+/// its default microphone into the call, until either side stops.
+pub async fn carry(session: Session, id: &str) -> Result<()> {
+    let mut stream = session.open("calls", "audio", serde_json::json!({ "id": id })).await?;
+    let mut player = tokio::process::Command::new("pacat")
+        .arg("--playback")
+        .args(LINK_SOUND)
+        .args(CALL_STREAM)
+        .arg("--latency-msec=60")
+        .stdin(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("running pacat")?;
+    let mut recorder = tokio::process::Command::new("parec")
+        .args(LINK_SOUND)
+        .args(CALL_STREAM)
+        .arg("--latency-msec=20")
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("running parec")?;
+    let mut speaker = player.stdin.take().context("no way to play the call")?;
+    let mut microphone = recorder.stdout.take().context("no way to hear the microphone")?;
+    let hearing = tokio::io::copy(&mut stream.recv, &mut speaker);
+    let speaking = tokio::io::copy(&mut microphone, &mut stream.send);
+    // Whichever way stops first ends the call's sound here; dropping the rest stops the other.
+    tokio::select! {
+        heard = hearing => { heard?; }
+        spoke = speaking => { spoke?; }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -496,42 +545,4 @@ mod tests {
         assert!(!found.sounding);
         assert!(gateway(&objects, "00:00:00:00:00:00").is_none());
     }
-}
-
-/// Call sound on the link: 16-bit mono at 16 kHz, as the phone's engine sends and takes it.
-const LINK_SOUND: [&str; 4] = ["--raw", "--format=s16le", "--rate=16000", "--channels=1"];
-/// Marks both streams as a call's, so PipeWire can apply echo cancelling and the like to them.
-const CALL_STREAM: [&str; 3] = ["--client-name=Orither", "--stream-name=Phone call", "--property=media.role=phone"];
-
-/// Plays a call's sound from the phone on this computer's default output, and sends
-/// its default microphone into the call, until either side stops.
-pub async fn carry(session: Session, id: &str) -> Result<()> {
-    let mut stream = session.open("calls", "audio", serde_json::json!({ "id": id })).await?;
-    let mut player = tokio::process::Command::new("pacat")
-        .arg("--playback")
-        .args(LINK_SOUND)
-        .args(CALL_STREAM)
-        .arg("--latency-msec=60")
-        .stdin(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .context("running pacat")?;
-    let mut recorder = tokio::process::Command::new("parec")
-        .args(LINK_SOUND)
-        .args(CALL_STREAM)
-        .arg("--latency-msec=20")
-        .stdout(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .context("running parec")?;
-    let mut speaker = player.stdin.take().context("no way to play the call")?;
-    let mut microphone = recorder.stdout.take().context("no way to hear the microphone")?;
-    let hearing = tokio::io::copy(&mut stream.recv, &mut speaker);
-    let speaking = tokio::io::copy(&mut microphone, &mut stream.send);
-    // Whichever way stops first ends the call's sound here; dropping the rest stops the other.
-    tokio::select! {
-        heard = hearing => { heard?; }
-        spoke = speaking => { spoke?; }
-    }
-    Ok(())
 }

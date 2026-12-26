@@ -3,12 +3,16 @@
 use anyhow::{Result, bail};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::Facts;
+use super::{Facts, Problem, Why};
 
-const UNSUPPORTED: &str = "Calls through this computer only work on Linux so far";
+const UNSUPPORTED: &str = "Orither can't play a call's sound on this kind of computer yet";
 
 pub fn facts(_address: Option<&str>) -> Facts {
     Facts { unsupported: Some(UNSUPPORTED.into()), ..Facts::default() }
+}
+
+pub fn missing() -> Option<Problem> {
+    Some(Problem::new(Why::Computer, UNSUPPORTED))
 }
 
 pub async fn pair(_address: &str) -> Result<()> {
@@ -36,5 +40,5 @@ pub async fn bridge(_address: &str) -> Result<Bridge> {
 }
 
 pub async fn carry(_session: orither_link::Session, _id: &str) -> Result<()> {
-    anyhow::bail!("call sound over the link is only built for Linux so far")
+    bail!(UNSUPPORTED)
 }

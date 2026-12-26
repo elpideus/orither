@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.orither.link.Link
 import kotlin.concurrent.thread
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,7 +48,7 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
     var size by mutableStateOf<Pair<Int, Int>?>(null)
         private set
 
-    /** Whether the computer has not answered yet: it may be asking its user. */
+    /** Whether the computer has not answered yet: it may be asking its user, and takes no input from this phone then. */
     var waiting by mutableStateOf(true)
         private set
 
@@ -66,6 +67,15 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
     private var decoder: MonitorDecoder? = null
     private var decoding: Thread? = null
 
+    private var opening: Job? = null
+
+    /** What the last question for the screens is called, by which it is taken back before it has a session. */
+    private var request = 0L
+
+    /** Ends the session once nobody has looked for a while. */
+    private var leaving: Job? = null
+    private var left = false
+
     /** Times in a row the pictures were started again by themselves, since the last that came. */
     private var resumes = 0
 
@@ -81,10 +91,14 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
         val first = session == null
         waiting = first
         problem = null
-        scope.launch {
-            runCatching { Link.call(peer, ID, "open") as JsonObject }
+        request = Random.nextLong(1, 1L shl 53)
+        val question = buildJsonObject { put("request", request) }
+        opening = scope.launch {
+            runCatching { Link.call(peer, ID, "open", question) as JsonObject }
                 .onSuccess { answer ->
                     session = answer["session"]!!.jsonPrimitive.long
+                    // The person at the computer took longer to allow it than anybody waited here.
+                    if (left) return@launch end()
                     screens = answer["screens"]!!.jsonArray.map {
                         val screen = it.jsonObject
                         ComputerScreen(
@@ -98,6 +112,23 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
                 }
                 .onFailure { if (first) problem = it.message ?: it.toString() else failed(it.message ?: it.toString()) }
             waiting = false
+        }
+    }
+
+    /** The person looks at it, for the first time or again. */
+    fun seen() {
+        leaving?.cancel()
+        left = false
+        // After a no at the computer only a touch asks again.
+        if (session == null && problem == null && opening?.isActive != true) open()
+    }
+
+    /** The phone shows something else. A look at another app is no end, but a computer is not to share its screens with nobody for long. */
+    fun unseen() {
+        leaving = scope.launch {
+            delay(KEPT_UNSEEN_MS)
+            left = true
+            end()
         }
     }
 
@@ -130,6 +161,7 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
             screens.getOrNull(index)?.let { size = it.width to it.height }
             val video = runCatching { Link.open(peer, ID, "video", body).receiveVideo() }
                 .getOrElse {
+                    ensureActive()
                     failed(it.message ?: it.toString())
                     return@launch
                 }
@@ -147,14 +179,14 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
             this@ScreenViewer.decoder = decoder
             playing = true
             decoding = thread(name = "screen video", isDaemon = true) {
-                decoder.run()
+                val decoded = decoder.run()
                 scope.launch {
-                    // It ended by itself: the link moved to or from a cable, went away for a
-                    // moment, or the computer stopped sharing.
                     if (this@ScreenViewer.decoder === decoder) {
                         this@ScreenViewer.decoder = null
                         playing = false
-                        failed(STOPPED)
+                        // It ended by itself: the link moved to or from a cable, went away for a
+                        // moment, or the computer stopped sharing.
+                        if (decoded) failed(STOPPED) else gaveUp(UNSHOWN)
                     }
                 }
             }
@@ -162,11 +194,16 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
     }
 
     /** The computer says the pictures cannot start, and why: trying again by itself would not help. */
-    fun refused(why: String) {
+    fun refused(from: String, about: Long, why: String) {
         scope.launch {
-            resumes = MOST_RESUMES
-            problem = why
+            if (from == peer && about == session) gaveUp(why)
         }
+    }
+
+    /** The pictures do not start again by themselves. */
+    private fun gaveUp(why: String) {
+        resumes = MOST_RESUMES
+        problem = why
     }
 
     /**
@@ -175,13 +212,14 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
      */
     private fun failed(why: String) {
         if (resumes >= MOST_RESUMES) {
-            problem = why
+            // The computer may have said better why.
+            if (problem == null) problem = why
             return
         }
         resumes++
         scope.launch {
             delay(RESUME_AFTER_MS)
-            if (decoder == null && starting?.isActive != true) open()
+            if (problem == null && decoder == null && starting?.isActive != true) open()
         }
     }
 
@@ -213,12 +251,18 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
         surface = null
     }
 
-    /** Ends the session: the computer stops sharing its screens. */
+    /** Ends the session: the computer stops sharing its screens, or asking whether it may. */
     fun close() {
         if (current === this) current = null
         decoder?.stop()
-        session?.let { session -> runCatching { Link.notify(peer, ID, "close", buildJsonObject { put("session", session) }) } }
+        if (opening?.isActive == true) runCatching { Link.notify(peer, ID, "close", buildJsonObject { put("request", request) }) }
+        end()
         scope.cancel()
+    }
+
+    private fun end() {
+        session?.let { session -> runCatching { Link.notify(peer, ID, "close", buildJsonObject { put("session", session) }) } }
+        session = null
     }
 
     companion object {
@@ -226,9 +270,13 @@ class ScreenViewer(private val peer: String) : SurfaceHolder.Callback {
 
         /** The viewer on screen, which the computer's word about its pictures goes to. */
         @Volatile var current: ScreenViewer? = null
-        private const val STOPPED = "The picture stopped. Tap to show it again."
+        private const val STOPPED = "The picture stopped."
+        private const val UNSHOWN = "This phone couldn't show the picture."
         private const val DECODER_STOPS_WITHIN_MS = 1_000L
         private const val MOST_RESUMES = 5
         private const val RESUME_AFTER_MS = 800L
+
+        /** As long as the computer keeps them shared for a phone whose link dropped. */
+        private const val KEPT_UNSEEN_MS = 30_000L
     }
 }

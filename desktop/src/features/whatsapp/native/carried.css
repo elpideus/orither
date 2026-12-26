@@ -1,0 +1,548 @@
+/* What messages carry. */
+
+.wa-bubble[data-pictures="true"] {
+  padding: 3px;
+}
+
+.wa-bubble[data-pictures="true"] > :is(.wa-text, .wa-from, .wa-forwarded) {
+  margin: 0 7px;
+}
+
+.wa-bubble[data-pictures="true"] > .wa-text {
+  padding-bottom: 3px;
+}
+
+.wa-bubble[data-pictures="true"]:not([data-over="true"]) > .wa-text {
+  /* As wide as the picture, whatever the words. */
+  width: 0;
+  min-width: calc(100% - 14px);
+}
+
+/* With no words the time is on the picture. */
+.wa-bubble[data-over="true"] > .wa-meta {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.52);
+  color: #fff;
+  pointer-events: none;
+}
+
+.wa-bubble[data-over="true"] > .wa-meta .wa-ticks {
+  color: #fff;
+}
+
+.wa-picture {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--text) 10%, transparent);
+}
+
+:is(.wa-thumb, .wa-photo) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.wa-thumb {
+  filter: blur(8px);
+  transform: scale(1.08);
+}
+
+.wa-picture-open {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.wa-picture-open:focus-visible {
+  outline-offset: -4px;
+}
+
+:is(.wa-picture, .wa-viewer-room, .wa-round) > .waiting {
+  position: absolute;
+  inset: calc(50% - 9px) auto auto calc(50% - 9px);
+}
+
+.wa-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: auto;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.52);
+  color: #fff;
+  pointer-events: none;
+}
+
+.wa-play > .lucide {
+  translate: 1px 0;
+}
+
+.wa-play-gif {
+  font-size: 0.93em;
+  font-weight: 600;
+}
+
+.wa-length {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.52);
+  color: #fff;
+  font-size: 0.79em;
+  pointer-events: none;
+}
+
+.wa-length:empty {
+  display: none;
+}
+
+.wa-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.52);
+  color: #fff;
+  font-size: 1.7em;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.wa-missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgb(0 0 0 / 0.58);
+  color: #fff;
+  font-size: 0.93em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.wa-missing button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--r-control);
+  background: rgb(255 255 255 / 0.2);
+  font-weight: 500;
+}
+
+.wa-missing button:hover {
+  background: rgb(255 255 255 / 0.3);
+}
+
+.wa-album {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.wa-sticker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 160px;
+  height: 160px;
+}
+
+.wa-sticker img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.wa-round {
+  position: relative;
+  display: block;
+  width: 220px;
+  height: 220px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--press);
+}
+
+.wa-round video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.wa-round .wa-length {
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+}
+
+.wa-bubble[data-bare="true"] > .wa-meta {
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: inherit;
+}
+
+/* Voice messages and sounds */
+
+.wa-voice {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 0 8px;
+  width: 270px;
+  max-width: 100%;
+  padding-top: 4px;
+}
+
+.wa-voice-play {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--text) 12%, transparent);
+}
+
+.wa-voice-bar {
+  position: relative;
+  height: 28px;
+}
+
+.wa-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  opacity: 0.34;
+}
+
+.wa-wave + .wa-wave {
+  clip-path: inset(0 calc(100% - var(--done, 0%)) 0 0);
+  color: var(--accent-ink);
+  opacity: 1;
+}
+
+.wa-voice-bar input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+}
+
+.wa-voice-bar input::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+}
+
+.wa-voice-bar input::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: 8px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  appearance: none;
+}
+
+.wa-voice-side {
+  display: grid;
+  place-items: center;
+  color: var(--accent-ink);
+}
+
+.wa-voice[data-heard="true"] .wa-voice-side > .lucide {
+  color: var(--text-dim);
+}
+
+.wa-voice-speed {
+  min-width: 36px;
+  padding: 2px 0;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--text) 12%, transparent);
+  color: var(--text);
+  font-size: 0.86em;
+  font-weight: 600;
+}
+
+.wa-voice-time {
+  grid-column: 2;
+  color: var(--text-dim);
+  font-size: 0.79em;
+  line-height: 15px;
+}
+
+.wa-voice-why {
+  grid-column: 1 / -1;
+  padding-top: 4px;
+  font-size: 0.86em;
+  text-wrap: pretty;
+}
+
+.wa-voice-why button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+/* The time of the message on the line of the voice message's own. */
+.wa-voice:last-of-type + .wa-meta {
+  margin-top: -19px;
+}
+
+.wa-voice:has(.wa-voice-why) + .wa-meta {
+  margin-top: 0;
+}
+
+/* Cards: a document, a place, contacts, a poll, a link */
+
+:is(.wa-document, .wa-place, .wa-contacts, .wa-poll) {
+  width: 290px;
+  max-width: 100%;
+}
+
+.wa-document {
+  display: grid;
+  /* As wide as the words below it, where those are wider. */
+  min-width: 100%;
+  grid-template-columns: 24px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 0 2px 2px;
+}
+
+.wa-document > span:nth-child(2),
+.wa-card-words > span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.wa-document strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 500;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+:is(.wa-document, .wa-card-words, .wa-link-card-in, .wa-poll, .wa-elsewhere) small {
+  color: var(--text-dim);
+  font-size: 0.86em;
+}
+
+.wa-card-action {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-control);
+}
+
+.wa-card-action:hover,
+.wa-card-foot:hover {
+  background: color-mix(in oklab, var(--text) 8%, transparent);
+}
+
+.wa-card-foot,
+.button.wa-card-foot {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  padding: 6px;
+  border-radius: var(--r-control);
+  color: var(--accent-ink);
+  font-weight: 500;
+  text-align: center;
+}
+
+.wa-card-words {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 2px;
+}
+
+.wa-card-words > .lucide {
+  flex: none;
+  margin-top: 1px;
+}
+
+.wa-card-words strong {
+  font-weight: 500;
+}
+
+.wa-place > img {
+  display: block;
+  width: 100%;
+  height: 130px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.wa-number-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+}
+
+.wa-number-copy:hover {
+  color: var(--text);
+}
+
+.wa-poll {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+
+.wa-poll > strong {
+  font-weight: 600;
+}
+
+.wa-answer {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 10px;
+  padding: 7px 4px;
+  border-radius: var(--r-control);
+  text-align: left;
+}
+
+.wa-answer:hover {
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+}
+
+.wa-answer-mark {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+}
+
+.wa-answer-mark[data-multiple="true"] {
+  border-radius: 4px;
+}
+
+.wa-answer[aria-checked="true"] .wa-answer-mark {
+  border-color: var(--accent-ink);
+  padding: 3px;
+  background: var(--accent-ink) content-box;
+}
+
+.wa-answer-bar {
+  grid-column: 2 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--text) 12%, transparent);
+}
+
+.wa-answer-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent-ink);
+  transform-origin: left;
+  transition: transform 260ms var(--ease-out);
+}
+
+.wa-answer-who {
+  grid-column: 2 / -1;
+}
+
+.wa-link-card-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 330px;
+  max-width: 100%;
+  min-height: 60px;
+  overflow: hidden;
+  padding-right: 8px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+  text-align: left;
+}
+
+.wa-link-card-in > img {
+  flex: none;
+  align-self: stretch;
+  width: 76px;
+  object-fit: cover;
+}
+
+.wa-link-card-in > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 7px 0 7px 2px;
+}
+
+.wa-link-card-in > span:first-child {
+  padding-left: 10px;
+}
+
+.wa-link-card-in :is(strong, small) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.wa-link-card-in strong {
+  font-weight: 600;
+}
+
+.wa-link-card-in > .lucide {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.wa-elsewhere {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.wa-elsewhere > .lucide {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-dim);
+}
+
+.wa-elsewhere > span {
+  display: flex;
+  flex-direction: column;
+}

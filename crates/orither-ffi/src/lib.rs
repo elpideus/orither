@@ -6,5 +6,9 @@
 //! one thread that belongs to this crate, so no runtime worker ever blocks on
 //! the JVM.
 
+#[cfg(target_os = "android")]
 mod bridge;
+#[cfg(target_os = "android")]
 mod native;
+#[cfg(any(target_os = "android", test))]
+mod once;

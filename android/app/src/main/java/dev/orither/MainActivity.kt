@@ -1,37 +1,61 @@
 package dev.orither
 
-import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.orither.feature.share.Targets
 import dev.orither.link.LinkService
+import dev.orither.ui.LocalBackend
+import dev.orither.ui.LocalMemory
+import dev.orither.ui.Memory
+import dev.orither.ui.OritherTheme
+import dev.orither.ui.edgeToEdge
+import dev.orither.ui.RealBackend
 import dev.orither.ui.Root
+import dev.orither.ui.guide.GuideActivity
 
 class MainActivity : ComponentActivity() {
-    private var deepLink by mutableStateOf<String?>(null)
-
-    private val askForNotifications =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        edgeToEdge()
         LinkService.start(this)
-        // A link is followed once: not again as the screen turns, nor from Recents.
-        val fresh = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-        deepLink = intent.dataString.takeIf { fresh }
-        setContent { Root(deepLink, onDeepLinkUsed = { deepLink = null }) }
+        // Once: not again as the screen turns, nor from Recents.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) pick(intent)
+        setContent {
+            CompositionLocalProvider(LocalBackend provides RealBackend.of(this), LocalMemory provides Memory.of(this)) {
+                OritherTheme {
+                    Root(guide = { startActivity(GuideActivity.intent(this, it?.whats?.first()?.id)) })
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+    }
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        deepLink = intent.dataString
+        pick(intent)
+    }
+
+    /** Uses the computer that was tapped on the app's icon. */
+    private fun pick(intent: Intent) {
+        Targets.of(this).tapped(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID))?.let(Memory.of(this)::pick)
+    }
+
+    companion object {
+        /** Whether the person has this app in front of them. */
+        @Volatile
+        var inFront = false
+            private set
     }
 }

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.net.ConnectivityManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -16,10 +17,13 @@ import android.provider.Settings
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
+import dev.orither.FULL_APP
 import dev.orither.R
 import dev.orither.feature.Access
 import dev.orither.feature.Feature
 import dev.orither.feature.body
+import dev.orither.feature.devices.PhoneLook
+import dev.orither.feature.devices.phoneLook
 import dev.orither.link.Link
 import dev.orither.link.LinkStream
 import dev.orither.link.Peer
@@ -38,12 +42,20 @@ private data class Battery(val level: Int, val charging: Boolean)
 @Serializable
 private data class Storage(val free: Long, val total: Long)
 
-/** This app's version, and that its helper can install an update from a computer (`update`). */
+/**
+ * This app's version, that its helper can install an update from a computer (`update`), which of
+ * the two editions it is, so that an update stays in the same one, and whether the phone's network
+ * may cost money, so that no computer sends one unasked.
+ */
 @Serializable
-private data class App(val version: String, val installs: Boolean)
+private data class App(val version: String, val installs: Boolean, val edition: String, val metered: Boolean)
+
+/** That `files/write` with a size [answers] what came of it: an older app only ends the stream. */
+@Serializable
+private data class Files(val answers: Boolean)
 
 @Serializable
-private data class Details(val model: String, val android: String, val storage: Storage, val app: App)
+private data class Details(val model: String, val android: String, val storage: Storage, val app: App, val files: Files, val look: PhoneLook)
 
 /** What the computer shows about the phone itself. */
 internal class About(private val context: Context) : Feature {
@@ -99,11 +111,14 @@ internal class About(private val context: Context) : Feature {
         return Battery((level * 100f / scale).roundToInt(), charging)
     }
 
-    private fun details(): Details {
+    private suspend fun details(): Details {
         val stats = StatFs(Environment.getDataDirectory().path)
-        val name = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-        return Details(name, Build.VERSION.RELEASE, Storage(stats.availableBytes, stats.totalBytes), App(version, installs = true))
+        // True without a network, too.
+        val metered = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+        val app = App(version, installs = true, edition = if (FULL_APP) "full" else "basic", metered)
+        val storage = Storage(stats.availableBytes, stats.totalBytes)
+        return Details(phoneName(context), Build.VERSION.RELEASE, storage, app, Files(answers = true), phoneLook(context))
     }
 
     private fun wallpaper(): Bitmap {

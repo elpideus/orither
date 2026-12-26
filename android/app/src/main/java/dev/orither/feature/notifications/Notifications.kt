@@ -22,14 +22,21 @@ import dev.orither.R
 import dev.orither.engine.EngineClient
 import dev.orither.feature.Access
 import dev.orither.feature.Feature
+import dev.orither.feature.Features
+import dev.orither.feature.access.What
+import dev.orither.feature.arguments
 import dev.orither.feature.body
+import dev.orither.feature.capture.OwnCaptures
+import dev.orither.feature.openOnPhone
 import dev.orither.feature.text
 import dev.orither.feature.textOrNull
 import dev.orither.feature.whatsapp.WhatsAppListener
 import dev.orither.link.Link
 import dev.orither.link.LinkStream
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -37,7 +44,6 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** The listener behind every feature that reads notifications, as the engine names it. */
 internal const val LISTENER = "dev.orither/dev.orither.feature.whatsapp.WhatsAppListener"
-private const val OPENER = "dev.orither/dev.orither.feature.notifications.OpenActivity"
 private const val ID = "notifications"
 private const val EXTRA_KEY = "key"
 private const val EXTRA_APP = "app"
@@ -84,12 +90,14 @@ internal class Notifications(private val context: Context, private val engine: E
         grants = Access.listenerGrants(LISTENER),
     )
 
+    init {
+        Listening(context, engine).start(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    }
+
     override suspend fun call(method: String, body: JsonElement, peer: String): JsonElement = when (method) {
         "list" -> body(Shade.all())
-        // With a capture's session it opens on that capture's display, and on the phone's own otherwise.
         "open" -> {
-            val opener = listOf("-n", OPENER, "--es", EXTRA_KEY, body.text("key"), "--es", EXTRA_APP, body.text("app"))
-            check(engine.startActivity(opener, body.textOrNull("session"))) { "Couldn't open the notification on the phone" }
+            open(body.text("key"), body.text("app"), body.textOrNull("session"))
             JsonPrimitive(true)
         }
         "dismiss" -> {
@@ -97,6 +105,16 @@ internal class Notifications(private val context: Context, private val engine: E
             JsonPrimitive(true)
         }
         else -> super.call(method, body, peer)
+    }
+
+    /** Opens it on the display that the engine's capture [session] made, and on the phone's own otherwise. */
+    private suspend fun open(key: String, app: String, session: String?) {
+        val opener = Intent(context, OpenActivity::class.java).putExtra(EXTRA_KEY, key).putExtra(EXTRA_APP, app)
+        if (session != null && !OwnCaptures.made(session)) {
+            check(engine.startActivity(arguments(opener), session)) { "Couldn't open the notification on the phone" }
+        } else {
+            check(openOnPhone(context, engine, opener)) { Features.works.why(What.APPS, "open notifications from your computer") }
+        }
     }
 
     override suspend fun stream(method: String, body: JsonElement, stream: LinkStream, peer: String) {
@@ -117,6 +135,8 @@ internal object Shade {
     private class Kept(val posted: StatusBarNotification, val shown: Shown)
 
     @Volatile private var listener: NotificationListenerService? = null
+    /** Whether a listener was there before, since the app started. */
+    private var heard = false
     private val kept = ConcurrentHashMap<String, Kept>()
     private val labels = ConcurrentHashMap<String, String>()
 
@@ -138,14 +158,15 @@ internal object Shade {
     /**
      * Takes in what is on the phone already, which computers have no need to hear about
      * again. Android can unbind the listener and bind it again while the app runs, as
-     * HyperOS does, and says nothing of what went meanwhile, so whatever was kept and is
-     * gone now is told as removed.
+     * HyperOS does, and says nothing of what went and came meanwhile, so whatever was kept
+     * and is gone now is told as removed, and what is new since then as posted.
      */
     fun connected(listener: NotificationListenerService, active: List<StatusBarNotification>) {
         this.listener = listener
         val gone = kept.keys - active.map { it.key }.toSet()
         gone.forEach { removed(it) }
-        active.forEach { take(listener, it, announce = false) }
+        active.forEach { take(listener, it, announce = heard && !kept.containsKey(it.key)) }
+        heard = true
     }
 
     fun disconnected(listener: NotificationListenerService) {
@@ -178,6 +199,7 @@ internal object Shade {
         val quiet = ranking != null &&
             (ranking.importance < NotificationManager.IMPORTANCE_DEFAULT || !ranking.matchesInterruptionFilter())
         val again = notification.flags and Notification.FLAG_ONLY_ALERT_ONCE == 0
+        val late = isLate(posted.postTime, System.currentTimeMillis())
         return Shown(
             key = posted.key,
             app = posted.packageName,
@@ -185,8 +207,8 @@ internal object Shade {
             title = title.take(MAX_TEXT),
             text = text.take(MAX_TEXT),
             time = posted.postTime,
-            alert = again || !kept.containsKey(posted.key),
-            quiet = quiet,
+            alert = !late && (again || !kept.containsKey(posted.key)),
+            quiet = quiet || late,
             picture = notification.getLargeIcon() != null,
             conversation = notification.shortcutId,
         )

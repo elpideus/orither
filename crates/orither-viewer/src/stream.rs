@@ -14,8 +14,27 @@ const KEY: u8 = 0x20;
 /// Every flag at once, which scrcpy never sends: the phone dropped pictures to
 /// stay live, see `orither_link::video`.
 const SKIPPED: u8 = 0xE0;
+/// What follows [`SKIPPED`] in the marks that this computer puts between the packets itself.
+const LOST: u8 = 1;
+const BACK: u8 = 2;
+const HERE: u8 = 3;
 /// The flags take the top bits, and the time the rest.
 const PTS: u64 = (1 << 61) - 1;
+
+/// The phone is out of reach. [`back`] or [`here`] follows once it no longer is.
+pub fn lost() -> Vec<u8> {
+    [SKIPPED, LOST].into_iter().chain([0; 10]).collect()
+}
+
+/// Its new capture follows, which starts at `bit_rate` as in [`crate::Options`].
+pub fn back(bit_rate: u32) -> Vec<u8> {
+    [SKIPPED, BACK, 0, 0].into_iter().chain(bit_rate.to_be_bytes()).chain([0; 4]).collect()
+}
+
+/// It is there again and its capture goes on, as the link held.
+pub fn here() -> Vec<u8> {
+    [SKIPPED, HERE].into_iter().chain([0; 10]).collect()
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Packet {
@@ -23,6 +42,12 @@ pub enum Packet {
     Session { width: u32, height: u32 },
     /// The phone dropped pictures to keep up, and sends none until a key frame.
     Skipped,
+    /// See [`lost`].
+    Lost,
+    /// See [`back`].
+    Back { bit_rate: u32 },
+    /// See [`here`].
+    Here,
     /// Encoded data, and when the phone took its picture in microseconds.
     /// Configuration holds no picture of its own.
     Media { config: bool, key: bool, pts: u64, data: Vec<u8> },
@@ -50,7 +75,7 @@ impl<R: Read> Reader<R> {
     }
 
     /// The next packet, or `None` once the stream has ended.
-    pub fn next(&mut self) -> Result<Option<Packet>> {
+    pub fn next_packet(&mut self) -> Result<Option<Packet>> {
         let mut head = [0; 12];
         match self.input.read_exact(&mut head) {
             Ok(()) => {}
@@ -58,7 +83,12 @@ impl<R: Read> Reader<R> {
             Err(err) => return Err(err.into()),
         }
         if head[0] & SKIPPED == SKIPPED {
-            return Ok(Some(Packet::Skipped));
+            return Ok(Some(match head[1] {
+                LOST => Packet::Lost,
+                BACK => Packet::Back { bit_rate: u32::from_be_bytes([head[4], head[5], head[6], head[7]]) },
+                HERE => Packet::Here,
+                _ => Packet::Skipped,
+            }));
         }
         let [_, _, _, _, a, b, c, d, e, f, g, h] = head;
         let pts = u64::from_be_bytes([head[0], head[1], head[2], head[3], a, b, c, d]) & PTS;
@@ -92,10 +122,10 @@ mod tests {
         bytes.push(3);
 
         let mut reader = Reader::new(Cursor::new(bytes)).unwrap();
-        assert_eq!(reader.next().unwrap(), Some(Packet::Session { width: 720, height: 1560 }));
-        assert_eq!(reader.next().unwrap(), Some(Packet::Media { config: true, key: false, pts: 0, data: vec![1, 2] }));
-        assert_eq!(reader.next().unwrap(), Some(Packet::Media { config: false, key: false, pts: 5, data: vec![3] }));
-        assert_eq!(reader.next().unwrap(), None);
+        assert_eq!(reader.next_packet().unwrap(), Some(Packet::Session { width: 720, height: 1560 }));
+        assert_eq!(reader.next_packet().unwrap(), Some(Packet::Media { config: true, key: false, pts: 0, data: vec![1, 2] }));
+        assert_eq!(reader.next_packet().unwrap(), Some(Packet::Media { config: false, key: false, pts: 5, data: vec![3] }));
+        assert_eq!(reader.next_packet().unwrap(), None);
     }
 
     #[test]
@@ -103,8 +133,18 @@ mod tests {
         let mut bytes = b"h264".to_vec();
         bytes.extend_from_slice(&[0xE0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         let mut reader = Reader::new(Cursor::new(bytes)).unwrap();
-        assert_eq!(reader.next().unwrap(), Some(Packet::Skipped));
-        assert_eq!(reader.next().unwrap(), None);
+        assert_eq!(reader.next_packet().unwrap(), Some(Packet::Skipped));
+        assert_eq!(reader.next_packet().unwrap(), None);
+    }
+
+    #[test]
+    fn a_lost_phone_and_its_next_capture_are_told_between_the_packets() {
+        let bytes = [b"h264".to_vec(), lost(), here(), back(8_000_000)].concat();
+        let mut reader = Reader::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(reader.next_packet().unwrap(), Some(Packet::Lost));
+        assert_eq!(reader.next_packet().unwrap(), Some(Packet::Here));
+        assert_eq!(reader.next_packet().unwrap(), Some(Packet::Back { bit_rate: 8_000_000 }));
+        assert_eq!(reader.next_packet().unwrap(), None);
     }
 
     #[test]

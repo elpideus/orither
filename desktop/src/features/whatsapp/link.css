@@ -1,0 +1,244 @@
+/* Orither's own client before it is linked: what it is, and linking it to the phone. */
+
+.pane.wa-link {
+  height: 100%;
+  padding: 32px 40px;
+  overflow-y: auto;
+}
+
+/* Where it is on every other page. */
+.wa-link > .back {
+  margin: -18px 0 0 -24px;
+}
+
+/* Centred by its margins, so that a window too short for it scrolls to its top. */
+.wa-link-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 48px;
+  width: 100%;
+  max-width: 1080px;
+  margin: auto;
+}
+
+.wa-link-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+  max-width: 560px;
+}
+
+.wa-link-words h1 {
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.wa-link-words > .button {
+  margin: -8px 0 0 -12px;
+}
+
+.wa-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wa-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.wa-steps li > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--press);
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wa-link-note {
+  max-width: 54ch;
+  font-size: 13px;
+  text-wrap: pretty;
+}
+
+.wa-link-words > .wa-link-web {
+  margin-top: -12px;
+}
+
+.pair-card.wa-link-card {
+  min-width: 304px;
+}
+
+.pair-code.wa-code {
+  min-height: 248px;
+  align-items: center;
+  font-size: 34px;
+}
+
+.wa-number {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  width: 248px;
+  min-height: 248px;
+}
+
+.wa-number label {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.wa-number-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.wa-number-actions .button[data-kind="quiet"] {
+  margin-left: -14px;
+}
+
+.wa-problem {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.wa-link-stopped,
+.wa-link-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 248px;
+  min-height: 248px;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.wa-link-stopped > .lucide {
+  color: var(--text-dim);
+}
+
+/* The first time: one column, centred by its margins as above. */
+.wa-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 560px;
+  margin: auto;
+}
+
+.wa-welcome h1 {
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.wa-welcome-lead {
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.wa-welcome-has {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wa-welcome-has li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wa-welcome-has .lucide {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.wa-risk {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--r-card);
+  background: var(--danger-soft);
+}
+
+.wa-risk > .lucide {
+  margin-top: 2px;
+  color: var(--danger);
+}
+
+.wa-risk strong {
+  font-weight: 600;
+}
+
+.wa-risk p {
+  margin-top: 4px;
+  font-size: 13px;
+  text-wrap: pretty;
+}
+
+.wa-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-weight: 500;
+  user-select: none;
+}
+
+.wa-tick input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.wa-welcome-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 1060px) {
+  .pane.wa-link {
+    padding: 24px 28px;
+  }
+  .wa-link > .back {
+    margin: -10px 0 0 -12px;
+  }
+  .wa-link-body {
+    gap: 28px;
+  }
+  .wa-link-words {
+    gap: 16px;
+  }
+  .wa-link-words h1 {
+    font-size: 26px;
+  }
+  .wa-steps li {
+    font-size: 14px;
+  }
+}

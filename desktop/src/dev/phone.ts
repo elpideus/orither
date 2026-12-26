@@ -5,62 +5,47 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 import { media, type PeerStatus } from "../core/link";
+import { icon, picture } from "./made";
+import { whatsapp, whatsappClient, whatsappMedia } from "./whatsapp";
+import { cable, sees } from "./cable";
+import { screens, wantsScreens } from "./screens";
+import { devices, fleet, looksOf } from "./looks";
+import diagnoses from "./diagnoses.json";
+import { access, manyApps, themeOf, turnOn } from "./states";
+import { arrive, deletePhotos, dragged, files, gallery, pictureOf, play } from "./things";
 
 const minutes = (count: number) => Date.now() - count * 60_000;
 
-function picture(seed: string, width = 300, height = 300) {
-  const hash = [...seed].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
-  const hue = hash % 360;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(${hue} 55% 55%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 55% 32%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${hash % width}" cy="${hash % height}" r="${width / 5}" fill="#fff" opacity=".18"/></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
-/** Four seconds of silence, for a voice message to play. */
-function silence(seconds = 4) {
-  const rate = 8000;
-  const bytes = new Uint8Array(44 + rate * seconds).fill(128);
-  const view = new DataView(bytes.buffer);
-  const text = (at: number, words: string) => [...words].forEach((letter, index) => view.setUint8(at + index, letter.charCodeAt(0)));
-  text(0, "RIFF");
-  view.setUint32(4, 36 + rate * seconds, true);
-  text(8, "WAVEfmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate, true);
-  view.setUint16(32, 1, true);
-  view.setUint16(34, 8, true);
-  text(36, "data");
-  view.setUint32(40, rate * seconds, true);
-  let binary = "";
-  bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
-  return `data:audio/wav;base64,${btoa(binary)}`;
-}
-
-// Some people show no picture to anyone.
-const noPicture = new Set(["15550003@s.whatsapp.net", "15550005@s.whatsapp.net"]);
-media.url = (feature, method, body, peer) => {
-  const asked = body as { id?: string; chat?: string };
-  if (feature === "whatsapp" && method === "picture" && asked.id && noPicture.has(asked.id)) return "";
-  if (feature === "whatsapp" && method === "file") return asked.id === "m2" ? silence() : picture(`${asked.chat}${asked.id}`, 640, 480);
-  return picture(`${peer}${feature}${method}${JSON.stringify(body)}`, 200, 200);
-};
+media.url = (feature, method, body, peer) =>
+  feature === "whatsapp"
+    ? whatsappMedia(method, body)
+    : feature === "gallery" || feature === "files"
+      ? pictureOf(feature, method, body as Record<string, unknown>)
+      : feature === "apps"
+        ? icon(JSON.stringify(body))
+        : picture(`${peer}${feature}${method}${JSON.stringify(body)}`, 200, 200);
 
 const params = new URLSearchParams(location.search);
 
 let peers: PeerStatus[] = [
-  { id: "poco", device: { name: "POCO F7", kind: "phone" }, paired_at: Date.now() / 1000 - 86_400 * 30, online: true, route: "local" },
-  { id: "work", device: { name: "Galaxy A55", kind: "phone" }, paired_at: Date.now() / 1000 - 86_400 * 4, online: true, route: "internet" },
+  { id: "poco", device: { name: "POCO F7", kind: "phone" }, paired_at: Date.now() / 1000 - 86_400 * 30, online: true, route: "local", looks: looksOf("poco") },
+  { id: "work", device: { name: "Galaxy A55", kind: "phone" }, paired_at: Date.now() / 1000 - 86_400 * 4, online: true, route: "internet", looks: looksOf("work") },
 ];
+// ?fleet: phones of every form, from an old one to a tablet.
+if (params.has("fleet")) peers = [...peers, ...fleet];
 if (params.has("one")) peers = peers.slice(0, 1);
+if (params.has("pair")) peers = [];
+// ?away: the phone in the window is not connected. ?empty: it is, with only apps on it, and with ?empty=all not even those.
+if (params.get("trouble") === "kept_apart") peers = peers.map((peer) => (peer.id === "poco" ? { ...peer, route: "relay" } : peer));
+if (params.has("away") || params.has("removed")) peers = peers.map((peer) => (peer.id === "poco" ? { ...peer, online: false, route: null } : peer));
 let selected: string | null = "poco";
 
 const threads = [
-  { id: "1", address: "+39 333 123 4567", name: "Marta Rinaldi", snippet: "Ci vediamo alle otto?", date: minutes(8), unread: true },
-  { id: "2", address: "Intesa", name: null, snippet: "Il tuo codice di verifica è 482913.", date: minutes(41), unread: true },
-  { id: "3", address: "Poste", name: "Poste Italiane", snippet: "Il tuo pacco è in consegna oggi.", date: minutes(240), unread: false },
-  { id: "4", address: "+39 347 987 6543", name: "Luca Ferretti", snippet: "Grazie mille!", date: minutes(2000), unread: false },
+  { id: 1, address: "+393331234567", name: "Marta Rinaldi", snippet: "Ci vediamo alle otto?", date: minutes(8), unread: 2, reply: true },
+  { id: 2, address: "Intesa", name: null, snippet: "Il tuo codice di verifica è 482913.", date: minutes(41), unread: 1, reply: false },
+  { id: 3, address: "Poste", name: "Poste Italiane", snippet: "Il tuo pacco è in consegna oggi.", date: minutes(240), unread: 0, reply: false, why: "number" },
+  { id: 4, address: "+393471234567", name: "Luca Ferretti", snippet: "Grazie mille!", date: minutes(2000), unread: 0, reply: true },
+  { id: 5, address: "+390212345678", name: null, snippet: "La aspettiamo giovedì alle 9.", date: minutes(4200), unread: 0, reply: true },
 ];
 
 const chats = [
@@ -76,6 +61,7 @@ const notifications: Record<string, object[]> = {
     { key: "n1", app: "it.poste.postepay", label: "Poste Italiane", title: "Accesso", text: "Il tuo codice di accesso è 482 913", time: minutes(2), alert: false, quiet: false, picture: false, conversation: null },
     { key: "n2", app: "com.whatsapp", label: "WhatsApp", title: "Luca Ferretti", text: "Ci vediamo alle 8 in stazione?", time: minutes(14), alert: false, quiet: false, picture: true, conversation: "e" },
     { key: "n3", app: "com.amazon.mShop", label: "Amazon", title: "Consegna oggi", text: "Il tuo pacco arriva entro le 21", time: minutes(70), alert: false, quiet: true, picture: false, conversation: null },
+    { key: "n4", app: "it.poste.postepay", label: "Poste Italiane", title: "Accredito", text: "Hai ricevuto un bonifico", time: minutes(95), alert: false, quiet: false, picture: false, conversation: null },
   ],
   work: [
     { key: "w1", app: "com.microsoft.teams", label: "Teams", title: "Standup", text: "Spostato alle 15:00", time: minutes(9), alert: false, quiet: false, picture: false, conversation: null },
@@ -98,18 +84,12 @@ const replies: Record<string, unknown> = {
   // The browser has no WhatsApp Web of its own to show.
   "whatsapp.web": { state: "unsupported", unread: 4, error: null },
   "gallery.albums": [
-    { id: "camera", name: "Camera", count: 2410 },
-    { id: "shots", name: "Screenshots", count: 312 },
-    { id: "wa", name: "WhatsApp Images", count: 988 },
+    { id: "camera", name: "Camera", folder: "DCIM/Camera", count: 2410 },
+    { id: "card", name: "Camera", folder: "SD card/DCIM/Camera", count: 120 },
+    { id: "shots", name: "Screenshots", folder: "Pictures/Screenshots", count: 312 },
+    { id: "wa", name: "WhatsApp Images", folder: "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images", count: 988 },
   ],
   "files.roots": [{ name: "Phone storage", path: "/storage/emulated/0", free: 148e9, total: 512e9 }],
-  "files.list": [
-    { name: "DCIM", path: "/storage/emulated/0/DCIM", folder: true, size: 0, modified: minutes(30), mime: null },
-    { name: "Download", path: "/storage/emulated/0/Download", folder: true, size: 0, modified: minutes(300), mime: null },
-    { name: "Pictures", path: "/storage/emulated/0/Pictures", folder: true, size: 0, modified: minutes(900), mime: null },
-    { name: "Contratto affitto.pdf", path: "/storage/emulated/0/Contratto affitto.pdf", folder: false, size: 2_400_000, modified: minutes(4000), mime: "application/pdf" },
-    { name: "Matera.mp4", path: "/storage/emulated/0/Matera.mp4", folder: false, size: 840_000_000, modified: minutes(9000), mime: "video/mp4" },
-  ],
   "clipboard.state": {
     enabled: true,
     history: [
@@ -120,22 +100,23 @@ const replies: Record<string, unknown> = {
   "notifications.state": { enabled: true },
   "input.state": { supported: true, active: false },
   "hardware.devices": [
-    { id: "microphone", on: false, blocked: null, setup: false },
-    { id: "speaker", on: true, blocked: null, setup: false },
-    { id: "camera", on: false, blocked: "Needs a one-time setup that asks for your password. After that it works after every restart.", setup: true },
+    { id: "microphone", on: false, blocked: null, setup: false, how: { kind: "device", name: "Orither Microphone" } },
+    { id: "speaker", on: true, blocked: null, setup: false, how: { kind: "device", name: "Orither Speaker" } },
+    { id: "camera", on: false, blocked: "Needs a one-time setup that asks for your password. After that it works after every restart.", setup: true, how: null },
   ],
-  "calls.audio": { state: "unpaired", where: "computer", detail: null },
+  "calls.audio": { state: "unpaired", where: "computer", prefers: "computer", here: true, detail: null },
+  "calls.talk": true,
   "calls.contacts": [
-    { id: "c1", name: "Elena Bassi", picture: true, numbers: [{ number: "+39 345 220 1876", label: "Mobile" }], apps: [{ data: "11", app: "com.whatsapp", appLabel: "WhatsApp", video: false }, { data: "12", app: "com.whatsapp", appLabel: "WhatsApp", video: true }] },
-    { id: "c2", name: "Giorgio Conte", picture: false, numbers: [{ number: "+39 328 554 0921", label: "Mobile" }], apps: [{ data: "21", app: "org.telegram.messenger", appLabel: "Telegram", video: false }] },
+    { id: "c1", name: "Elena Bassi", picture: true, numbers: [{ number: "+39 345 123 4567", label: "Mobile" }], apps: [{ data: "11", app: "com.whatsapp", appLabel: "WhatsApp", video: false }, { data: "12", app: "com.whatsapp", appLabel: "WhatsApp", video: true }] },
+    { id: "c2", name: "Giorgio Conte", picture: false, numbers: [{ number: "+39 328 123 4567", label: "Mobile" }], apps: [{ data: "21", app: "org.telegram.messenger", appLabel: "Telegram", video: false }] },
     { id: "c3", name: "Marta Rinaldi", picture: true, numbers: [{ number: "+39 333 123 4567", label: "Mobile" }], apps: [{ data: "31", app: "com.whatsapp", appLabel: "WhatsApp", video: false }] },
-    { id: "c4", name: "Studio dentistico Ferri", picture: false, numbers: [{ number: "+39 080 431 2290", label: "Work" }], apps: [] },
+    { id: "c4", name: "Studio dentistico Ferri", picture: false, numbers: [{ number: "+39 080 123 4567", label: "Work" }], apps: [] },
   ],
-  "calls.sims": { sims: [{ id: "1", label: "Iliad" }, { id: "2", label: "TIM" }], preferred: null },
+  "calls.sims": { sims: [{ id: "1", label: "Iliad" }, { id: "2", label: "TIM" }], preferred: null, country: "IT" },
   "calls.recents": [
-    { number: "+39 333 123 4567", name: "Marta Rinaldi", type: "missed", date: minutes(25), duration: 0, contact: "c3" },
-    { number: "+39 02 8846 1120", name: null, type: "incoming", date: minutes(180), duration: 342, contact: null },
-    { number: "+39 345 220 1876", name: "Elena Bassi", type: "outgoing", date: minutes(1500), duration: 96, contact: "c1" },
+    { number: "+393331234567", name: "Marta Rinaldi", type: "missed", date: minutes(25), duration: 0, contact: "c3" },
+    { number: "0212345678", name: null, type: "incoming", date: minutes(180), duration: 342, contact: null },
+    { number: "+393451234567", name: "Elena Bassi", type: "outgoing", date: minutes(1500), duration: 96, contact: "c1" },
   ],
   "apps.list": ["Trenitalia", "Revolut", "Strava", "Telegram", "Spotify", "Gmail", "Maps", "Duolingo", "Notion", "Camera", "Keep", "Instagram", "Satispay", "Calendar", "Authy", "Firefox", "Settings", "Clock", "Calculator", "YouTube"].map((label) => ({
     package: `com.example.${label.toLowerCase().replace(" ", "")}`,
@@ -143,186 +124,64 @@ const replies: Record<string, unknown> = {
   })),
 };
 
-function gallery(offset: number, limit: number) {
-  const total = 300;
-  return Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, index) => {
-    const id = offset + index;
-    return { id: String(id), name: `IMG_${id}.jpg`, date: minutes(id * 400), video: id % 11 === 3, width: 4000, height: 3000 };
-  });
-}
-
 const announcePeers = () => void emit("peers", peers);
 
-// Orither's own WhatsApp client, as its helper's stand-in has it: ?wa=native is linked,
-// ?wa=link waits on a QR code, ?wa=code on a code to type; without it, WhatsApp Web is
-// the page and Settings offers the choice. waArrives(), waTyping() and waLinks() act it out.
-const ADA = "15550001@s.whatsapp.net";
-const CHARLES = "15550002@s.whatsapp.net";
-const MARY = "15550003@s.whatsapp.net";
-const GROUP = "120363000000000001@g.us";
-type WaMessage = { id: string; from: string; from_id: string; mine: boolean; text: string; at: number; media: object | null; quote: object | null; reactions: { emoji: string; mine: boolean }[]; state: string | null; forwarded: boolean; edited: boolean; deleted: boolean };
-const said = (id: string, from: [string, string] | null, text: string, at: number, more: Partial<WaMessage> = {}): WaMessage => ({
-  id,
-  from: from ? from[1] : "You",
-  from_id: from ? from[0] : ADA,
-  mine: !from,
-  text,
-  at,
-  media: null,
-  quote: null,
-  reactions: [],
-  state: from ? null : "read",
-  forwarded: false,
-  edited: false,
-  deleted: false,
-  ...more,
-});
-const charles: [string, string] = [CHARLES, "Charles"];
-const mary: [string, string] = ["999@lid", "Mary"];
-const waMessages: Record<string, WaMessage[]> = {
-  [CHARLES]: [
-    said("m0", null, "Back from the marsh", minutes(55), { reactions: [{ emoji: "👍", mine: false }] }),
-    said("m1", charles, "Tea at four?", minutes(50)),
-    said("m2", charles, "", minutes(2), { media: { kind: "voice", mime: "audio/ogg; codecs=opus", seconds: 4, size: 6 }, quote: { id: "m1", from: "Charles", mine: false, text: "Tea at four?", kind: null } }),
-  ],
-  [MARY]: [said("h1", mary, "Hello from before.", minutes(300)), said("h2", mary, "Did the *herons* come back?", minutes(290))],
-  [GROUP]: [
-    said("g1", mary, "Saturday at seven, by the north pool", minutes(1_530)),
-    said("g2", charles, "The nest", minutes(130), { media: { kind: "image", mime: "image/jpeg", size: 48_000, width: 640, height: 480 }, reactions: [{ emoji: "😍", mine: false }] }),
-    said("g3", mary, "", minutes(128), { media: { kind: "sticker", mime: "image/webp", size: 30 } }),
-    said("g4", null, "I'll bring the _good_ binoculars", minutes(126), { quote: { id: "g1", from: "Mary", mine: false, text: "Saturday at seven, by the north pool", kind: null } }),
-    said("g5", [ "15550006@s.whatsapp.net", "Grace" ], "Route map for Saturday", minutes(60), { media: { kind: "document", mime: "application/pdf", name: "North pool walk.pdf", size: 1_240_000, pages: 3 } }),
-  ],
-  "15550004@s.whatsapp.net": [said("b1", ["15550004@s.whatsapp.net", "Bike club"], "Ride moved to Sunday", minutes(1_500))],
-  "15550005@s.whatsapp.net": [said("o1", ["15550005@s.whatsapp.net", "Old landlord"], "The deposit is back", minutes(40_000))],
-  "15550007@s.whatsapp.net": [said("k1", null, "Thanks, see you Monday", minutes(3_000), { state: "delivered" })],
-  "15550008@s.whatsapp.net": [said("d1", ["15550008@s.whatsapp.net", "Dentist Ferri"], "Your appointment is on Thursday at 9:30", minutes(7_000))],
-  "120363000000000002@g.us": [said("f1", ["15550009@s.whatsapp.net", "Mum"], "", minutes(20), { media: { kind: "image", mime: "image/jpeg", width: 480, height: 640 } }), said("f2", ["15550009@s.whatsapp.net", "Mum"], "Sunday lunch at ours?", minutes(19))],
-};
-const waChats = [
-  { id: CHARLES, title: "Charles", kind: "direct", unread: 1, marked: false, pinned: true, archived: false, muted: false, number: "+15550002", members: 0 },
-  { id: "120363000000000002@g.us", title: "Family", kind: "group", unread: 2, marked: false, pinned: false, archived: false, muted: false, number: null, members: 5 },
-  { id: GROUP, title: "Heron Watch", kind: "group", unread: 0, marked: true, pinned: false, archived: false, muted: false, number: null, members: 4 },
-  { id: MARY, title: "Mary", kind: "direct", unread: 2, marked: false, pinned: false, archived: false, muted: false, number: "+15550003", members: 0 },
-  { id: "15550004@s.whatsapp.net", title: "Bike club", kind: "direct", unread: 0, marked: false, pinned: false, archived: false, muted: true, number: "+15550004", members: 0 },
-  { id: "15550007@s.whatsapp.net", title: "Kofi Mensah", kind: "direct", unread: 0, marked: false, pinned: false, archived: false, muted: false, number: "+15550007", members: 0 },
-  { id: "15550008@s.whatsapp.net", title: "Dentist Ferri", kind: "direct", unread: 0, marked: false, pinned: false, archived: false, muted: false, number: "+15550008", members: 0 },
-  { id: "15550005@s.whatsapp.net", title: "Old landlord", kind: "direct", unread: 0, marked: false, pinned: false, archived: true, muted: false, number: "+15550005", members: 0 },
-];
-function waList() {
-  const chats = waChats.map((chat) => {
-    const last = waMessages[chat.id]?.at(-1);
-    const kind = (last?.media as { kind?: string; name?: string } | null) ?? null;
-    return { ...chat, at: last?.at ?? 0, last: last && { id: last.id, text: last.text, at: last.at, mine: last.mine, state: last.state, kind: kind?.kind ?? null, name: kind?.name ?? null, from: last.from, deleted: last.deleted } };
-  });
-  chats.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
-  return { chats };
-}
-const wanted = params.get("wa");
-const wa = {
-  mode: wanted ? "native" : "web",
-  understood: Boolean(wanted),
-  receipts: true,
-  notify: true,
-  state: wanted === "native" ? "online" : wanted ? "linking" : "off",
-  step: wanted === "link" ? { kind: "qr", code: "2@stand-in,not-a-real-code,made-up-for-the-preview" } : wanted === "code" ? { kind: "pair_code", code: "HERO-N123" } : null,
-  error: null as string | null,
-  linked: wanted === "native",
-  me: wanted === "native" ? { id: ADA, name: "Ada", phone: "+15550001" } : null,
-  unread: 0,
-  missing: false,
-} as Record<string, unknown>;
-const waUnread = () => waChats.filter((chat) => !chat.archived && (chat.unread > 0 || chat.marked)).length;
-const waTell = () => void emit("notice", { feature: "whatsapp", method: "client", body: { ...wa, unread: waUnread() }, peer: null });
-const waUpdated = (chats: string[]) => void emit("notice", { feature: "whatsapp", method: "updated", body: { chats, unread: waUnread() }, peer: null });
-const waLinks = () => {
-  Object.assign(wa, { state: "online", step: null, linked: true, me: { id: ADA, name: "Ada", phone: "+15550001" } });
-  waTell();
-};
-let waSent = 0;
-function whatsappClient(method: string, body: Record<string, unknown>) {
-  switch (method) {
-    case "client":
-      return { ...wa, unread: waUnread() };
-    case "use":
-      if (body.mode === "native") {
-        if (!body.understood && !wa.understood) throw "Tick that you understand the risk first";
-        Object.assign(wa, { mode: "native", understood: true, error: null });
-        if (!wa.linked) {
-          Object.assign(wa, { state: "linking", step: null });
-          setTimeout(() => {
-            Object.assign(wa, { step: { kind: "qr", code: "2@stand-in,not-a-real-code,made-up-for-the-preview" } });
-            waTell();
-          }, 500);
-        } else wa.state = "online";
-      } else Object.assign(wa, { mode: "web", state: "off", step: null });
-      return { ...wa, unread: waUnread() };
-    case "link":
-      Object.assign(wa, { state: "linking", error: null, step: null });
-      waTell();
-      setTimeout(() => {
-        wa.step = body.phone ? { kind: "pair_code", code: "HERO-N123" } : { kind: "qr", code: "2@stand-in,not-a-real-code,made-up-for-the-preview" };
-        waTell();
-      }, 500);
-      return null;
-    case "cancel":
-      Object.assign(wa, { state: "off", step: null });
-      waTell();
-      return null;
-    case "unlink":
-      Object.assign(wa, { mode: "web", state: "off", step: null, linked: false, me: null });
-      setTimeout(waTell, 300);
-      return { confirmed: true };
-    case "options":
-      Object.assign(wa, body);
-      waTell();
-      return { ...wa, unread: waUnread() };
-    case "list":
-      return waList();
-    case "messages": {
-      const all = waMessages[body.chat as string] ?? [];
-      const end = body.before ? all.findIndex(({ id }) => id === body.before) : all.length;
-      return all.slice(Math.max(0, end - 60), end);
-    }
-    case "read": {
-      const chat = waChats.find(({ id }) => id === body.chat);
-      if (chat) Object.assign(chat, { unread: 0, marked: false });
-      waUpdated([body.chat as string]);
-      return null;
-    }
-    case "send": {
-      const chat = body.chat as string;
-      const id = `s${++waSent}`;
-      const quoted = (waMessages[chat] ?? []).find((message) => message.id === body.quote);
-      const file = body.file as string | null;
-      const name = file?.split("/").pop();
-      const media = file ? (/\.(jpe?g|png|webp)$/i.test(file) ? { kind: "image", mime: "image/jpeg", width: 640, height: 480 } : { kind: "document", name, mime: "application/octet-stream", size: 420_000 }) : null;
-      const line = said(id, null, (body.text as string).trimEnd(), Date.now(), {
-        state: "sent",
-        media,
-        quote: quoted ? { id: quoted.id, from: quoted.mine ? "You" : quoted.from, mine: quoted.mine, text: quoted.text, kind: null } : null,
-      });
-      (waMessages[chat] ??= []).push(line);
-      waUpdated([chat]);
-      setTimeout(() => {
-        line.state = "delivered";
-        waUpdated([chat]);
-      }, 900);
-      setTimeout(() => {
-        line.state = "read";
-        waUpdated([chat]);
-      }, 2_400);
-      return { id };
-    }
-    case "save":
-      void emit("notice", { feature: "whatsapp", method: "saved", body: { name: "North pool walk.pdf", path: "/home/ada/Downloads/North pool walk.pdf" }, peer: null });
-      return { path: "/home/ada/Downloads/North pool walk.pdf" };
-    case "viewing":
-      return null;
-    default:
-      return undefined;
+// ?helperless: the phone reads only the texts that arrive, and gives them names of its own.
+if (params.has("helperless")) replies["sms.threads"] = threads.slice(0, 2).map((thread) => ({ ...thread, id: `new:${thread.address}` }));
+/** Answering a text. ?answer=refused: the phone says no. ?answer=lost: it never says what came of it, though it was sent. ?answer=slow. */
+async function answered({ thread, text }: Record<string, unknown>) {
+  const how = params.get("answer");
+  await new Promise((done) => setTimeout(done, how === "slow" ? 8000 : 900));
+  if (how === "refused") {
+    replies["sms.threads"] = (replies["sms.threads"] as typeof threads).map((one) => (one.id === thread ? { ...one, reply: false } : one));
+    return { is: "refused", why: "Your phone lets Orither answer a text only while its notification is there. Answer this one on the phone." };
   }
+  const send = () => void (replies["sms.messages"] = [...(replies["sms.messages"] as object[]), { id: Date.now(), body: text, date: Date.now(), incoming: false }]);
+  if (how !== "lost") send();
+  else setTimeout(() => (send(), void emit("notice", { feature: "sms", method: "received", body: { name: "Marta Rinaldi", address: "+39 333 123 4567", body: "ok" }, peer: "poco" })), 4000);
+  return { is: how === "lost" ? "unknown" : "sent" };
 }
+if (params.has("empty")) {
+  Object.assign(replies, { "sms.threads": [], "sms.messages": [], "whatsapp.chats": { allowed: true, chats: [] }, "gallery.albums": [], "clipboard.state": { enabled: true, history: [] }, "calls.recents": [], "calls.contacts": [] });
+  if (params.get("empty") === "all") replies["apps.list"] = [];
+  Object.assign(notifications, { poco: [], work: [] });
+}
+if (params.has("many")) {
+  const long = "The parents of class 3B, the school trip, the bus and who still has to pay for it";
+  Object.assign(replies, {
+    "apps.list": manyApps,
+    "sms.threads": Array.from({ length: 300 }, (_, index) => ({ id: index + 1, address: `+39 333 000 ${1000 + index}`, name: index === 0 ? long : `Contact ${index}`, snippet: "Una riga di testo che va avanti più a lungo di quanto ci stia", date: minutes(index * 90), unread: Number(index < 120) })),
+    "calls.contacts": Array.from({ length: 5000 }, (_, index) => ({ id: `m${index}`, name: index === 0 ? long : `Contact ${index}`, picture: index % 3 === 0, numbers: [{ number: `+39 333 000 ${1000 + index}`, label: "Mobile" }], apps: [] })),
+  });
+  notifications.poco = Array.from({ length: 60 }, (_, index) => ({ key: `x${index}`, app: `com.example.app${index % 7}`, label: index % 7 ? `App ${index % 7}` : "The extremely long name some shops give their loyalty card application", title: `Title ${index}`, text: "A line of text that is longer than the column it has to fit in, by quite a lot of words", time: minutes(index * 3), alert: false, quiet: false, picture: false, conversation: null }));
+  peers[0].device.name = "Maria Antonietta's old Xiaomi Redmi Note 13 Pro+ 5G";
+}
+// ?audio=none, failed, another, microphone or slow: where a call's sound can be heard.
+const sounds: Record<string, object> = {
+  none: { state: "unsupported", where: "phone", prefers: "computer", here: false, why: "computer", detail: "Call sound needs PipeWire on this computer." },
+  failed: { state: "unpaired", where: "phone", prefers: "computer", here: true, why: "failed", detail: "The phone did not hand the sound over." },
+  another: { state: "unpaired", where: "another", prefers: "computer", here: true, why: "another", detail: "This call's sound is on another computer." },
+  microphone: { state: "unsupported", where: "phone", prefers: "computer", here: false, why: "microphone", detail: "Windows does not let apps use the microphone." },
+  slow: { state: "disconnected", where: "phone", prefers: "computer", here: false, why: "slow-link", detail: "Bluetooth alone is too slow for a call's sound. It comes here again on Wi-Fi." },
+};
+const sound = sounds[params.get("audio") ?? ""];
+if (sound) replies["calls.audio"] = sound;
+// ?windows: what the phone's devices are there. ?windows=nocable: with no virtual cable for its microphone.
+if (params.has("windows")) {
+  const cable = params.get("windows") !== "nocable";
+  replies["hardware.devices"] = [
+    { id: "microphone", on: false, blocked: cable ? null : "Windows takes a microphone only through a virtual cable, and this computer has none.", setup: false, how: cable ? { kind: "cable", name: "CABLE Output (VB-Audio Virtual Cable)" } : { kind: "cable", get: "https://vb-audio.com/Cable/" } },
+    { id: "speaker", on: true, blocked: null, setup: false, how: { kind: "copy" } },
+    { id: "camera", on: false, stopped: true, blocked: null, setup: false, how: { kind: "device", name: "Orither Camera", restart: true } },
+  ];
+}
+
+/** A phone nobody had linked shows up, as after a setup linked it. */
+const joins = (name = "POCO F7") => {
+  const id = `new${peers.length}`;
+  peers = [...peers, { id, device: { name, kind: "phone" }, paired_at: Date.now() / 1000, online: true, route: "local", looks: { name, said: null, chosen: {} } }];
+  announcePeers();
+};
 
 mockWindows("main");
 // Orither's own updates: ?update=available, downloading, ready, current, failed or manual.
@@ -368,7 +227,7 @@ let ai = {
 };
 let aiLog = params.has("ai") || params.has("ask")
   ? [
-      { time: minutes(1), client: "Claude Code", tool: "calls_dial", phrase: "call +39 345 220 1876", kind: "act", outcome: "denied", detail: "You said no", phone: "POCO F7" },
+      { time: minutes(1), client: "Claude Code", tool: "calls_dial", phrase: "call +39 345 123 4567", kind: "act", outcome: "denied", detail: "You said no", phone: "POCO F7" },
       { time: minutes(3), client: "Claude Code", tool: "texts_threads", phrase: "read your list of texts", kind: "read", outcome: "done", detail: "Reading is allowed", phone: null },
       { time: minutes(9), client: "DemidoStudio", tool: "files_delete", phrase: "delete /storage/emulated/0/Download/old.pdf from your phone", kind: "act", outcome: "done", detail: "You allowed it", phone: null },
     ]
@@ -408,61 +267,80 @@ function updates(method: string, body: Record<string, unknown>) {
   return update;
 }
 
+// Windows' firewall: ?firewall keeps phones out, ?firewall=all keeps everything out.
+let firewall = { supported: params.has("firewall"), blocked: params.has("firewall"), fixable: params.get("firewall") !== "all" };
+
 mockIPC(
   (command, payload) => {
     const args = (payload ?? {}) as { feature: string; method: string; body: Record<string, unknown>; peer?: string | null; id?: string };
     const phone = args.peer ?? selected ?? "poco";
     switch (command) {
       case "peers":
-        return params.has("pair") ? [] : peers;
+        return peers;
       case "selected":
         return selected;
-      case "unlinked":
-        return params.has("unlinked") ? ["POCO F7", "Pixel 8"] : [];
-      case "forget_unlinked":
-        return null;
+      case "started_afresh":
+        return params.has("afresh") ? { account: params.get("afresh") || "none" } : null;
       case "select":
-        selected = args.id ?? null;
+        selected = args.id!;
         return null;
-      case "invite":
-        return { code: "K7QM-2XPD", uri: "orither://pair/K7QM2XPDN4RT8VWYZ3F6HJ9CBG", expires_in_secs: 300 };
       case "theme":
-        return params.has("light")
-          ? { window: "#eff0f1", view: "#fcfcfc", button: "#fcfcfc", text: "#232627", dim: "#707d8a", accent: "#3daee9", on_accent: "#ffffff" }
-          : params.has("pink")
-            ? { window: "#171717", view: "#1c1c1c", button: "#252525", text: "#ebebeb", dim: "#a0a0a0", accent: "#e6a5d9", on_accent: "#341e30" }
-            : null;
+        return themeOf(params);
       case "plugin:dialog|open":
-        return "/home/ada/Pictures/Heron at dawn.jpg";
+        return (payload as { options?: { multiple?: boolean } }).options?.multiple ? ["/home/ada/Pictures/Heron at dawn.jpg", "/home/ada/Pictures/Heron at dusk.jpg"] : "/home/ada/Pictures/Heron at dawn.jpg";
       case "call": {
         const { feature, method, body } = args;
         if (feature === "updates") return updates(method, body);
         if (feature === "ai") return aiCall(method, body);
+        if (feature === "screens") return screens(method, body);
         if (feature === "whatsapp") {
           const answer = whatsappClient(method, body);
           if (answer !== undefined) return answer;
         }
-        if (feature === "setup" && method === "devices") {
-          const wanted = params.get("usb");
-          if (wanted === null) return { adb: true, devices: [] };
-          if (wanted === "held")
-            return {
-              adb: true,
-              devices: [],
-              held: [{ path: "1-9", name: "Xiaomi POCO F7" }],
-              others: [
-                { pid: 142854, port: 5040, program: "/home/ada/Android/Sdk/platform-tools/adb", parent: "systemd", age_secs: 18_600, stoppable: true },
-                { pid: 3166, port: 5038, program: "adb", parent: "greenlit-android", age_secs: 21_000, stoppable: false },
-              ],
-            };
-          if (wanted === "stuck") return { adb: true, devices: [], held: [{ path: "1-9", name: "Xiaomi POCO F7" }], others: [] };
-          const state = wanted === "unauthorized" ? "unauthorized" : "ready";
-          return { adb: true, devices: [{ serial: "R5CT1234", model: "Galaxy S24", state, app: wanted === "installed" ? "0.1.1" : null }] };
+        if (feature === "link") return method === "diagnose" ? diagnoses.find(({ reason }) => reason === (params.get("trouble") ?? (params.has("removed") ? "removed" : params.has("away") ? "no_answer" : "fine"))) ?? diagnoses[0] : null;
+        if (feature === "firewall") {
+          if (method === "allow") firewall = { ...firewall, blocked: false };
+          return firewall;
+        }
+        if (feature === "logs") return null;
+        if (feature === "devices") {
+          const done = devices(method, body, peers);
+          if (done.peers) {
+            peers = done.peers;
+            announcePeers();
+          }
+          return done.answer;
+        }
+        if (feature === "notifications" && method === "dismiss") return void pretend.noteGoes(String(body.key), args.peer ?? undefined);
+        if (feature === "clipboard" && method === "forget") {
+          const state = replies["clipboard.state"] as { history: { id: number }[] };
+          replies["clipboard.state"] = { ...state, history: state.history.filter(({ id }) => body.id !== undefined && id !== body.id) };
+          void emit("notice", { feature: "clipboard", method: "changed", body: null, peer: null });
+          return null;
+        }
+        if (feature === "clipboard" && method === "text") return "pasted here";
+        if (feature === "transfer" && method === "cancel") return pretend.copyEnds((body as { id: number }).id, "here");
+        // The computer answers for itself; the rest needs the phone.
+        const here = ["setup", "clipboard", "input", "hardware"].includes(feature) || ["notifications.state", "notifications.enable", "calls.audio"].includes(`${feature}.${method}`);
+        if (!here && !peers.find(({ id }) => id === phone)?.online) throw "The phone is not connected";
+        if (feature === "access" && method === "ask") {
+          setTimeout(() => {
+            turnOn(body.id as string, params);
+            void emit("notice", { feature: "access", method: "changed", body: null, peer: phone });
+          }, 2500);
+          return { shown: "screen" };
+        }
+        if (feature === "access") {
+          // ?old: an app from before phones could say.
+          if (params.has("old")) throw "No such method";
+          return access(params);
         }
         // The POCO's app is a version behind, the Galaxy's from before phones said theirs.
+        // ?removed: the phone in the window is on the cable, and Orither is not on it any more.
+        if (feature === "setup" && method === "gone") return params.has("removed");
+        if (feature === "setup" && method === "replaced") return [];
         if (feature === "setup" && method === "phone-app") {
-          const installed = body.peer === "poco" ? "0.5.0" : null;
-          return { installed, ours: "0.5.1", outdated: true, updating: false };
+          return { installed: "0.7.0", ours: "0.7.1", outdated: true, updating: false };
         }
         if (feature === "setup" && method === "update") {
           const peer = body.peer as string;
@@ -471,13 +349,35 @@ mockIPC(
           setTimeout(() => {
             const failed = peer === "work" && params.has("updatefails");
             void emit("notice", failed
-              ? { feature: "setup", method: "update-failed", body: { peer, error: "Orither on this phone is too old to update itself, and this computer cannot reach it any other way. Plug the phone in once and choose Update again, or allow After restarts in Orither on the phone. Later versions update with no cable." }, peer: null }
-              : { feature: "setup", method: "updated", body: { peer, version: "0.5.1" }, peer: null });
+              ? { feature: "setup", method: "update-failed", body: { peer, error: "A part of Orither is not running on this phone, and this computer cannot reach the phone any other way. Plug it in once and choose Update again, or allow After restarts in Orither on the phone." }, peer: null }
+              : { feature: "setup", method: "updated", body: { peer, version: "0.7.1" }, peer: null });
           }, steps.length * 1200);
           return null;
         }
+        if (feature === "setup") return cable(method, body, joins);
+        if (feature === "sms" && method === "reply") return answered(body);
+        if (feature === "sms" && method === "read") {
+          replies["sms.threads"] = (replies["sms.threads"] as typeof threads).map((thread) => (thread.id === body.thread ? { ...thread, unread: 0 } : thread));
+          void emit("notice", { feature: "sms", method: "changed", body: null, peer: phone });
+          return true;
+        }
+        if (feature === "viewer") return method === "play" ? play(body as unknown as Parameters<typeof play>[0]) : null;
         if (feature === "gallery" && method === "items") return gallery(body.offset as number, body.limit as number);
+        if (feature === "gallery" && method === "delete") return deletePhotos(body.ids as string[], () => void emit("notice", { feature: "gallery", method: "changed", body: null, peer: phone }));
+        if (feature === "gallery" && method === "about") return { size: 3_400_000 };
+        if (feature === "transfer" && method === "save") {
+          const [first, ...others] = (body.files as { name: string }[]).map(({ name }) => `/home/ada/${body.folder ? "Desktop" : "Downloads"}/${name}`);
+          void emit("notice", { feature: "transfer", method: "saved", body: { id: Date.now(), name: first.split("/").at(-1), count: others.length + 1, folder: body.folder ? "Desktop" : "Downloads" }, peer: null });
+          return [first, ...others];
+        }
+        if (feature === "drag") return dragged(method, body.files as { size: number | null }[]);
+        if (feature === "transfer" && method === "upload") return arrive(body.files as string[], body.folder as string);
+        if (feature === "files") {
+          const answer = files(method, body);
+          if (answer !== undefined) return answer;
+        }
         if (feature === "notifications" && method === "list") return notifications[phone] ?? [];
+        if (feature === "calls" && method === "contacts") return (replies["calls.contacts"] as object[]).slice(0, body.limit as number);
         if (feature === "calls" && method === "list") return { calls: calls[phone] ?? [] };
         if (feature === "calls" && ["answer", "decline", "hangup"].includes(method)) {
           const list = (calls[phone] ?? []) as { id: string; state: string; since: number }[];
@@ -492,8 +392,11 @@ mockIPC(
           }, 2000);
           return true;
         }
+        if (params.get("trouble") === "silent" && feature === "system") return new Promise(() => {});
         if (phone === "work" && feature === "system" && method === "battery") return { level: 41, charging: true };
         if (phone === "work" && feature === "system" && method === "about") return { model: "Galaxy A55", android: "15", storage: { free: 61e9, total: 128e9 } };
+        if (feature === "hardware" && method === "set") return changeDevice(body.id as string, { on: body.on });
+        if (feature === "hardware" && method === "setup") return changeDevice(body.id as string, { on: true, blocked: null, setup: false, how: { kind: "device", name: "Orither Camera" } });
         return replies[`${feature}.${method}`] ?? null;
       }
       default:
@@ -503,10 +406,30 @@ mockIPC(
   { shouldMockEvents: true },
 );
 
+function changeDevice(id: string, now: object) {
+  const devices = replies["hardware.devices"] as { id: string }[];
+  replies["hardware.devices"] = devices.map((device) => (device.id === id ? { ...device, ...now } : device));
+  return null;
+}
+
 // Lets things happen while the page is watched, from the console or the address bar.
 const pretend = {
   smsArrives: () =>
     emit("notice", { feature: "sms", method: "received", body: { name: null, address: "Intesa", body: "Il tuo codice di verifica è 482913." }, peer: "poco" }),
+  /** A notification comes, or an old one says something new. */
+  noteComes: (key = `now${Date.now()}`, title = "Biglietto pronto", phone = "poco") =>
+    emit("notice", { feature: "notifications", method: "posted", body: { key, app: "it.trenitalia.app", label: "Trenitalia", title, text: "Il tuo treno parte dal binario 4", time: Date.now(), alert: false, quiet: false, picture: false, conversation: null }, peer: phone }),
+  noteGoes: (key: string, phone = "poco") => emit("notice", { feature: "notifications", method: "removed", body: { key }, peer: phone }),
+  /** The person reads them on the phone. */
+  readsTexts: () => {
+    replies["sms.threads"] = (replies["sms.threads"] as typeof threads).map((thread) => ({ ...thread, unread: 0 }));
+    void emit("notice", { feature: "notifications", method: "removed", body: { key: "sms" }, peer: "poco" });
+  },
+  /** Somebody new on the phone. With `quiet` it says nothing of it, as phones before 0.7. */
+  meets: (name = "Bruno Aloisi", quiet = false) => {
+    replies["calls.contacts"] = [{ id: name, name, picture: false, numbers: [{ number: "+39 320 555 0142", label: "Mobile" }], apps: [] }, ...(replies["calls.contacts"] as object[])];
+    if (!quiet) void emit("notice", { feature: "calls", method: "contacts-changed", body: null, peer: "poco" });
+  },
   callRings: (phone = "work") => {
     calls = {
       ...calls,
@@ -524,23 +447,44 @@ const pretend = {
     peers = peers.map((peer) => (peer.id === phone ? { ...peer, route } : peer));
     announcePeers();
   },
-  copies: () =>
-    emit("notice", { feature: "transfer", method: "progress", body: { id: 1, name: "Matera.mp4", done: 320e6, total: 840e6, finished: false }, peer: null }),
+  copies: (count = 1) => emit("notice", { feature: "transfer", method: "progress", body: { id: count, name: "Matera.mp4", index: count - 1, count, done: 320e6, total: 840e6 }, peer: null }),
+  copyEnds: (count = 1, cancelled: "here" | "there" | null = "there", arrived = count - 1) =>
+    emit("notice", { feature: "transfer", method: "ended", body: { id: count, cancelled, name: "Matera.mp4", arrived, count }, peer: null }),
+  fileSaved: (name = "Matera.mp4") => emit("notice", { feature: "transfer", method: "saved", body: { id: Date.now(), name, count: 1, folder: "Downloads" }, peer: null }),
+  fileFails: (error = "Contratto firmato.pdf: There is not enough room on your phone") => emit("notice", { feature: "transfer", method: "failed", body: { error }, peer: null }),
+  helperFails: (network = true) =>
+    emit("notice", {
+      feature: "helper",
+      method: "failed",
+      body: network
+        ? { error: "Wireless debugging was not allowed on your phone's network. Allow it there, or plug the phone in once.", network, phone: "poco" }
+        : { error: "Developer options are off on your phone. Turn them on again, with USB debugging, so that all of Orither can start.", network, phone: "poco" },
+      peer: null,
+    }),
+  /** "Stop" on the phone's own notice, while a program here uses the device. */
+  stopsDevice: (id = "speaker") => {
+    changeDevice(id, { on: false });
+    void emit("notice", { feature: "hardware", method: "failed", body: { id, error: `The ${id} on your phone was stopped. Turn it on here to use it again.`, stopped: true }, peer: null });
+    void emit("notice", { feature: "hardware", method: "changed", body: null, peer: null });
+  },
+  /** Another computer opens the same app, or the phone's screen where only one can have it. */
+  takesWindow: (app: { package: string; label: string } | null = { package: "com.whatsapp", label: "WhatsApp" }) =>
+    emit("notice", { feature: "screen", method: "gone", body: { id: app?.package ?? "mirror", title: `${app?.label ?? "POCO F7's screen"} is on another computer`, detail: "Open it here again to bring it back.", problem: false, again: { app } }, peer: null }),
+  takesCamera: () => {
+    changeDevice("camera", { on: false, stopped: true, taken: true });
+    void emit("notice", { feature: "hardware", method: "failed", body: { id: "camera", error: "Another computer uses your phone's camera now. Turn it on here to take it back.", stopped: true }, peer: null });
+    void emit("notice", { feature: "hardware", method: "changed", body: null, peer: null });
+  },
   refusesClicks: (phone = "POCO F7") => emit("notice", { feature: "screen", method: "touch", body: { phone }, peer: null }),
+  asksForScreen: (method: "asking" | "allowed" | "refused" | "closed" = "asking", phone = "poco") => emit("notice", { feature: "screen", method, body: { session: "1" }, peer: phone }),
   aiAsks: (phrase = "answer the call from Marta Rinaldi on WhatsApp") => {
     const question = { id: Date.now(), tool: "calls_answer", title: "Answer a call", kind: "act", phrase, client: "Claude Code", phone: null };
     ai = { ...ai, asking: [...ai.asking, question] };
     void emit("notice", { feature: "ai", method: "asking", body: question, peer: null });
   },
-  waLinks,
-  waArrives: (chat = MARY, text = "Are you coming on Saturday?") => {
-    (waMessages[chat] ??= []).push(said(`n${Date.now()}`, chat === MARY ? mary : charles, text, Date.now()));
-    const kept = waChats.find(({ id }) => id === chat);
-    if (kept) kept.unread += 1;
-    waUpdated([chat]);
-  },
-  waTyping: (chat = CHARLES) => emit("notice", { feature: "whatsapp", method: "typing", body: { chat, from_id: chat, state: "typing" }, peer: null }),
+  wantsScreens,
+  ...whatsapp,
 };
-Object.assign(window, pretend);
+Object.assign(window, pretend, { joins, sees });
 if (params.has("ring")) setTimeout(() => pretend.callRings(), 600);
 if (params.has("clicks")) setTimeout(() => void pretend.refusesClicks(), 600);

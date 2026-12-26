@@ -34,8 +34,21 @@ fn pixel(in: Corner) -> @location(0) vec4f {
 }
 "#;
 
+/// Lets the background through, as far as the blend constant says.
+const FADES: wgpu::BlendState = {
+    let part = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::OneMinusConstant,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState { color: part, alpha: part }
+};
+
 /// The window's own background, `#171717` as everywhere in Orither.
 const BACKGROUND: wgpu::Color = wgpu::Color { r: 0.0902, g: 0.0902, b: 0.0902, a: 1.0 };
+
+/// How much of a picture that stands still shows through while the phone is out of reach.
+const FADED: f64 = 0.35;
 
 /// Where the video sits inside the window, in window pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -174,7 +187,7 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("pixel"),
                 compilation_options: Default::default(),
-                targets: &[Some(format.into())],
+                targets: &[Some(wgpu::ColorTargetState { blend: Some(FADES), ..format.into() })],
             }),
             primitive: Default::default(),
             depth_stencil: None,
@@ -245,7 +258,8 @@ impl Renderer {
         }
     }
 
-    pub fn draw(&mut self, viewport: Viewport) -> Result<()> {
+    /// Draws the newest picture, `faded` when it is an old one.
+    pub fn draw(&mut self, viewport: Viewport, faded: bool) -> Result<()> {
         let output = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(output) | wgpu::CurrentSurfaceTexture::Suboptimal(output) => output,
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
@@ -280,6 +294,8 @@ impl Renderer {
                     1.0,
                 );
                 pass.set_pipeline(&self.pipeline);
+                let shown = if faded { FADED } else { 1.0 };
+                pass.set_blend_constant(wgpu::Color { r: shown, g: shown, b: shown, a: 1.0 });
                 pass.set_bind_group(0, &pictures.binding, &[]);
                 pass.draw(0..3, 0..1);
             }

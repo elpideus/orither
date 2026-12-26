@@ -10,6 +10,8 @@ import org.json.JSONObject
 private const val OWN_PACKAGE = "dev.orither"
 /** Enough to get past anything shown on other displays. */
 private const val LOOKED_AT = 16
+/** More than a phone keeps running. */
+private const val ALL = 200
 // WindowConfiguration's activity types, which the SDK keeps hidden.
 private const val TYPE_UNDEFINED = 0
 private const val TYPE_STANDARD = 1
@@ -27,10 +29,18 @@ internal class Tasks(shell: Context) {
         @Suppress("DEPRECATION")
         val tasks = activities.getRunningTasks(LOOKED_AT)
         val task = tasks.firstOrNull { displayOf(it) == Display.DEFAULT_DISPLAY } ?: return null
-        val app = (task.baseActivity ?: task.topActivity)?.packageName ?: return null
+        val app = appOf(task) ?: return null
         if (typeOf(task) !in setOf(TYPE_UNDEFINED, TYPE_STANDARD) || app == OWN_PACKAGE) return null
         return JSONObject().put("task", task.taskId).put("package", app)
     }
+
+    /** Whether [app] is on [display]. */
+    fun isOn(display: Int, app: String): Boolean {
+        @Suppress("DEPRECATION")
+        return activities.getRunningTasks(ALL).any { displayOf(it) == display && appOf(it) == app }
+    }
+
+    private fun appOf(task: TaskInfo): String? = (task.baseActivity ?: task.topActivity)?.packageName
 
     // Both fields are public in the framework, but hidden from apps until recently.
     private fun displayOf(task: TaskInfo): Int = TaskInfo::class.java.getField("displayId").getInt(task)

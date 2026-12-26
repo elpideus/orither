@@ -1,0 +1,341 @@
+/* A drawn phone: a body with an edge that is seen on every layer, and a screen in a quiet tone of the
+   accent, which goes dark while the phone is away. */
+.device {
+  --device-tone: var(--accent);
+  --device-edge: color-mix(in oklab, var(--text) 58%, var(--bg));
+  --device-body: color-mix(in oklab, var(--text) 26%, var(--bg));
+  --device-glass: color-mix(in oklab, var(--device-tone) 32%, #121212);
+  --device-hill: color-mix(in oklab, var(--device-tone) 52%, #181818);
+  --device-off: #0f0f0f;
+  --device-cut: #0b0b0b;
+  --device-ink: #fff;
+  flex: none;
+  overflow: visible;
+}
+
+:root[data-scheme="light"] .device {
+  --device-edge: color-mix(in oklab, var(--text) 62%, var(--bg));
+  --device-body: color-mix(in oklab, var(--text) 24%, var(--bg));
+  --device-glass: color-mix(in oklab, var(--device-tone) 26%, #fff);
+  --device-hill: color-mix(in oklab, var(--device-tone) 46%, #fff);
+  --device-off: #d6d6d6;
+  --device-cut: #2b2b2b;
+  --device-ink: #1b1b1b;
+}
+
+/* One colour each, as strong in every one of them. */
+.device[data-colour] {
+  --device-tone: oklch(0.74 calc(0.12 * var(--strength, 1)) var(--hue, 0));
+  --device-edge: oklch(var(--metal, 0.7) calc(0.08 * var(--strength, 1)) var(--hue, 0));
+  --device-body: oklch(calc(var(--metal, 0.7) - 0.26) calc(0.055 * var(--strength, 1)) var(--hue, 0));
+}
+
+:root[data-scheme="light"] .device[data-colour] {
+  --device-tone: oklch(0.56 calc(0.12 * var(--strength, 1)) var(--hue, 0));
+  --device-edge: oklch(calc(var(--metal, 0.7) - 0.16) calc(0.08 * var(--strength, 1)) var(--hue, 0));
+  --device-body: oklch(calc(var(--metal, 0.7) + 0.1) calc(0.05 * var(--strength, 1)) var(--hue, 0));
+}
+
+[data-colour="graphite"] {
+  --strength: 0;
+  --metal: 0.56;
+}
+[data-colour="silver"] {
+  --strength: 0;
+  --metal: 0.86;
+}
+[data-colour="sand"] {
+  --hue: 80;
+}
+[data-colour="rose"] {
+  --hue: 12;
+}
+[data-colour="violet"] {
+  --hue: 300;
+}
+[data-colour="blue"] {
+  --hue: 250;
+}
+[data-colour="teal"] {
+  --hue: 195;
+}
+[data-colour="green"] {
+  --hue: 150;
+}
+
+.device-edge {
+  fill: var(--device-edge);
+}
+
+.device-body {
+  fill: var(--device-body);
+}
+
+.device-screen {
+  fill: var(--device-glass);
+  transition: fill var(--pop) var(--ease-out);
+}
+
+.device-hill {
+  fill: var(--device-hill);
+  transition: opacity var(--pop) var(--ease-out);
+}
+
+.device-cut {
+  fill: var(--device-cut);
+}
+
+.device-fold {
+  stroke: var(--device-edge);
+  opacity: 0.7;
+}
+
+.device-mark {
+  fill: var(--device-ink);
+  opacity: 0.86;
+  transition: opacity var(--pop) var(--ease-out);
+}
+
+.device[data-on="false"] > .device-screen {
+  fill: var(--device-off);
+}
+
+.device[data-on="false"] .device-hill {
+  opacity: 0;
+}
+
+.device[data-on="false"] > .device-mark {
+  opacity: 0.4;
+}
+
+.device[data-on="false"] > .device-own {
+  opacity: 0.5;
+}
+
+/* Filled while the phone is connected, a ring while it is not. It stands on the layer the picture is on. */
+.device-dot > :first-child {
+  fill: var(--under, var(--surface));
+}
+
+.device-dot > :last-child {
+  fill: var(--positive);
+}
+
+.device[data-on="false"] > .device-dot > :last-child {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.5;
+}
+
+/* A call comes in: the phone sends out rings. */
+.device-rings {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: device-rings 1.4s var(--ease-out) infinite;
+}
+
+@keyframes device-rings {
+  from {
+    opacity: 0.8;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.45, 1.22);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device-rings {
+    animation: none;
+  }
+}
+
+.brand-mark {
+  flex: none;
+  fill: currentColor;
+}
+
+/* Changing it */
+
+.dialog:has(> .look-editor, > .cropper) {
+  width: min(520px, 100%);
+}
+
+.look-top {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.look-fields {
+  display: grid;
+  gap: 4px;
+}
+
+.look-fields > label {
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.look-fields > label:not(:first-child) {
+  margin-top: 8px;
+}
+
+.look-fields .field {
+  width: 100%;
+}
+
+.look-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.look-choices + .look-choices {
+  margin-top: 8px;
+}
+
+.look-choices > button {
+  display: grid;
+  place-items: center;
+  min-width: 56px;
+  height: 56px;
+  border-radius: var(--r-control);
+  transition: background-color var(--fast) var(--ease-out);
+}
+
+.look-choices > button:has(> .look-colour) {
+  min-width: 36px;
+  height: 36px;
+}
+
+.look-choices > button:hover {
+  background: var(--lit);
+}
+
+.look-choices > button[aria-checked="true"] {
+  background: var(--lit);
+  box-shadow: inset 0 0 0 1.5px var(--accent-ink);
+}
+
+.look-colour {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: oklch(var(--metal, 0.7) calc(0.12 * var(--strength, 1)) var(--hue, 0));
+}
+
+/* No colour of its own: the accent the desktop has. */
+.look-colour:not([data-colour]) {
+  background: var(--accent);
+}
+
+.look-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.look-editor > .problem,
+.cropper + .problem {
+  margin-top: 12px;
+  color: var(--danger);
+}
+
+.look-note {
+  margin-top: 16px;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.look-back {
+  margin-right: auto;
+}
+
+.brand-field {
+  position: relative;
+}
+
+/* In the dialog itself, where the keyboard and a screen reader already are. */
+.brand-list {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 214px;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+}
+
+.brand-list > [aria-selected="true"] {
+  background: var(--lit);
+}
+
+.brand-list .brand-mark {
+  color: var(--text-dim);
+}
+
+.cropper-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 280px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: var(--r-card);
+  background: #0f0f0f;
+  cursor: grab;
+  touch-action: none;
+}
+
+.cropper-stage:active {
+  cursor: grabbing;
+}
+
+.cropper-window {
+  position: relative;
+  width: var(--window);
+  height: var(--window);
+}
+
+.cropper-window > img {
+  position: absolute;
+  max-width: none;
+}
+
+/* Clear where the picture stays, and dark around it, in the corners too. */
+.cropper-mask {
+  position: absolute;
+  width: var(--window);
+  height: var(--window);
+  border-radius: 20%;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.5),
+    0 0 0 400px rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+
+.cropper-size {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 12px;
+  color: var(--text-dim);
+  font-size: var(--t-small);
+}
+
+.cropper-size > .slider {
+  width: 200px;
+}

@@ -38,13 +38,13 @@ use webkit2gtk::{
 use super::{
     Chat,
     common::{
-        FOLDER, HOME, HOST, OUTSIDE, QUIET_KEPT, START_AFTER, State, Status, free_name, is_about, on_main, phone_number,
-        reveal, unread,
+        FOLDER, HOME, HOST, OUTSIDE, QUIET_KEPT, Retry, START_AFTER, State, Status, is_about, on_main, phone_number,
+        unread,
     },
     look,
 };
 use crate::{
-    features::{Phone, notifications},
+    features::{Phone, notifications, transfer},
     theme,
 };
 
@@ -100,6 +100,7 @@ struct Web {
     status: RefCell<Status>,
     /// Where the page keeps room for the view, while it does.
     place: RefCell<Option<Place>>,
+    retry: Retry,
     /// WhatsApp Web's notifications that the phone's own stood in for. A click
     /// on the phone's opens the chat through one of these, as WhatsApp would.
     quiet: RefCell<VecDeque<Notification>>,
@@ -205,6 +206,7 @@ fn start(phone: &Phone) -> Result<Rc<Web>> {
         rounding,
         status: RefCell::new(Status::OFF),
         place: RefCell::default(),
+        retry: Retry::default(),
         quiet: RefCell::default(),
         fade: RefCell::default(),
     });
@@ -332,11 +334,16 @@ impl Web {
                     status.error = None;
                 }),
                 // Not on a load that failed, which finishes too.
-                LoadEvent::Finished => web.update(|status| {
-                    if status.state == State::Opening {
-                        status.state = State::Open;
+                LoadEvent::Finished => {
+                    web.update(|status| {
+                        if status.state == State::Opening {
+                            status.state = State::Open;
+                        }
+                    });
+                    if web.status.borrow().state == State::Open {
+                        web.retry.worked();
                     }
-                }),
+                }
                 _ => {}
             }
         });
@@ -435,6 +442,21 @@ impl Web {
             status.state = State::Failed;
             status.error = Some(error);
         });
+        if let Some(wait) = self.retry.wait() {
+            glib::timeout_add_local_once(wait, || {
+                if let Some(web) = current() {
+                    web.retry.due();
+                    web.try_again();
+                }
+            });
+        }
+    }
+
+    /// Loads WhatsApp Web again, if it failed.
+    fn try_again(&self) {
+        if self.status.borrow().state == State::Failed {
+            self.view.load_uri(HOME);
+        }
     }
 
     fn lay(&self, place: &Place) {
@@ -567,7 +589,7 @@ fn save(phone: &Phone, download: &Download) {
     let downloads = phone.app.path().download_dir().ok();
     download.connect_decide_destination(move |download, suggested| {
         let Some(downloads) = &downloads else { return false };
-        match glib::filename_to_uri(free_name(downloads, suggested), None) {
+        match glib::filename_to_uri(transfer::free_name(downloads, suggested), None) {
             Ok(uri) => download.set_destination(&uri),
             Err(_) => return false,
         }
@@ -585,8 +607,7 @@ fn save(phone: &Phone, download: &Download) {
     download.connect_finished(move |download| {
         let saved = download.destination().and_then(|uri| glib::filename_from_uri(&uri).ok());
         let Some((path, _)) = saved.filter(|_| !failed.get()) else { return };
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
-        phone.tell_ui("whatsapp", "saved", json!({ "name": name, "path": path }));
+        transfer::tell_saved(&phone, "Downloads", vec![path]);
     });
 }
 
@@ -618,7 +639,6 @@ pub async fn command(phone: &Phone, method: &str, body: &Value) -> Result<Value>
             start(phone)?.view.load_uri(HOME);
             Ok(Value::Null)
         }),
-        "reveal" => return reveal(phone, body),
         _ => bail!("WhatsApp Web has no {method}"),
     };
     done?.await.context("the window went away")?
@@ -638,7 +658,11 @@ fn place_at(phone: &Phone, place: Option<Place>) -> Result<()> {
             None => return Ok(()),
         },
     };
-    web.place.replace(place);
+    let was_hidden = web.place.replace(place).is_none();
     web.show_if_ready();
+    // Someone looking at the page does not wait for the next try.
+    if was_hidden && web.place.borrow().is_some() {
+        web.try_again();
+    }
     Ok(())
 }

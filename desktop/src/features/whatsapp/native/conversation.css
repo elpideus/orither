@@ -1,0 +1,608 @@
+/* A conversation: its head, its messages, and what is under them. */
+
+.wa-chat-pane {
+  position: relative;
+  overflow: hidden;
+}
+
+.pane-head.wa-head {
+  gap: 4px;
+  padding: 6px 10px 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wa-head-who {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: var(--r-row);
+  text-align: left;
+}
+
+.wa-head-who > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wa-head-who :is(h2, p) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-head-who p {
+  color: var(--text-dim);
+  font-size: 0.86em;
+  font-variant-numeric: tabular-nums;
+}
+
+.wa-head-who p[data-live="true"] {
+  color: var(--accent-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wa-head-who:hover {
+    background: var(--hover);
+  }
+}
+
+.wa-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wa-find .search {
+  flex: 1;
+}
+
+.wa-find > .dim {
+  min-width: 84px;
+  font-size: 0.86em;
+  text-align: right;
+}
+
+.wa-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.conversation.wa-conversation {
+  display: block;
+  padding: 0;
+  outline: none;
+  overflow-anchor: none;
+}
+
+.wa-conversation > .empty {
+  height: 100%;
+}
+
+.wa-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 100%;
+  padding: 10px 14px 14px;
+}
+
+/* The first one takes the room left over, so that a short chat sits at the bottom. */
+.wa-rows > :first-child {
+  margin-top: auto;
+}
+
+.wa-message[data-drawn] {
+  content-visibility: auto;
+}
+
+.wa-message {
+  flex: none;
+  contain-intrinsic-size: auto 48px;
+}
+
+.wa-message[data-first="true"] {
+  padding-top: 8px;
+}
+
+/* A chat that is opened fades in. It does not move: what moves would change how far there is to scroll. */
+.wa-head,
+.wa-rows {
+  animation: fade var(--pop) var(--ease-out);
+}
+
+/* A message that has just come grows out of its own side, within its own room. */
+.wa-message[data-new] {
+  transform-origin: left bottom;
+  animation: wa-came var(--pop) var(--ease-out);
+}
+
+.wa-message[data-new][data-mine="true"] {
+  transform-origin: right bottom;
+}
+
+@keyframes wa-came {
+  from {
+    opacity: 0;
+    transform: scale(var(--shrink));
+  }
+}
+
+.wa-start {
+  align-self: center;
+  padding: 8px 0;
+  color: var(--text-dim);
+  font-size: 0.93em;
+}
+
+.bubble-time.wa-day {
+  flex: none;
+  align-self: center;
+  margin: 14px 0 6px;
+  padding: 3px 10px;
+  border-radius: var(--r-control);
+  background: var(--press);
+}
+
+.wa-unread {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 6px;
+  color: var(--accent-ink);
+  font-size: 0.86em;
+  font-weight: 600;
+}
+
+.wa-unread::before,
+.wa-unread::after {
+  flex: 1;
+  height: 1px;
+  background: color-mix(in oklab, var(--accent) 40%, transparent);
+  content: "";
+}
+
+/* One message */
+
+.wa-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(82%, 640px);
+}
+
+.wa-message[data-mine="true"] .wa-line {
+  flex-direction: row-reverse;
+}
+
+.bubble.wa-bubble {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--r-card);
+  white-space: normal;
+}
+
+.wa-message[data-first="true"]:not([data-mine="true"]) .wa-bubble {
+  border-top-left-radius: 3px;
+}
+
+.wa-message[data-first="true"][data-mine="true"] .wa-bubble {
+  border-top-right-radius: 3px;
+}
+
+.wa-from {
+  align-self: flex-start;
+  overflow: hidden;
+  max-width: 100%;
+  color: color-mix(in oklab, oklch(0.68 0.15 var(--hue)) 78%, var(--text));
+  font-size: 0.93em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-scheme="light"] .wa-from {
+  color: color-mix(in oklab, oklch(0.68 0.15 var(--hue)) 62%, var(--text));
+}
+
+.wa-from[data-colour="0"] {
+  --hue: 20;
+}
+.wa-from[data-colour="1"] {
+  --hue: 55;
+}
+.wa-from[data-colour="2"] {
+  --hue: 95;
+}
+.wa-from[data-colour="3"] {
+  --hue: 150;
+}
+.wa-from[data-colour="4"] {
+  --hue: 195;
+}
+.wa-from[data-colour="5"] {
+  --hue: 245;
+}
+.wa-from[data-colour="6"] {
+  --hue: 295;
+}
+.wa-from[data-colour="7"] {
+  --hue: 340;
+}
+
+.wa-text {
+  white-space: pre-wrap;
+}
+
+.wa-text[data-large="true"] {
+  padding: 2px 0;
+  font-size: 2.6em;
+  line-height: 1.15;
+}
+
+:is(.wa-text, .wa-details-about) a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 50%, transparent);
+  text-underline-offset: 2px;
+}
+
+:is(.wa-text, .wa-details-about) a:hover {
+  text-decoration-color: currentColor;
+}
+
+.wa-mention {
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+.wa-text :is(pre, code) {
+  font-family: ui-monospace, monospace;
+  font-size: 0.93em;
+}
+
+.wa-text pre {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+
+.wa-meta {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 3px;
+  color: var(--text-dim);
+  font-size: 0.79em;
+  line-height: 15px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* The time sits on the words' last line when there is room, and under it when there is not. */
+.wa-text:not([data-large="true"]):has(+ .wa-meta)::after {
+  display: inline-block;
+  width: 62px;
+  height: 1px;
+  content: "";
+}
+
+.wa-bubble[data-mine="true"] .wa-text:not([data-large="true"]):has(+ .wa-meta)::after {
+  width: 80px;
+}
+
+.wa-text:not([data-large="true"]) + .wa-meta {
+  position: absolute;
+  right: 10px;
+  bottom: 5px;
+}
+
+.wa-text:has(+ .wa-meta[data-edited="true"])::after,
+.wa-bubble[data-mine="true"] .wa-text:has(+ .wa-meta[data-edited="true"])::after {
+  width: 122px;
+}
+
+.wa-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+}
+
+.wa-forwarded {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-dim);
+  font-size: 0.86em;
+  font-style: italic;
+}
+
+.wa-quote {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+  text-align: left;
+}
+
+.wa-quote-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 5px 10px;
+}
+
+.wa-quote strong {
+  overflow: hidden;
+  color: var(--accent-ink);
+  font-size: 0.86em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-quote-words > span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 0.93em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.wa-quote .lucide {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.wa-quote img {
+  flex: none;
+  width: 46px;
+  object-fit: cover;
+}
+
+/* The person's own bubbles have a tint of the accent, on which what is dim or in the accent's colour
+   needs more of the text's own. */
+.wa-message[data-mine="true"] {
+  --ink-on-tint: color-mix(in oklab, var(--accent-ink) 66%, var(--text));
+}
+
+.wa-bubble[data-mine="true"]:not([data-bare="true"]) {
+  --accent-ink: var(--ink-on-tint);
+  --text-dim: color-mix(in oklab, var(--text) 74%, transparent);
+}
+
+/* Words with no bubble: a sticker or a round video. */
+.bubble.wa-bubble[data-bare="true"] {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.wa-tools {
+  display: flex;
+  flex: none;
+  opacity: 0;
+}
+
+.wa-tools button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-control);
+  color: var(--text-dim);
+}
+
+.wa-tools:focus-within {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wa-message:hover .wa-tools {
+    opacity: 1;
+  }
+  .wa-tools button:hover {
+    background: var(--press);
+    color: var(--text);
+  }
+}
+
+.wa-reactions {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: -7px 10px 4px;
+  padding: 1px 7px;
+  border: 2px solid var(--bg);
+  border-radius: 14px;
+  background: var(--raised);
+  font-size: 0.93em;
+}
+
+.wa-reactions small {
+  color: var(--text-dim);
+  font-size: 0.86em;
+}
+
+.wa-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(82%, 640px);
+  padding: 3px 4px;
+  color: var(--danger);
+  font-size: 0.86em;
+}
+
+.wa-failed button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.wa-message[data-found="true"] .wa-bubble {
+  animation: wa-found 1.6s var(--ease-out);
+}
+
+@keyframes wa-found {
+  0%,
+  45% {
+    outline: 3px solid color-mix(in oklab, var(--accent) 60%, transparent);
+    outline-offset: 1px;
+  }
+  100% {
+    outline: 3px solid transparent;
+    outline-offset: 1px;
+  }
+}
+
+.wa-to-newest {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  animation: fade var(--pop) var(--ease-out);
+}
+
+.wa-to-newest .unread {
+  position: absolute;
+  top: -7px;
+  right: -4px;
+}
+
+/* Details, beside the messages where there is room and over them where there is not. */
+
+.wa-details {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 300px;
+  padding-bottom: 14px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  transition:
+    opacity var(--pop) var(--ease-out),
+    transform var(--pop) var(--ease-out);
+}
+
+@starting-style {
+  .wa-details {
+    opacity: 0;
+    transform: translateX(var(--rise));
+  }
+}
+
+.wa-details[data-leaving] {
+  opacity: 0;
+  transform: translateX(var(--rise));
+  transition-duration: var(--leave);
+}
+
+.wa-details header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 0 18px;
+}
+
+.wa-details h2 {
+  font-size: 1.07em;
+  font-weight: 600;
+}
+
+.wa-details-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 18px;
+  text-align: center;
+}
+
+.wa-details-who h3 {
+  margin-top: 12px;
+  font-size: 1.22em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wa-details-who p {
+  color: var(--text-dim);
+}
+
+.wa-details-about {
+  padding: 6px 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.wa-details .option {
+  padding: 8px 14px;
+}
+
+.wa-members {
+  padding: 10px 6px 0;
+}
+
+.wa-members h3 {
+  padding: 4px 12px 6px;
+  color: var(--text-dim);
+  font-size: 0.93em;
+  font-weight: 600;
+}
+
+.wa-members .row {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  min-height: 50px;
+}
+
+.wa-members .row strong {
+  font-weight: 500;
+}
+
+@media (max-width: 1100px) {
+  .wa-details {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 5;
+    box-shadow: var(--shadow-float);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-message[data-found="true"] .wa-bubble {
+    outline: 3px solid color-mix(in oklab, var(--accent) 60%, transparent);
+    animation: none;
+  }
+}

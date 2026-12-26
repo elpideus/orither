@@ -95,6 +95,12 @@ class KeyCatcher(context: Context, private val typist: Typist) : View(context) {
         post { if (wanted) summon() }
     }
 
+    override fun onDetachedFromWindow() {
+        // The last moment to send the keyboard away: without its window this cannot.
+        keyboard.hideSoftInputFromWindow(windowToken, 0)
+        super.onDetachedFromWindow()
+    }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (hasWindowFocus && wanted) post { summon() }

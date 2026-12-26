@@ -8,6 +8,35 @@ import kotlin.test.assertTrue
 
 class RingingTest {
     @Test
+    fun aCallThatMakesNoSoundForLongIsOverWhateverItsNotificationSays() {
+        var now = 0L
+        val leftovers = Leftovers { now }
+        val calls = setOf("app:ada")
+        // Nobody has picked up yet, or the line is quiet for a moment.
+        assertEquals(emptySet(), leftovers.among(calls, sound = false))
+        now = SILENT_FOR_MS
+        assertEquals(emptySet(), leftovers.among(calls, sound = false))
+        now += 1
+        assertEquals(calls, leftovers.among(calls, sound = false))
+        // It was a call after all.
+        assertEquals(emptySet(), leftovers.among(calls, sound = true))
+        // The phone slept through the end of it, and looks again hours later.
+        now += 9 * 3_600_000L
+        assertEquals(calls, leftovers.among(calls, sound = false))
+    }
+
+    @Test
+    fun aNewCallStartsAnewWhereAnotherWasOver() {
+        var now = 0L
+        val leftovers = Leftovers { now }
+        leftovers.among(setOf("app:ada"), sound = false)
+        now = SILENT_FOR_MS + 1
+        assertEquals(setOf("app:ada"), leftovers.among(setOf("app:ada", "app:grace"), sound = false))
+        leftovers.among(emptySet(), sound = false)
+        assertEquals(emptySet(), leftovers.among(setOf("app:ada"), sound = false))
+    }
+
+    @Test
     fun buttonsAreReadInSeveralLanguages() {
         assertEquals(Act.ANSWER, actOf("Answer", 0))
         assertEquals(Act.ANSWER, actOf("RISPONDI", 0))

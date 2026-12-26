@@ -3,6 +3,22 @@
   padding: 6px;
 }
 
+.whatsapp-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 6px 10px;
+  color: var(--text-dim);
+  font-size: 0.93em;
+}
+
+.whatsapp-bar .button {
+  min-height: 28px;
+  margin-left: auto;
+  padding-block: 2px;
+}
+
 /* The room WhatsApp Web's view is laid over. It is drawn over the window, so
    only what shows before it opens lives here. */
 .whatsapp-web {
@@ -31,19 +47,4 @@
 .whatsapp-chats code,
 .whatsapp-chats pre {
   font: inherit;
-}
-
-.whatsapp-unread {
-  display: inline-block;
-  min-width: 18px;
-  margin-right: 6px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 18px;
-  text-align: center;
-  vertical-align: 1px;
 }

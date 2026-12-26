@@ -1,0 +1,206 @@
+/* The list of chats. Every colour comes from the desktop's, through the tokens. */
+
+.wa-connection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 10px 0;
+  padding: 10px 12px;
+  border-radius: var(--r-row);
+  background: var(--press);
+  font-size: 0.93em;
+  text-wrap: pretty;
+}
+
+.wa-connection .waiting {
+  flex: none;
+}
+
+.wa-connection[data-state="failed"] {
+  flex-direction: column;
+  align-items: flex-start;
+  background: var(--danger-soft);
+}
+
+.wa-connection-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pane-head.messages-search {
+  gap: 4px;
+}
+
+.wa-list .search .field {
+  text-overflow: ellipsis;
+}
+
+.wa-chats {
+  flex: 1;
+}
+
+.wa-chat {
+  position: relative;
+  flex: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
+}
+
+.row.wa-chat-row {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  min-height: 62px;
+}
+
+.row p.wa-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wa-preview-text {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.wa-preview-text > .lucide,
+.wa-preview-from,
+.wa-draft {
+  flex: none;
+}
+
+.wa-preview-from {
+  overflow: hidden;
+  max-width: 45%;
+  text-overflow: ellipsis;
+}
+
+.wa-cut {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.wa-cut :is(code, pre) {
+  display: inline;
+  font: inherit;
+}
+
+.wa-chat[data-unread="true"] .wa-preview-text {
+  color: var(--text);
+}
+
+.wa-live,
+.wa-draft {
+  color: var(--accent-ink);
+}
+
+.wa-marks {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+}
+
+/* The row's menu, where its marks are: they make room for it. */
+.wa-chat-more {
+  position: absolute;
+  right: 6px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-control);
+  color: var(--text-dim);
+  opacity: 0;
+  /* Unseen, as with a finger, it leaves the row its taps. */
+  pointer-events: none;
+}
+
+.wa-chat-more:focus-visible {
+  opacity: 1;
+}
+
+.wa-chat:has(.wa-chat-more:focus-visible) .wa-preview {
+  padding-right: 24px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wa-chat:hover .wa-chat-more {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .wa-chat:hover .wa-preview {
+    padding-right: 24px;
+  }
+  .wa-chat-more:hover {
+    background: var(--press);
+    color: var(--text);
+  }
+}
+
+.row.wa-folder {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  flex: none;
+  min-height: 44px;
+}
+
+.row.wa-folder > .lucide {
+  grid-row: 1;
+  justify-self: center;
+  color: var(--text-dim);
+}
+
+.wa-folder strong {
+  font-weight: 500;
+}
+
+.wa-folder .meta {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.wa-list-title {
+  padding: 14px 10px 4px;
+  color: var(--text-dim);
+  font-size: 0.86em;
+  font-weight: 600;
+}
+
+.row.wa-found-row {
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.row.wa-found-row > :first-child {
+  grid-row: auto;
+}
+
+.row.wa-found-row p {
+  grid-column: 1 / -1;
+}
+
+.wa-found-row .lucide {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.wa-ticks {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.wa-ticks:is([data-state="read"], [data-state="played"]) {
+  color: var(--accent-ink);
+}
+
+.wa-ticks[data-state="failed"] {
+  color: var(--danger);
+}

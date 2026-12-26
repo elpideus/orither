@@ -1,0 +1,18 @@
+/* libadwaita's own light colours, as a person's sheet that starts from them has them. */
+@define-color blue_3 #3584e4;
+@define-color accent_bg_color @blue_3;
+@define-color accent_fg_color white;
+
+:root {
+  --window-bg-color: #fafafb;
+  --window-fg-color: RGB(0 0 6 / 80%);
+  --view-bg-color: #ffffff;
+  --card-bg-color: var(--view-bg-color);
+  --popover-bg-color: var(--unknown, #ffffff);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --window-bg-color: #222226;
+  }
+}

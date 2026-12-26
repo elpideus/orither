@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- From Android 11 on there is a permission for that instead. An update that newly asks for the old
+         rules, as from 0.6.5, would have Android take the permission for photos and videos away. -->
+    <bool name="legacy_storage">false</bool>
+</resources>

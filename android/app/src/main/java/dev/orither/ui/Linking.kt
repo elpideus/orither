@@ -1,325 +1,252 @@
 package dev.orither.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Intent
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import dev.orither.R
-import dev.orither.link.Link
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import dev.orither.feature.access.Need
+import dev.orither.link.Peer
+import dev.orither.ui.guide.NOTICES
+import dev.orither.ui.guide.left
+import dev.orither.ui.guide.stepsFor
+import kotlinx.coroutines.delay
 
-private const val CODE_LENGTH = 8
-private const val CODE_GROUP = 4
-private const val SHAKE_PIXELS = 18f
-private const val SHAKE_MILLIS = 360
-/** A code that leads nowhere, or a computer that went away, must not leave the phone waiting for ever. */
-private const val JOIN_WITHIN_MS = 45_000L
+/** A cable that was just plugged in gives power a moment before its computer answers. */
+private const val ANSWERS_MS = 6_000L
 
-private sealed interface Stage {
-    data object Choosing : Stage
-    data object Scanning : Stage
-    data object Joining : Stage
+/** From here on, a computer that shows nothing has no Orither open, or an older one. */
+private const val PATIENCE_MS = 25_000L
 
-    /** A pairing link came from outside the app: any web page or app can send one. */
-    data class Asking(val token: String) : Stage
+/** How long after the last change the computer may still be turning things on. */
+private const val TURNS_ON_MS = 30_000L
+
+/**
+ * No computer yet, or [another] one: the cable is the only way to link, and Orither on the computer
+ * leads through it, so all there is to say is to plug in, and then where to look.
+ */
+@Composable
+internal fun PlugIn(another: Boolean, onBack: (() -> Unit)?) {
+    PlugPage(
+        stringResource(if (another) R.string.plug_in_another else R.string.plug_in_title),
+        stringResource(R.string.plug_in_about),
+        top = { Box(Modifier.padding(4.dp)) { onBack?.let { BackButton(it) } } },
+        bottom = { GetComputerApp() },
+    )
+}
+
+/** Asks for the cable, for what [title] and [text] say, and once it is in sends the person to the computer. */
+@Composable
+internal fun PlugPage(title: String, text: String, top: @Composable () -> Unit, bottom: @Composable () -> Unit) {
+    val backend = LocalBackend.current
+    val plug by backend.plug.collectAsState(Plug.OUT)
+    val long by produceState(false, plug) {
+        value = false
+        delay(if (plug == Plug.IN) PATIENCE_MS else ANSWERS_MS)
+        value = true
+    }
+    Focused(top = top, picture = { CableDrawing(plug == Plug.IN, Modifier.drawing()) }, bottom = bottom) {
+        if (!crowded()) CableDrawing(plug == Plug.IN, Modifier.drawing())
+        AnimatedContent(plug == Plug.IN, transitionSpec = { swap() }, label = "plug") { plugged ->
+            Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(16.dp)) {
+                if (plugged) {
+                    Centred(stringResource(R.string.plugged_title), stringResource(R.string.plugged_about))
+                    if (long) Centred(null, stringResource(R.string.plugged_nothing))
+                } else {
+                    Centred(title, text)
+                    if (long && plug == Plug.CHARGES) Centred(null, stringResource(R.string.plug_charges))
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.drawing() = padding(top = 24.dp, bottom = 16.dp).widthIn(max = 420.dp).fillMaxWidth()
+
+/** Where the computer's half comes from, for somebody who began on the phone. A tap sends the address on. */
+@Composable
+private fun GetComputerApp() {
+    val context = LocalContext.current
+    val address = stringResource(R.string.computer_app_address)
+    Group {
+        row {
+            NavRow(
+                stringResource(R.string.computer_app_title),
+                about = address,
+                icon = R.drawable.ic_computer,
+                trailing = { Glyph(R.drawable.ic_share, label = stringResource(R.string.computer_app_send)) },
+            ) {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://$address")
+                context.startActivity(Intent.createChooser(send, null))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Centred(title: String?, text: String?, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+        title?.let {
+            Text(it, Modifier.semantics { heading() }, style = (if (lowScreen()) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineLargeEmphasized).copy(lineBreak = LineBreak.Heading), textAlign = TextAlign.Center)
+        }
+        text?.let {
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading), textAlign = TextAlign.Center)
+        }
+    }
 }
 
 /**
- * Linking a computer: a scan, or eight characters typed in, or a pairing link. A link
- * is only followed once the user says so, since a page or an app could otherwise link
- * the phone to a stranger's computer with a tap. [onDeclined] drops the link.
+ * [computer] was just linked: what most people see of Orither first. It says what works now, and at
+ * most one thing that is left to do. The computer links before its last step, so the rest can still
+ * come on while this shows.
  */
 @Composable
-internal fun Linking(deepLink: String?, onLinked: () -> Unit, onCancel: (() -> Unit)?, onDeclined: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var stage by remember { mutableStateOf<Stage>(Stage.Choosing) }
-    var failed by remember { mutableStateOf(false) }
-    val shake = remember { Animatable(0f) }
-    var joining by remember { mutableStateOf<Job?>(null) }
-
-    val join: (String) -> Unit = { token ->
-        if (stage != Stage.Joining) {
-            stage = Stage.Joining
-            failed = false
-            joining = scope.launch {
-                val linked = runCatching { withTimeout(JOIN_WITHIN_MS) { Link.join(token) } }
-                // Cancelled from the Cancel button: back to choosing, without calling it a failure.
-                if (!isActive) return@launch
-                if (linked.isFailure) {
-                    stage = Stage.Choosing
-                    failed = true
-                    shake.animateTo(
-                        0f,
-                        keyframes {
-                            durationMillis = SHAKE_MILLIS
-                            SHAKE_PIXELS at 60
-                            -SHAKE_PIXELS at 140
-                            SHAKE_PIXELS / 2 at 220
-                            -SHAKE_PIXELS / 2 at 290
-                        },
-                    )
-                } else {
-                    onLinked()
-                }
-            }
-        }
+internal fun Linked(computer: Peer, onDone: () -> Unit, onTurnOn: () -> Unit) {
+    val backend = LocalBackend.current
+    val memory = LocalMemory.current
+    val access by backend.access.collectAsState()
+    val plug by backend.plug.collectAsState(Plug.OUT)
+    val settled by produceState(false, access) {
+        value = false
+        delay(TURNS_ON_MS)
+        value = true
     }
-    LaunchedEffect(deepLink) { deepLink?.let { stage = Stage.Asking(it) } }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Palette.Background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        Arrangement.spacedBy(12.dp),
+    val coming = Thing.entries.filter { plug == Plug.IN && !settled && it.switchable && access.wantsHelper(it) }
+    val works = Thing.entries.filter { it.switchable && access.standing(it).works }
+    // The computer's last step: whether it may start the helper on this Wi-Fi after a restart.
+    val waits = access.any { Need.NETWORK in it.missing }
+    var waited by remember { mutableStateOf(waits) }
+    LaunchedEffect(waits) { waited = waited || waits }
+    val left = access.left() + ownNeeds() - memory.skipped
+    val more = stepsFor(left).isNotEmpty()
+    Focused(
+        picture = { Orbit(192.dp) },
+        bottom = {
+            if (more) {
+                Text(leftWords(access.lacking(left).map { it.title } + listOfNotNull(R.string.settings_notices.takeIf { NOTICES in left })), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                MainButton(stringResource(R.string.turn_on), Modifier.fillMaxWidth(), onClick = onTurnOn)
+                PlainButton(stringResource(R.string.not_now), onClick = onDone)
+            } else {
+                MainButton(stringResource(R.string.linked_done), Modifier.fillMaxWidth(), onClick = onDone)
+            }
+        },
     ) {
-        Spacer(Modifier.height(36.dp))
-        Orbit(72.dp, alive = stage == Stage.Joining)
-        Text(
-            stringResource(R.string.welcome_title),
-            color = Palette.Text,
-            fontSize = 34.sp,
-            lineHeight = 38.sp,
-            letterSpacing = (-0.8).sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(stringResource(R.string.welcome_hint), color = Palette.Dim, fontSize = 15.sp, lineHeight = 21.sp)
-        Spacer(Modifier.height(16.dp))
-
-        AnimatedContent(
-            targetState = stage,
-            transitionSpec = { (fadeIn() + scaleIn(Springs.pop(), initialScale = 0.94f)) togetherWith fadeOut() },
-            contentKey = { it },
-            label = "stage",
-        ) { current ->
-            when (current) {
-                is Stage.Asking -> Asking(link = { join(current.token) }) {
-                    stage = Stage.Choosing
-                    onDeclined()
-                }
-                Stage.Joining -> Joining {
-                    joining?.cancel()
-                    stage = Stage.Choosing
-                }
-                Stage.Scanning -> ScanTile(join) { stage = Stage.Choosing }
-                Stage.Choosing -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ScanPrompt { stage = Stage.Scanning }
-                    CodeTile(failed, Modifier.graphicsLayer { translationX = shake.value }, join)
-                }
-            }
-        }
-        onCancel?.let {
-            Quiet(stringResource(R.string.cancel), Modifier.align(Alignment.CenterHorizontally), onClick = it)
-        }
-    }
-}
-
-@Composable
-private fun Asking(link: () -> Unit, decline: () -> Unit) {
-    Tile(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), Arrangement.spacedBy(14.dp)) {
-            Text(stringResource(R.string.link_ask_title), color = Palette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.link_ask_text), color = Palette.Dim, fontSize = 14.sp, lineHeight = 20.sp)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Quiet(stringResource(R.string.link_ask_no), onClick = decline)
-                Action(stringResource(R.string.link_ask_yes), Modifier.weight(1f), onClick = link)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Joining(stop: () -> Unit) {
-    Tile(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Orbit(28.dp, alive = true)
-            Text(stringResource(R.string.linking), color = Palette.Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            Quiet(stringResource(R.string.cancel), onClick = stop)
-        }
-    }
-}
-
-@Composable
-private fun ScanPrompt(start: () -> Unit) {
-    val context = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) start() }
-    Tile(Modifier.fillMaxWidth(), onClick = {
-        val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        if (allowed) start() else ask.launch(Manifest.permission.CAMERA)
-    }) {
-        Row(Modifier.padding(20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).background(Palette.AccentSoft, Shapes.Small), Alignment.Center) {
-                Glyph(R.drawable.ic_qr, tint = Palette.Accent)
-            }
-            Labelled(stringResource(R.string.scan_code), stringResource(R.string.camera_needed), Modifier.weight(1f))
-            Glyph(R.drawable.ic_chevron, tint = Palette.Dim, size = 18.dp)
-        }
-    }
-}
-
-@Composable
-private fun ScanTile(found: (String) -> Unit, close: () -> Unit) {
-    Tile(Modifier.fillMaxWidth().animateContentSize(Springs.page())) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            Scanner(found, Modifier.fillMaxSize())
-            Text(
-                stringResource(R.string.scan_hint),
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(16.dp)
-                    .clip(Shapes.Pill)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                color = Color.White,
-                fontSize = 13.sp,
-            )
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp)
-                    .size(36.dp)
-                    .pressable()
-                    .clip(Shapes.Pill)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(remember { MutableInteractionSource() }, null, onClick = close),
-                Alignment.Center,
-            ) { Glyph(R.drawable.ic_close, tint = Color.White, size = 18.dp) }
-        }
-    }
-}
-
-/** Eight cells that fill as the user types, joining by themselves when complete. */
-@Composable
-private fun CodeTile(failed: Boolean, modifier: Modifier, join: (String) -> Unit) {
-    var code by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    Tile(modifier.fillMaxWidth().animateContentSize(Springs.snappy())) {
-        Column(Modifier.padding(20.dp), Arrangement.spacedBy(14.dp)) {
-            Heading(stringResource(R.string.type_code))
-            BasicTextField(
-                value = code,
-                onValueChange = { typed ->
-                    code = typed.filter(Char::isLetterOrDigit).uppercase().take(CODE_LENGTH)
-                    if (code.length == CODE_LENGTH) join("${code.take(CODE_GROUP)}-${code.drop(CODE_GROUP)}")
+        if (!crowded()) Orbit(192.dp, Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp))
+        Centred(
+            stringResource(R.string.linked_with, computer.device.name),
+            stringResource(
+                when {
+                    coming.isNotEmpty() || waits && plug == Plug.IN && !settled -> R.string.linked_keep_cable
+                    plug == Plug.IN && access.none { it.missing.any(::isForCable) } -> R.string.linked_unplug
+                    else -> R.string.linked_about
                 },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Characters,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Ascii,
-                ),
-                singleLine = true,
-                decorationBox = { Cells(code) { focus.requestFocus() } },
-            )
-            if (failed) {
-                Text(stringResource(R.string.link_failed), color = Palette.Dim, fontSize = 13.sp, lineHeight = 18.sp)
+            ),
+        )
+        Works(
+            Thing.entries.filter { it in works || it in coming || it == Thing.CONNECTED && (waits || waited) },
+            on = { it in works || it == Thing.CONNECTED && !waits },
+        )
+    }
+}
+
+/** What works now, ticked off one after the other as the computer settles above. */
+@Composable
+private fun Works(things: List<Thing>, on: (Thing) -> Boolean) {
+    if (things.isEmpty()) return
+    val columns = if (largeText()) 1 else 2
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Heading(stringResource(R.string.linked_works))
+        things.chunked(columns).forEachIndexed { line, pair ->
+            Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
+                pair.forEachIndexed { column, thing -> Ticked(thing, on(thing), line * columns + column, Modifier.weight(1f)) }
+                if (pair.size < columns) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun Cells(code: String, tap: () -> Unit) {
+private fun Ticked(thing: Thing, on: Boolean, place: Int, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val tick = remember { Animatable(0f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(on) {
+        if (first) delay(TICKS_AFTER_MS + place * TICKS_EACH_MS)
+        first = false
+        tick.animateTo(if (on) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f))
+    }
+    val notYet = stringResource(R.string.linked_not_yet)
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(remember { MutableInteractionSource() }, null, onClick = tap),
-        Arrangement.spacedBy(5.dp),
+        modifier.heightIn(min = 36.dp).semantics(mergeDescendants = true) { if (!on) stateDescription = notYet },
+        Arrangement.spacedBy(10.dp),
         Alignment.CenterVertically,
     ) {
-        repeat(CODE_LENGTH) { index ->
-            if (index == CODE_GROUP) Spacer(Modifier.width(6.dp))
-            Cell(code.getOrNull(index), active = index == code.length, Modifier.weight(1f))
+        Box(Modifier.size(20.dp), Alignment.Center) {
+            if (!on) Box(Modifier.size(12.dp).border(1.5.dp, scheme.outline, CircleShape))
+            Glyph(
+                R.drawable.ic_check,
+                Modifier.graphicsLayer {
+                    scaleX = tick.value
+                    scaleY = tick.value
+                    alpha = tick.value.coerceIn(0f, 1f)
+                },
+                scheme.primary,
+                20.dp,
+            )
         }
+        Text(stringResource(thing.title), color = if (on) scheme.onSurface else scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
+/** The ticks begin as the computer settles into its place (Orbit.kt). */
+private const val TICKS_AFTER_MS = 500L
+private const val TICKS_EACH_MS = 45L
+
+/** What is left, by name as long as that is short. */
 @Composable
-private fun Cell(character: Char?, active: Boolean, modifier: Modifier) {
-    val edge by animateColorAsState(if (active) Palette.Accent else Palette.Border, Springs.snappy(), label = "cell")
-    Box(
-        modifier
-            .aspectRatio(0.78f)
-            .clip(Shapes.Small)
-            .background(Palette.Raised)
-            .border(1.5.dp, edge, Shapes.Small),
-        Alignment.Center,
-    ) {
-        AnimatedContent(
-            character,
-            transitionSpec = { scaleIn(Springs.pop(), initialScale = 0.5f) togetherWith fadeOut() },
-            label = "character",
-        ) {
-            Text(
-                it?.toString().orEmpty(),
-                color = Palette.Text,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                textAlign = TextAlign.Center,
-            )
-        }
+private fun leftWords(things: List<Int>): String {
+    val names = things.map { stringResource(it) }.joinToString()
+    return when (things.size) {
+        0 -> stringResource(R.string.left_more)
+        in 1..SHORT -> pluralStringResource(R.plurals.linked_left, things.size, things.size, names)
+        else -> pluralStringResource(R.plurals.linked_left_many, things.size, things.size)
     }
 }
+
+private const val SHORT = 3

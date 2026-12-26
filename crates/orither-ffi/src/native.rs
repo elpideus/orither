@@ -17,9 +17,11 @@ use jni::{
 use orither_link::install_android_jni_context;
 use serde_json::{Value, json};
 
-use crate::bridge::Bridge;
+use crate::{bridge::Bridge, once::Once};
 
 type Local<'a> = JObject<'a>;
+
+static CONTEXT: Once<Global<JObject<'static>>> = Once::new();
 
 /// Runs the body of a native function, turning errors into Java exceptions.
 fn guarded<'local, T: Default>(
@@ -67,10 +69,14 @@ pub extern "system" fn Java_dev_orither_link_Native_start<'local>(
     guarded(&mut env, |env| {
         let _ = tracing_android_init();
         let vm = env.get_java_vm()?;
-        // Lets the network layer ask Android for the DNS servers in use.
-        let context = std::mem::ManuallyDrop::new(keep(env, &context)?);
-        // SAFETY: the reference to the context above is never released.
-        unsafe { install_android_jni_context(vm.get_raw().cast(), context.as_raw().cast()) };
+        // Lets the network layer ask Android for the DNS servers in use. It takes this once for the
+        // life of the process, however often Android starts the service.
+        CONTEXT.get_or_make(|| {
+            let context = keep(env, &context)?;
+            // SAFETY: the reference to the context stays in `CONTEXT`, which nothing empties.
+            unsafe { install_android_jni_context(vm.get_raw().cast(), context.as_raw().cast()) };
+            Ok(context)
+        })?;
         let listener = keep(env, &listener)?;
         let dir = PathBuf::from(text(env, &data_dir)?);
         let bridge = Bridge::start(vm, listener, dir, text(env, &name)?)?;
@@ -99,46 +105,19 @@ pub extern "system" fn Java_dev_orither_link_Native_peers<'local>(
     })
 }
 
-/// Starts accepting a new device and returns the code and QR payload as JSON.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_orither_link_Native_invite<'local>(
-    mut env: EnvUnowned<'local>,
-    _this: Local<'local>,
-) -> JString<'local> {
-    guarded(&mut env, |env| {
-        let bridge = Bridge::get()?;
-        let invite = {
-            let _entered = bridge.runtime.enter();
-            bridge.node.invite()
-        };
-        Ok(env.new_string(serde_json::to_string(&invite)?)?)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_orither_link_Native_cancelInvite<'local>(
-    mut env: EnvUnowned<'local>,
-    _this: Local<'local>,
-) {
-    guarded(&mut env, |_| {
-        Bridge::get()?.node.cancel_invite();
-        Ok(())
-    });
-}
-
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_orither_link_Native_join<'local>(
     mut env: EnvUnowned<'local>,
     _this: Local<'local>,
-    token: JString<'local>,
+    key: JString<'local>,
     reply: Local<'local>,
 ) {
     guarded(&mut env, |env| {
         let bridge = Bridge::get()?;
-        let token = text(env, &token)?;
+        let key = text(env, &key)?;
         let reply = keep(env, &reply)?;
         bridge.answer(reply, async move {
-            let peer = bridge.node.join(&token).await?;
+            let peer = bridge.node.join(&key).await?;
             Ok(serde_json::to_value(peer)?)
         });
         Ok(())
@@ -154,6 +133,22 @@ pub extern "system" fn Java_dev_orither_link_Native_unpair<'local>(
     guarded(&mut env, |env| {
         let peer = Bridge::peer(&text(env, &peer)?)?;
         Bridge::get()?.node.unpair(&peer)
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_orither_link_Native_diagnose<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: Local<'local>,
+    peer: JString<'local>,
+    reply: Local<'local>,
+) {
+    guarded(&mut env, |env| {
+        let bridge = Bridge::get()?;
+        let peer = Bridge::peer(&text(env, &peer)?)?;
+        let reply = keep(env, &reply)?;
+        bridge.answer(reply, async move { Ok(serde_json::to_value(bridge.node.diagnose(&peer).await)?) });
+        Ok(())
     });
 }
 
@@ -263,13 +258,28 @@ pub extern "system" fn Java_dev_orither_link_Native_pump<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_orither_link_Native_pumpOut<'local>(
+    mut env: EnvUnowned<'local>,
+    _this: Local<'local>,
+    handle: jlong,
+    socket: jint,
+    peer: JString<'local>,
+) {
+    guarded(&mut env, |env| {
+        let socket = owned(socket);
+        Bridge::get()?.pump_out(handle as u64, socket, &Bridge::peer(&text(env, &peer)?)?)
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_orither_link_Native_pumpVideo<'local>(
     mut env: EnvUnowned<'local>,
     _this: Local<'local>,
     handle: jlong,
     socket: jint,
+    camera: jboolean,
 ) {
-    guarded(&mut env, |_| Bridge::get()?.pump_video(handle as u64, owned(socket)));
+    guarded(&mut env, |_| Bridge::get()?.pump_video(handle as u64, owned(socket), camera));
 }
 
 #[unsafe(no_mangle)]
@@ -306,17 +316,12 @@ pub extern "system" fn Java_dev_orither_link_Native_sendFile<'local>(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_orither_link_Native_receiveFile<'local>(
+pub extern "system" fn Java_dev_orither_link_Native_streamOpen<'local>(
     mut env: EnvUnowned<'local>,
     _this: Local<'local>,
     handle: jlong,
-    file: jint,
-    reply: Local<'local>,
-) {
-    guarded(&mut env, |env| {
-        let reply = keep(env, &reply)?;
-        Bridge::get()?.receive_file(handle as u64, owned(file), reply)
-    });
+) -> jboolean {
+    guarded(&mut env, |_| Ok(Bridge::get()?.stream_open(handle as u64)))
 }
 
 #[unsafe(no_mangle)]

@@ -1,7 +1,7 @@
 //! What the person allows AI tools to do, and the record of what they did. Orither decides
 //! from the tool and the person's choices; nothing an AI tool sends can change the answer.
 //!
-//! - **Let AI tools control Orither** is off until the person turns it on, and with it off
+//! - **Let AI tools use Orither** is off until the person turns it on, and with it off
 //!   every tool is refused.
 //! - Each tool is Ask, Allow or Never. Tools that read start as Allow, tools that act as Ask.
 //! - Ask shows the person a question in Orither's window: Allow once, Always allow, Deny.
@@ -151,7 +151,7 @@ pub fn now() -> u64 {
 }
 
 /// What the person is told when AI tools are off.
-const OFF: &str = "AI tools cannot use Orither now: the person has not turned on “Let AI tools control Orither” in Orither's Settings.";
+const OFF: &str = "AI tools cannot use Orither now: the person has not turned on “Let AI tools use Orither” in Orither's Settings.";
 
 impl Gate {
     pub fn new(phone: Phone) -> Self {
@@ -313,5 +313,17 @@ impl Gate {
 pub fn command() -> String {
     let program = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok());
     let program = program.map(|path| path.to_string_lossy().into_owned()).unwrap_or_else(|| "orither".into());
-    if program.contains(' ') { format!("\"{program}\" --mcp") } else { format!("{program} --mcp") }
+    // Always in quotes: a path with a space, or with a bracket or an ampersand, is one word only so.
+    format!("\"{program}\" --mcp")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mcp_command_keeps_its_path_in_quotes() {
+        let command = command();
+        assert!(command.starts_with('"') && command.ends_with("\" --mcp"), "{command}");
+    }
 }

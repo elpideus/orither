@@ -11,8 +11,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.PhoneNumberUtils
 import android.telephony.PhoneStateListener
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
@@ -21,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val SOURCE = "cellular"
 private const val PHONE_APP = "com.android.phone"
@@ -85,6 +89,9 @@ internal class Cellular(private val context: Context, private val contacts: Cont
     private var count = 0
     private val known = HashMap<String, Found?>()
 
+    /** Android refers to what [listen] registers only weakly: with nothing else holding it, the first garbage collection ends it. */
+    private var listener: Any? = null
+
     /** Starts following calls, once Android allows reading the phone's state. */
     fun start() {
         scope.launch {
@@ -112,14 +119,33 @@ internal class Cellular(private val context: Context, private val contacts: Cont
     /** The SIMs calls can go out on, with the one Android uses by itself, if any. */
     @SuppressLint("MissingPermission")
     fun sims(): Sims {
-        if (!granted(Manifest.permission.READ_PHONE_STATE)) return Sims(emptyList(), null)
+        if (!granted(Manifest.permission.READ_PHONE_STATE)) return Sims(emptyList(), null, country())
         val accounts = telecom.callCapablePhoneAccounts
         val sims = accounts.mapIndexed { index, handle ->
-            val label = telecom.getPhoneAccount(handle)?.label?.toString()?.takeIf(String::isNotBlank) ?: "SIM ${index + 1}"
-            Sim(handle.id, label)
+            Sim(handle.id, name(handle)?.takeIf(String::isNotBlank) ?: "SIM ${index + 1}")
         }
-        return Sims(sims, telecom.getDefaultOutgoingPhoneAccount("tel")?.id)
+        return Sims(sims, telecom.getDefaultOutgoingPhoneAccount("tel")?.id, country())
     }
+
+    /** Where the SIM is from, also while it is abroad, else where the phone is. */
+    private fun country(): String? =
+        telephony.simCountryIso.orEmpty().ifEmpty { telephony.networkCountryIso.orEmpty() }.uppercase(Locale.ROOT).ifEmpty { null }
+
+    /** [name] with its country's code and spaces if it is a number, which is all there is of a caller nobody knows. */
+    private fun written(name: String): String {
+        if (name.any(Char::isLetter)) return name
+        val country = country()
+        val whole = PhoneNumberUtils.formatNumberToE164(name, country) ?: return name
+        return PhoneNumberUtils.formatNumber(whole, country) ?: name
+    }
+
+    /** What the phone calls a SIM. Since Android 12 an account's own label takes a permission that Orither does not ask for. */
+    @SuppressLint("MissingPermission")
+    private fun name(sim: PhoneAccountHandle): String? = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return telecom.getPhoneAccount(sim)?.label?.toString()
+        val subscriptions = context.getSystemService(SubscriptionManager::class.java)
+        subscriptions.getActiveSubscriptionInfo(telephony.getSubscriptionId(sim))?.displayName?.toString()
+    }.getOrNull()
 
     /**
      * Calls [number] on [sim], or on the SIM Android would use. With two SIMs and none
@@ -158,16 +184,18 @@ internal class Cellular(private val context: Context, private val contacts: Cont
                 }
             }
             telephony.registerTelephonyCallback(context.mainExecutor, callback)
+            listener = callback
         } else {
             @Suppress("DEPRECATION")
-            val listener = object : PhoneStateListener(context.mainExecutor) {
+            val states = object : PhoneStateListener(context.mainExecutor) {
                 @Deprecated("Deprecated in Java")
                 override fun onCallStateChanged(state: Int, phoneNumber: String?) {
                     scope.launch { changed(state, phoneNumber?.takeIf(String::isNotBlank)) }
                 }
             }
             @Suppress("DEPRECATION")
-            telephony.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+            telephony.listen(states, PhoneStateListener.LISTEN_CALL_STATE)
+            listener = states
         }
     }
 
@@ -207,7 +235,7 @@ internal class Cellular(private val context: Context, private val contacts: Cont
             source = SOURCE,
             app = dialer(),
             appLabel = label(dialer()),
-            name = contact?.name ?: caller?.name ?: line.number.orEmpty(),
+            name = contact?.name ?: written(caller?.name ?: line.number.orEmpty()),
             number = line.number ?: caller?.number,
             picture = contact?.picture == true || caller?.icon != null,
             video = false,

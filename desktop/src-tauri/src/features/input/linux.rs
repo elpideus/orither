@@ -12,7 +12,7 @@
 //! `Response` signals, which the thread looks for while it waits on them.
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::VecDeque,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -34,10 +34,13 @@ use tokio::{sync::oneshot, time::timeout};
 use xkeysym::Keysym;
 
 use super::{
-    Button, Input, Key,
+    Button, Held, Input, Key,
     touchpad::{self, Squeeze, Touchpad},
 };
-use crate::{features::Phone, preferences};
+use crate::{
+    features::{Phone, is_kde_on_x11},
+    preferences,
+};
 
 const DESKTOP: &str = "org.freedesktop.portal.Desktop";
 const DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
@@ -93,10 +96,13 @@ const TOUCHPAD_LINGERS: Duration = Duration::from_secs(1);
 const KWIN_ZOOM_FACTOR: f64 = 1.2;
 
 const ASKING: &str = "Allow Orither on your computer to control it";
+// Why control does not start, for the phone. One that another try can help ends in "Tap to ….", by which
+// the phone knows to offer a tap; the others do not.
 const REFUSED: &str = "Your computer did not allow it. Tap to ask again.";
 const STOPPED: &str = "Control was stopped on your computer. Tap to start it again.";
 const FAILED: &str = "Your computer could not start remote control. Tap to try again.";
 const NO_PORTAL: &str = "This computer's desktop does not let other devices control it.";
+const KDE_ON_X11: &str = "On X11, KDE does not let other devices control this computer. Choose the Wayland session when you log in to it.";
 
 #[derive(Default)]
 struct Shared {
@@ -106,7 +112,7 @@ struct Shared {
 
 impl Shared {
     fn state(&self) -> Value {
-        json!({ "supported": self.supported.load(Relaxed), "active": self.active.load(Relaxed) })
+        json!({ "supported": self.supported.load(Relaxed), "active": self.active.load(Relaxed), "why": refuses_always() })
     }
 }
 
@@ -129,13 +135,14 @@ impl Remote {
     pub fn start(phone: Phone) -> Self {
         let (orders, taken) = mpsc::channel();
         let shared = Arc::<Shared>::default();
-        let theirs = shared.clone();
+        let (theirs, asked) = (shared.clone(), phone.control_asked.clone());
         std::thread::spawn(move || {
             if let Err(err) = Desktop::run(&taken, phone, &theirs) {
                 tracing::warn!("no remote input: {err:#}");
             }
             theirs.supported.store(false, Relaxed);
             theirs.active.store(false, Relaxed);
+            asked.store(false, Relaxed);
         });
         Self { orders, shared }
     }
@@ -205,8 +212,8 @@ enum State {
 /// What is held down on the desktop, to let go of once nobody is there to.
 #[derive(Default)]
 struct Pressed {
-    keys: HashSet<i32>,
-    buttons: HashSet<i32>,
+    keys: Held<i32>,
+    buttons: Held<i32>,
 }
 
 struct Desktop {
@@ -218,7 +225,7 @@ struct Desktop {
     devices: u32,
     state: State,
     waiting: Vec<Reply>,
-    held_back: VecDeque<Input>,
+    held_back: VecDeque<(PeerId, Input)>,
     pressed: Pressed,
     /// The phone that sent input last.
     controller: Option<PeerId>,
@@ -314,6 +321,7 @@ impl Desktop {
                 }
             }
             desktop.listen()?;
+            desktop.phone.control_asked.store(matches!(desktop.state, State::Starting { .. }), Relaxed);
             if desktop.pinch.as_ref().is_some_and(|(_, last)| last.elapsed() >= PINCH_ENDS) {
                 desktop.end_pinch();
             }
@@ -332,6 +340,9 @@ impl Desktop {
 
     /// Reads what the desktop offers. Asking costs nothing and shows the user nothing.
     fn check(&mut self) -> bool {
+        if refuses_always().is_some() {
+            return false;
+        }
         let portal = self.bus.with_proxy(DESKTOP, DESKTOP_PATH, CALL_TIMEOUT);
         let devices: Result<u32, _> = portal.get(REMOTE_DESKTOP, "AvailableDeviceTypes");
         self.version = portal.get(REMOTE_DESKTOP, "version").unwrap_or(1);
@@ -355,9 +366,16 @@ impl Desktop {
     fn follow(&mut self, order: Order) {
         match order {
             Order::Open { ask, reply } => self.open(ask, reply),
+            // It waited here since before the person was asked about the phone.
+            Order::Input(peer, _) if self.phone.ignored.has(&peer) => {}
             Order::Input(peer, input) => self.input(peer, input),
-            Order::Release(peer) if self.controller == Some(peer) => self.release_all(),
-            Order::Release(_) | Order::Stop(_) => {}
+            Order::Release(peer) => {
+                if self.phone.ignored.has(&peer) {
+                    self.held_back.retain(|(from, _)| *from != peer);
+                }
+                self.release(Some(&peer));
+            }
+            Order::Stop(_) => {}
         }
     }
 
@@ -376,7 +394,7 @@ impl Desktop {
 
     fn open(&mut self, ask: bool, reply: Reply) {
         if !self.shared.supported.load(Relaxed) && !self.check() {
-            let _ = reply.send(Err(NO_PORTAL.into()));
+            let _ = reply.send(Err(refuses_always().unwrap_or(NO_PORTAL).into()));
             return;
         }
         match &self.state {
@@ -421,12 +439,12 @@ impl Desktop {
         match &self.state {
             State::Running { session } => {
                 let session = session.clone();
-                self.inject(&session, input);
+                self.inject(&session, peer, input);
             }
-            State::Starting { .. } => self.hold(input),
+            State::Starting { .. } => self.hold(peer, input),
             // Input after the desktop closed for idleness opens it again.
             State::Closed if self.shared.supported.load(Relaxed) => {
-                self.hold(input);
+                self.hold(peer, input);
                 self.begin();
             }
             State::Closed | State::Failed(_) => {}
@@ -434,9 +452,9 @@ impl Desktop {
     }
 
     /// Keeps what matters until the desktop is ready. Motion that old would only jump.
-    fn hold(&mut self, input: Input) {
+    fn hold(&mut self, peer: PeerId, input: Input) {
         if !matches!(input, Input::Move { .. } | Input::Scroll { .. }) && self.held_back.len() < HOLD_AT_MOST {
-            self.held_back.push_back(input);
+            self.held_back.push_back((peer, input));
         }
     }
 
@@ -452,6 +470,8 @@ impl Desktop {
     }
 
     fn begin(&mut self) {
+        // Before the dialog can be there.
+        self.phone.control_asked.store(true, Relaxed);
         let mut options = PropMap::new();
         option(&mut options, "handle_token", self.token());
         option(&mut options, "session_handle_token", self.token());
@@ -522,12 +542,12 @@ impl Desktop {
         if let Some(token) = token {
             preferences::write(&self.phone.app, TOKEN, &token);
         }
-        self.state = State::Running { session: session.clone() };
+        self.state = State::Running { session };
         self.last_input = Instant::now();
         self.set_active(true);
         self.waiting.drain(..).for_each(|reply| drop(reply.send(Ok(()))));
-        for input in std::mem::take(&mut self.held_back) {
-            self.inject(&session, input);
+        for (peer, input) in std::mem::take(&mut self.held_back) {
+            self.follow(Order::Input(peer, input));
         }
     }
 
@@ -551,7 +571,7 @@ impl Desktop {
     fn close(&mut self) {
         if let State::Running { session } = &self.state {
             let session = session.clone();
-            self.release_all();
+            self.release(None);
             self.close_session(&session);
         } else if let State::Starting { session: Some(session), .. } = &self.state {
             let session = session.clone();
@@ -590,7 +610,7 @@ impl Desktop {
         }
     }
 
-    fn inject(&mut self, session: &Path<'static>, input: Input) {
+    fn inject(&mut self, session: &Path<'static>, peer: PeerId, input: Input) {
         // A click or a key after a pinch must not come with Meta and Ctrl held.
         if !matches!(input, Input::Zoom { .. }) {
             self.end_pinch();
@@ -598,10 +618,10 @@ impl Desktop {
         let session = session.clone();
         match input {
             Input::Move { dx, dy } => self.notify("NotifyPointerMotion", (session, PropMap::new(), dx, dy)),
-            Input::Button { button, down } => self.button(session, button_code(button), down),
+            Input::Button { button, down } => self.button(session, button_code(button), down.then_some(peer)),
             Input::Click(button) => {
-                self.button(session.clone(), button_code(button), true);
-                self.button(session, button_code(button), false);
+                self.button(session.clone(), button_code(button), Some(peer));
+                self.button(session, button_code(button), None);
             }
             Input::Scroll { dx, dy, end } => {
                 let mut options = PropMap::new();
@@ -612,6 +632,10 @@ impl Desktop {
             }
             Input::Text(text) => {
                 for keysym in text.chars().filter_map(keysym) {
+                    // The question about the phone may come up in the middle of a long text.
+                    if self.phone.ignored.has(&peer) {
+                        break;
+                    }
                     let keysym = keysym as i32;
                     self.notify("NotifyKeyboardKeysym", (session.clone(), PropMap::new(), keysym, PRESSED));
                     self.notify("NotifyKeyboardKeysym", (session.clone(), PropMap::new(), keysym, RELEASED));
@@ -620,13 +644,13 @@ impl Desktop {
             Input::Key { key, down } => {
                 let code = keycode(key);
                 if down != Some(false) {
-                    self.key(session.clone(), code, true);
+                    self.key(session.clone(), code, Some(peer));
                 }
                 if down != Some(true) {
-                    self.key(session, code, false);
+                    self.key(session, code, None);
                 }
             }
-            Input::Zoom { steps } => self.zoom(&session, steps, Magnifier::of_this_desktop()),
+            Input::Zoom { steps } => self.zoom(&session, peer, steps, Magnifier::of_this_desktop()),
             // The touchpad's, which `input` handles before anything reaches the portal.
             Input::Pinch { .. } | Input::PinchEnd { .. } | Input::PinchReady => {}
         }
@@ -635,12 +659,12 @@ impl Desktop {
     /// Zooms with the desktop's own shortcut. The modifiers the phone does not hold already
     /// stay down for the rest of the pinch ([`Self::end_pinch`]), so its steps come as one
     /// gesture, as from a wheel turned with them held.
-    fn zoom(&mut self, session: &Path<'static>, steps: i32, magnifier: Magnifier) {
+    fn zoom(&mut self, session: &Path<'static>, peer: PeerId, steps: i32, magnifier: Magnifier) {
         let (modifiers, step) = zoom_keys(magnifier, steps);
         if self.pinch.is_none() {
-            let pressing: Vec<i32> = modifiers.iter().copied().filter(|code| !self.pressed.keys.contains(code)).collect();
+            let pressing: Vec<i32> = modifiers.iter().copied().filter(|code| !self.pressed.keys.has(*code)).collect();
             for code in &pressing {
-                self.key(session.clone(), *code, true);
+                self.key(session.clone(), *code, Some(peer));
             }
             self.pinch = Some((pressing, Instant::now()));
         }
@@ -650,8 +674,8 @@ impl Desktop {
         for _ in 0..steps.unsigned_abs() {
             match step {
                 ZoomStep::Key(code) => {
-                    self.key(session.clone(), code, true);
-                    self.key(session.clone(), code, false);
+                    self.key(session.clone(), code, Some(peer));
+                    self.key(session.clone(), code, None);
                 }
                 // One event a step: KWin zooms a step for each axis event, however far it goes.
                 ZoomStep::Wheel(notch) => self.notify("NotifyPointerAxisDiscrete", (session.clone(), PropMap::new(), VERTICAL, notch)),
@@ -698,40 +722,39 @@ impl Desktop {
         let State::Running { session } = &self.state else { return };
         let session = session.clone();
         for code in held.iter().rev() {
-            self.key(session.clone(), *code, false);
+            self.key(session.clone(), *code, None);
         }
     }
 
-    fn button(&mut self, session: Path<'static>, code: i32, down: bool) {
-        if down {
-            self.pressed.buttons.insert(code);
-        } else {
-            self.pressed.buttons.remove(&code);
-        }
-        self.notify("NotifyPointerButton", (session, PropMap::new(), code, if down { PRESSED } else { RELEASED }));
+    /// Pressed by a phone, or let go of.
+    fn button(&mut self, session: Path<'static>, code: i32, by: Option<PeerId>) {
+        self.pressed.buttons.note(code, by);
+        self.notify("NotifyPointerButton", (session, PropMap::new(), code, if by.is_some() { PRESSED } else { RELEASED }));
     }
 
-    fn key(&mut self, session: Path<'static>, code: i32, down: bool) {
-        if down {
-            self.pressed.keys.insert(code);
-        } else {
-            self.pressed.keys.remove(&code);
-        }
-        self.notify("NotifyKeyboardKeycode", (session, PropMap::new(), code, if down { PRESSED } else { RELEASED }));
+    fn key(&mut self, session: Path<'static>, code: i32, by: Option<PeerId>) {
+        self.pressed.keys.note(code, by);
+        self.notify("NotifyKeyboardKeycode", (session, PropMap::new(), code, if by.is_some() { PRESSED } else { RELEASED }));
     }
 
-    fn release_all(&mut self) {
-        // Its modifiers are among the keys held, and come up with them.
-        self.pinch = None;
-        let up = self.squeeze.done();
-        self.touch(up.into_iter().collect());
+    /// Lets go of what `whose` phone holds down, or every phone.
+    fn release(&mut self, whose: Option<&PeerId>) {
+        if whose.is_none_or(|peer| self.controller.as_ref() == Some(peer)) {
+            // Its modifiers are among the keys held, and come up with them.
+            self.pinch = None;
+            let up = self.squeeze.done();
+            self.touch(up.into_iter().collect());
+        }
         let State::Running { session } = &self.state else { return };
         let session = session.clone();
-        let Pressed { keys, buttons } = std::mem::take(&mut self.pressed);
-        keys.into_iter().for_each(|code| self.key(session.clone(), code, false));
-        buttons.into_iter().for_each(|code| self.button(session.clone(), code, false));
+        let (keys, buttons) = (self.pressed.keys.take(whose), self.pressed.buttons.take(whose));
+        keys.into_iter().for_each(|code| self.key(session.clone(), code, None));
+        buttons.into_iter().for_each(|code| self.button(session.clone(), code, None));
     }
 }
+
+/// What a pinch zooms here.
+pub const PINCH_ZOOMS: &str = "screen";
 
 /// Whether pinching zooms smoothly here: on KDE, where Orither can make a touchpad to pinch.
 pub fn smooth_zoom() -> bool {
@@ -761,6 +784,11 @@ fn kwin_zoom_factor(kwinrc: &str) -> Option<f64> {
         }
     }
     None
+}
+
+/// Why this desktop never lets anything control it, though its portal offers to.
+fn refuses_always() -> Option<&'static str> {
+    is_kde_on_x11().then_some(KDE_ON_X11)
 }
 
 /// Which shortcut zooms the screen: KWin's zoom effect takes Meta+Ctrl and the wheel, and
@@ -876,6 +904,8 @@ fn keysym(character: char) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     #[test]

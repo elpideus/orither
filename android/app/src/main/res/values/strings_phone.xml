@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The lasting notice, with two computers connected by their names, and with more of them -->
+    <string name="link_connected_two">Connected to %1$s and %2$s</string>
+    <plurals name="link_connected_more">
+        <item quantity="one">Connected to %1$d computer</item>
+        <item quantity="other">Connected to %1$d computers</item>
+    </plurals>
+
+    <!-- Sharing to a computer. %1$s is the computer's name. -->
+    <string name="share_link_to">Open the link on</string>
+    <!-- %1$s: such as "3 files" -->
+    <string name="share_opening">Opening %1$s</string>
+    <string name="share_reaching">Looking for %1$s</string>
+    <string name="share_keeping">Getting it ready for %1$s</string>
+    <string name="share_later">Goes to %1$s once it is back</string>
+    <string name="share_after">Goes to %1$s after what is on its way now</string>
+    <string name="share_no_room">There is not enough room on this phone to keep it until %1$s is back</string>
+    <string name="share_too_late">%1$s was not back in time, so this was not sent</string>
+    <string name="share_link_opened">Opened on %1$s</string>
+    <string name="share_nothing">There is nothing in this that Orither can send</string>
+    <string name="share_away">Not connected. Goes once it is back</string>
+    <string name="sent_link">Link</string>
+    <string name="sent_waiting">Goes once %1$s is back</string>
+    <!-- %1$s: the name of a file, "Link" or "Text" -->
+    <string name="sent_unsend">Do not send %1$s</string>
+    <string name="target_gone">This computer is no longer linked</string>
+</resources>

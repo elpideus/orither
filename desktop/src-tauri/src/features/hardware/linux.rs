@@ -1,6 +1,8 @@
 //! Sound passes through named pipes that PipeWire or PulseAudio reads and writes
 //! as a virtual device, and video goes to a v4l2loopback device, see [`webcam`].
 
+#[path = "camera_node.rs"]
+mod camera_node;
 #[path = "camera_setup.rs"]
 mod camera_setup;
 #[path = "webcam.rs"]
@@ -14,10 +16,9 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use orither_link::{Duplex, Route, Session, video};
-use orither_viewer::{H264, Packet, Reader, Stats};
+use camera_node::CameraNode;
+use orither_link::Session;
 use serde_json::{Value, json};
-use tauri::async_runtime;
 use tokio::{
     io::{self, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
     net::unix::pipe,
@@ -25,31 +26,28 @@ use tokio::{
     sync::mpsc,
     time::{Instant, interval, sleep_until},
 };
-use tokio_util::io::SyncIoBridge;
-use webcam::{Size, Webcam};
+use webcam::Webcam;
 
-use crate::{
-    features::{Phone, helper::ensure_engine},
-    preferences,
+use super::{
+    capture::{Capture, End, STAY_ON_FOR},
+    filming::{CAMERA_SIZE, Filming},
+    picture::{Picture, Size},
 };
+use crate::{features::Phone, preferences};
 
 const SPEAKER: &str = "orither_speaker";
 const MICROPHONE: &str = "orither_microphone";
+const SPEAKER_LABEL: &str = "Orither Speaker";
+const MICROPHONE_LABEL: &str = "Orither Microphone";
 const SOUND: &str = "format=s16le rate=48000 channels=2";
 /// Keeps a new device from taking over as the default the moment it appears.
 const STAY_BACK: &str = "priority.session=1 priority.driver=1";
-/// Programs often close a device and open it again a moment later.
-const STAY_ON_FOR: Duration = Duration::from_secs(5);
 /// The phone's raw sound comes in frames of two 16-bit samples.
 const FRAME: usize = 4;
 /// A pipe takes a write this size or smaller whole or not at all, so whole frames in
 /// writes this size never leave half a frame behind, which would garble all that follows.
 const WHOLE_WRITE: usize = 4096;
 pub(super) const CAMERA_LABEL: &str = "Orither Camera";
-const CAMERA_SIZE: u32 = 1280;
-/// A key frame a second, as a camera cannot be asked for one: after the phone drops
-/// pictures to keep up, the picture comes back within that.
-const CAMERA_KEY_FRAMES: &str = "video_codec_options=i-frame-interval:int=1";
 /// The webcam's size until it has seen the phone's pictures. Most phone cameras take
 /// them 4 by 3.
 const CAMERA_FIRST_SIZE: Size = Size { width: CAMERA_SIZE, height: CAMERA_SIZE / 4 * 3 };
@@ -225,6 +223,19 @@ fn camera_device() -> Option<PathBuf> {
     })
 }
 
+/// The phone only listens or films while a program uses the device, so all are safe to offer.
+pub const AT_FIRST: [&str; 3] = super::DEVICES;
+
+/// How the device shows on this computer: as one of its own, by this name.
+pub fn how(id: &str) -> Value {
+    let name = match id {
+        "microphone" => MICROPHONE_LABEL,
+        "speaker" => SPEAKER_LABEL,
+        _ => CAMERA_LABEL,
+    };
+    json!({ "kind": "device", "name": name })
+}
+
 pub fn blocked(id: &str) -> Option<String> {
     match id {
         "camera" if camera_device().is_none() => Some(camera_setup::missing().explain()),
@@ -233,6 +244,11 @@ pub fn blocked(id: &str) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Nothing to do until the phone lends the device, and nothing for programs to see.
+pub fn want(_id: &str, _wanted: bool, _app: &tauri::AppHandle) -> Result<bool> {
+    Ok(false)
 }
 
 /// Whether one setup here, which asks for the password, would unblock the device.
@@ -262,46 +278,30 @@ pub async fn run(id: &str, phone: &Phone, session: Session) -> Result<()> {
     }
 }
 
-async fn capture(phone: &Phone, session: &Session, options: Vec<String>) -> Result<Value> {
-    ensure_engine(phone, session).await?;
-    session.call("screen", "start", json!({ "options": options, "channels": 1 })).await
-}
-
-/// The phone stops capturing when this is dropped, however the device ended.
-struct Capture {
-    session: Session,
-    id: Value,
-}
-
-impl Drop for Capture {
-    fn drop(&mut self) {
-        let (session, id) = (self.session.clone(), self.id.clone());
-        async_runtime::spawn(async move {
-            let _ = session.call("screen", "stop", json!({ "session": id })).await;
-        });
-    }
-}
-
 /// The device stays listed, and the phone only listens while a program records from it,
 /// as a built-in microphone would.
 async fn microphone(phone: &Phone, session: Session) -> Result<()> {
     let file = sound_folder()?.join("microphone");
-    let options = ["video=false", "audio=true", "audio_source=mic", "audio_codec=raw", "raw_stream=true", "control=false"];
     loop {
         // PipeWire keeps the last moment of sound a source passed on and plays it when the
         // next recording starts, so each time the phone listens gets a fresh device.
-        let _device = Module::load("module-pipe-source", MICROPHONE, "Orither Microphone", &file).await?;
+        let _device = Module::load("module-pipe-source", MICROPHONE, MICROPHONE_LABEL, &file).await?;
         let mut pipe = pipe::OpenOptions::new().read_write(true).open_sender(&file)?;
         let mut listeners = Listeners::watch(MICROPHONE).await?;
         while !listeners.recording {
             listeners.change().await?;
         }
         tracing::info!("a program records from the microphone, so the phone listens");
-        let id = capture(phone, &session, options.map(str::to_owned).to_vec()).await?;
-        let capture = Capture { session: session.clone(), id };
-        let mut sound = capture.session.open("screen", "attach", json!({ "session": capture.id, "channel": 0 })).await?;
-        if pass_sound(&mut sound.recv, &mut pipe, &mut listeners).await? {
-            return Ok(());
+        loop {
+            let (_capture, mut sound) = Capture::microphone(phone, &session).await?;
+            let passed = pass_sound(&mut sound.recv, &mut pipe, &mut listeners).await;
+            if let Ok(false) = passed {
+                break;
+            }
+            match End::of(passed)? {
+                End::Stopped => return Ok(()),
+                End::Untaken => tracing::info!("the phone listened for nobody and stopped, so it is asked anew"),
+            }
         }
         tracing::info!("nothing records from the microphone now, so the phone stops listening");
     }
@@ -309,19 +309,20 @@ async fn microphone(phone: &Phone, session: Session) -> Result<()> {
 
 async fn speaker(session: Session) -> Result<()> {
     let file = sound_folder()?.join("speaker");
-    let _device = Module::load("module-pipe-sink", SPEAKER, "Orither Speaker", &file).await?;
+    let _device = Module::load("module-pipe-sink", SPEAKER, SPEAKER_LABEL, &file).await?;
     let mut pipe = pipe::OpenOptions::new().read_write(true).open_receiver(&file)?;
     let mut stream = session.open("speaker", "play", json!({})).await?;
-    io::copy(&mut pipe, &mut stream.send).await?;
-    stream.send.flush().await?;
+    let stopped = stream.send.stopped();
+    tokio::select! {
+        biased;
+        // Stopping it on the phone is no failure.
+        Ok(_) = stopped => {}
+        copied = io::copy(&mut pipe, &mut stream.send) => {
+            copied?;
+            stream.send.flush().await?;
+        }
+    }
     Ok(())
-}
-
-/// A picture from the phone, fitted to the webcam.
-struct Picture {
-    /// The size the phone took it at.
-    size: Size,
-    bytes: Vec<u8>,
 }
 
 /// How a spell of filming ended.
@@ -339,24 +340,22 @@ async fn camera(phone: &Phone, session: Session) -> Result<()> {
     let path = camera_device().context("the camera device went away")?;
     let size = preferences::read(&phone.app, CAMERA_PICTURE_SIZE).unwrap_or(CAMERA_FIRST_SIZE);
     let mut webcam = Webcam::open(&path, size)?;
+    let mut node = CameraNode::of(&path);
     loop {
         while !webcam.in_use {
             webcam.change().await?;
         }
         tracing::info!("a program uses the webcam, so the phone films");
-        let id = capture(phone, &session, camera_options(session.route())).await?;
-        let capture = Capture { session: session.clone(), id };
-        let attach = json!({ "session": capture.id, "channel": 0, "paced": true });
-        let Duplex { mut send, mut recv } = capture.session.open("screen", "attach", attach).await?;
-        let (paced, codec) = video::start(&mut recv).await.context("the phone's camera stopped as it started")?;
-        // Pictures pass through here so that the phone hears what arrived, which keeps them live.
-        let (mut to_film, from_link) = tokio::io::duplex(64 * 1024);
-        async_runtime::spawn(async move { video::receive(&mut recv, paced.then_some(&mut send), &mut to_film).await });
-        let (sender, mut pictures) = mpsc::channel(1);
-        let (reader, size) = (SyncIoBridge::new(from_link), webcam.size());
-        let filming = async_runtime::spawn_blocking(move || film(reader, codec, size, sender));
-        let Filmed::Unused(filmed_size) = pass_pictures(&mut pictures, &mut webcam).await? else {
-            return filming.await.context("the camera stopped")?;
+        let mut filming = Filming::start(phone, &session, webcam.size()).await?;
+        let Filmed::Unused(filmed_size) = pass_pictures(&mut filming.pictures, &mut webcam).await? else {
+            match filming.why().await? {
+                End::Stopped => return Ok(()),
+                End::Untaken => {
+                    tracing::info!("the phone filmed for nobody and stopped, so it is asked anew");
+                    webcam.blank()?;
+                    continue;
+                }
+            }
         };
         tracing::info!("nothing uses the webcam now, so the phone stops filming");
         // The next program to start gets the last picture first, which is old by then.
@@ -365,34 +364,11 @@ async fn camera(phone: &Phone, session: Session) -> Result<()> {
         // while none uses it.
         if let Some(size) = filmed_size.filter(|&size| size != webcam.size()) {
             preferences::write(&phone.app, CAMERA_PICTURE_SIZE, &size);
-            drop(webcam);
+            drop((node, webcam));
             webcam = Webcam::open(&path, size)?;
+            node = CameraNode::of(&path);
         }
     }
-}
-
-/// What the phone films with, for what the route can carry. Bluetooth moves about
-/// 500 kbit/s, and a picture that outruns the link arrives ever later.
-fn camera_options(route: Route) -> Vec<String> {
-    let bit_rate = match route {
-        Route::Cable => 8_000_000,
-        Route::Local => 4_000_000,
-        Route::Internet | Route::Relay => 2_500_000,
-        Route::Nearby => 350_000,
-    };
-    [
-        "video=true",
-        "audio=false",
-        "video_source=camera",
-        "video_codec=h264",
-        "control=false",
-        "send_device_meta=false",
-        CAMERA_KEY_FRAMES,
-    ]
-    .map(str::to_owned)
-    .into_iter()
-    .chain([format!("video_bit_rate={bit_rate}"), format!("max_size={CAMERA_SIZE}")])
-    .collect()
 }
 
 /// Shows the phone's pictures on the webcam, and black until the first one comes.
@@ -418,27 +394,4 @@ async fn pass_pictures(pictures: &mut mpsc::Receiver<Picture>, webcam: &mut Webc
             () = sleep_until(quiet_until), if !webcam.in_use => return Ok(Filmed::Unused(filmed_size)),
         }
     }
-}
-
-/// Decodes the phone's video into pictures the webcam's size, until the phone stops
-/// sending or the webcam stops taking them.
-fn film(stream: impl std::io::Read, codec: [u8; 4], size: Size, pictures: mpsc::Sender<Picture>) -> Result<()> {
-    let mut reader = Reader::with_codec(stream, codec)?;
-    let mut decoder = H264::new()?;
-    let mut stats = Stats::new("camera");
-    while let Some(packet) = reader.next()? {
-        let Packet::Media { config, key, pts, data } = packet else { continue };
-        if !config {
-            stats.arrived(pts, key, data.len());
-        }
-        let decoding = std::time::Instant::now();
-        let decoded = decoder.decode(&data)?;
-        stats.decoded(decoding.elapsed());
-        let Some(frame) = decoded else { continue };
-        let own = Size { width: frame.width, height: frame.height };
-        if pictures.blocking_send(Picture { size: own, bytes: webcam::fitted(&frame, size) }).is_err() {
-            break;
-        }
-    }
-    Ok(())
 }

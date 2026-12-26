@@ -6,6 +6,7 @@ use std::{path::Path, time::Duration};
 use orither_link::{Device, DeviceKind, Event, Node, NodeConfig};
 use serde_json::json;
 use tokio::{
+    io::duplex,
     sync::mpsc::UnboundedReceiver,
     time::timeout,
 };
@@ -48,8 +49,12 @@ async fn pairs_talks_and_survives_restart() {
     let (desktop, mut desktop_events) = start(desktop_dir.path(), "PC", DeviceKind::Desktop).await;
     let (phone, mut phone_events) = start(phone_dir.path(), "Phone", DeviceKind::Phone).await;
 
-    let invite = desktop.invite();
-    let peer = timeout(PATIENCE, phone.join(&invite.code)).await.unwrap().unwrap();
+    let linking = desktop.start_linking();
+    let (near, far) = duplex(1 << 16);
+    let (at_desktop, at_phone) = tokio::join!(desktop.add_cable(near), phone.add_cable(far));
+    at_desktop.and(at_phone).unwrap();
+    let key = linking.key(&phone.id()).unwrap();
+    let peer = timeout(PATIENCE, phone.join(&key)).await.unwrap().unwrap();
     assert_eq!(peer.id, desktop.id());
     assert_eq!(peer.device.name, "PC");
 

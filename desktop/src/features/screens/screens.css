@@ -1,0 +1,57 @@
+.screens-more {
+  margin-top: 8px;
+}
+
+/* Above every page. What covers the whole window, as an open photo, starts below it: --watched. */
+
+.watched {
+  position: relative;
+  z-index: 16;
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  height: var(--watched);
+  padding: 0 var(--gap) 0 18px;
+  background: var(--danger-fill);
+  color: #fff;
+}
+
+.watched > strong {
+  display: flex;
+  flex: 1;
+  gap: 0.3em;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A long name gives way, never what it does. */
+.watched > strong > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.watched > .button {
+  border-color: transparent;
+  background: #fff;
+  color: var(--danger-fill);
+}
+
+.watched > .button:hover:not(:disabled),
+.watched > .button:active:not(:disabled) {
+  background: rgb(255 255 255 / 0.88);
+  color: var(--danger-fill);
+}
+
+.watched-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+:root:has(.watched) {
+  --watched: 2.75rem;
+}

@@ -1,22 +1,29 @@
 //! Android's adb, which starts Orither's helper on a phone and sets a phone up over USB.
 //!
-//! A copy of adb the person installed comes first: two different adb versions on one computer
-//! stop each other's server, so Orither uses theirs when there is one. Otherwise it uses the
-//! copy the installer carries (`resources/adb`), so nobody has to install anything.
+//! Orither uses the copy its installer carries (`resources/adb`), so nobody has to install anything.
+//! Only one adb server can hold a phone, and Orither shares the one that runs: an adb that speaks
+//! another version of the server's protocol would stop it. So where such a server runs, Orither
+//! uses the adb the person installed if that one speaks with it, and never ends the server itself.
 
 use std::{
     env,
     path::{Path, PathBuf},
     process::Output,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
 };
 
 use anyhow::{Context, Result};
 use tauri::{AppHandle, Manager};
 use tokio::process::Command;
 
+mod list;
+
+pub use list::{Listed, Listing, State, listing, look};
+
 /// The adb that came with Orither, found once at start.
 static BUNDLED: OnceLock<Option<PathBuf>> = OnceLock::new();
+/// The adb the running server speaks with, where that is not the usual one.
+static OTHER: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 const NAME: &str = if cfg!(windows) { "adb.exe" } else { "adb" };
 
@@ -28,9 +35,30 @@ pub fn locate(app: &AppHandle) {
     let _ = BUNDLED.set(bundled);
 }
 
-/// The adb to run: one the person installed, else Orither's own, else whatever `adb` the PATH finds.
+/// The adb to run: the one the running server needs, else Orither's own, else one the person
+/// installed, else whatever `adb` the PATH finds.
 pub fn tool() -> PathBuf {
-    installed().or_else(|| BUNDLED.get().cloned().flatten()).unwrap_or_else(|| NAME.into())
+    let other = OTHER.lock().unwrap().clone();
+    other.or_else(|| BUNDLED.get().cloned().flatten()).or_else(installed).unwrap_or_else(|| NAME.into())
+}
+
+/// Turns to an adb that speaks `version` of the server's protocol. False where there is none.
+async fn use_one_that_speaks(version: u32) -> bool {
+    *OTHER.lock().unwrap() = None;
+    let usual = tool();
+    for tool in [Some(usual.clone()), installed()].into_iter().flatten() {
+        if protocol(&tool).await == Some(version) {
+            *OTHER.lock().unwrap() = (tool != usual).then_some(tool);
+            return true;
+        }
+    }
+    false
+}
+
+/// The version of the server's protocol that `tool` speaks: 41 of "Android Debug Bridge version 1.0.41".
+async fn protocol(tool: &Path) -> Option<u32> {
+    let said = command_of(tool).arg("version").output().await.ok()?;
+    String::from_utf8_lossy(&said.stdout).lines().next()?.rsplit('.').next()?.trim().parse().ok()
 }
 
 /// Whether there is any adb at all.
@@ -57,9 +85,12 @@ fn on_path(name: &Path) -> Option<PathBuf> {
 
 /// A command running adb, which on Windows opens no console window of its own.
 pub fn command() -> Command {
-    let tool = tool();
-    let own = BUNDLED.get().and_then(Option::as_ref).is_some_and(|bundled| *bundled == tool);
-    let mut command = Command::new(&tool);
+    command_of(&tool())
+}
+
+fn command_of(tool: &Path) -> Command {
+    let own = BUNDLED.get().and_then(Option::as_ref).is_some_and(|bundled| bundled == tool);
+    let mut command = Command::new(tool);
     // Orither's own adb finds phones by cable. Its search of the local network listens on
     // every network, so Windows asked to let "adb, publisher unknown" through the firewall,
     // a program the person never installed. The server takes this from the command that
@@ -91,17 +122,9 @@ pub fn server_port() -> u16 {
     env::var("ANDROID_ADB_SERVER_PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(5037)
 }
 
-/// A phone plugged in over USB with USB debugging on, as the system sees it, whether or not an
-/// adb server lists it. `path` is the USB path adb shows as `usb:<path>`.
-#[derive(serde::Serialize, Clone, Debug, PartialEq)]
-pub struct UsbPhone {
-    pub path: String,
-    pub name: String,
-}
-
 /// An adb server running on this computer. Only one server can hold a phone, so a server other
 /// than Orither's that holds it hides it from Orither: one left by Android Studio, scrcpy or a test.
-#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Server {
     pub pid: u32,
     pub port: u16,
@@ -114,31 +137,6 @@ pub struct Server {
     pub stoppable: bool,
     /// Whether it is the server Orither's adb talks to.
     pub orithers: bool,
-}
-
-/// Every phone with an adb interface on USB: interface class ff, subclass 42, protocol 01.
-#[cfg(target_os = "linux")]
-pub fn usb_phones() -> Vec<UsbPhone> {
-    let root = Path::new("/sys/bus/usb/devices");
-    let read = |path: PathBuf| std::fs::read_to_string(path).map(|text| text.trim().to_owned()).unwrap_or_default();
-    let mut phones = std::collections::BTreeMap::new();
-    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let Some((device, _)) = name.split_once(':') else { continue };
-        let interface = |file: &str| read(entry.path().join(file));
-        if interface("bInterfaceClass") != "ff" || interface("bInterfaceSubClass") != "42" || interface("bInterfaceProtocol") != "01" {
-            continue;
-        }
-        let about = |file: &str| read(root.join(device).join(file));
-        let name = format!("{} {}", about("manufacturer"), about("product")).trim().to_owned();
-        phones.insert(device.to_owned(), if name.is_empty() { "A phone".to_owned() } else { name });
-    }
-    phones.into_iter().map(|(path, name)| UsbPhone { path, name }).collect()
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn usb_phones() -> Vec<UsbPhone> {
-    Vec::new()
 }
 
 /// Every adb server running on this computer, Orither's own included.
@@ -211,17 +209,20 @@ fn program_name(pid: u32) -> String {
 }
 
 /// A NUL-separated list, as `/proc` keeps a command line and an environment.
+#[cfg(any(unix, test))]
 fn arguments(bytes: &[u8]) -> Vec<String> {
     bytes.split(|byte| *byte == 0).filter(|part| !part.is_empty()).map(|part| String::from_utf8_lossy(part).into_owned()).collect()
 }
 
 /// Whether a command line is an adb server's, as against an adb command that asks one.
+#[cfg(any(unix, test))]
 fn is_server(args: &[String]) -> bool {
     let program = args.first().map(|first| Path::new(first).file_name().and_then(|name| name.to_str()).unwrap_or_default());
     matches!(program, Some("adb" | "adb.exe")) && args.iter().any(|arg| arg == "server" || arg == "fork-server")
 }
 
 /// The port an adb command line names, with `-P <port>` or `-L tcp:[host:]<port>`.
+#[cfg(any(target_os = "linux", test))]
 fn port_in(args: &[String]) -> Option<u16> {
     args.windows(2).find_map(|pair| match pair[0].as_str() {
         "-P" => pair[1].parse().ok(),

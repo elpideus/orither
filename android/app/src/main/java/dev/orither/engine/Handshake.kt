@@ -1,6 +1,7 @@
 package dev.orither.engine
 
 import java.io.DataInputStream
+import java.io.File
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -41,6 +42,22 @@ internal object Handshake {
         output.flush()
         val answer = ByteArray(SIZE).also(input::readFully)
         return MessageDigest.isEqual(answer, proof(secret, "engine", challenge))
+    }
+
+    /**
+     * The secret kept in [file], made at the first start. With the phone's storage full it cannot be
+     * kept, and the engine then has to be started again once the app was.
+     */
+    fun secret(file: File): ByteArray {
+        runCatching { file.readBytes() }.getOrNull()?.takeIf { it.size == SIZE }?.let { return it }
+        val secret = nonce()
+        val part = File(file.path + ".part")
+        // Whole or not at all: an empty one would be of no use for ever.
+        runCatching {
+            part.writeBytes(secret)
+            check(part.renameTo(file))
+        }.onFailure { part.delete() }
+        return secret
     }
 
     fun nonce(): ByteArray = ByteArray(SIZE).also(SecureRandom()::nextBytes)

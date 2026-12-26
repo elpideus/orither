@@ -25,6 +25,8 @@ import dev.orither.MainActivity
 import dev.orither.R
 import dev.orither.engine.EngineClient
 import dev.orither.feature.Features
+import dev.orither.feature.cancelApart
+import dev.orither.feature.notifyApart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,7 +49,6 @@ private const val CHANNEL = "pairing"
 private const val NOTIFICATION = 8
 private const val REPLY = "code"
 private const val ACTION_CODE = "dev.orither.action.PAIRING_CODE"
-private const val ACTION_START = "dev.orither.action.START_HELPER"
 private const val LOOPBACK = "127.0.0.1"
 
 /** What Wireless debugging lists Orither as, among its paired devices. */
@@ -149,7 +150,7 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
 
     /** The person asked for the engine now, on the Home screen or a notice: Android may ask them about this network. */
     fun startAsked() {
-        notifications.cancel(NOTIFICATION)
+        notifications.cancelApart(NOTIFICATION)
         scope.launch {
             // The watch may be resting: it should see the new engine at once.
             if (start(quiet = false) == Started.YES) helper.watch.kick()
@@ -169,7 +170,7 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
             if (services.find(AdbServices.PAIRING, SEEK_PAIRING_FOR_MS) != null) {
                 notice(R.string.own_notice_type, ask = true, alert = true)
             } else {
-                notifications.cancel(NOTIFICATION)
+                notifications.cancelApart(NOTIFICATION)
                 current.update { it.copy(waiting = false) }
             }
         }
@@ -227,14 +228,12 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
             helper.withWireless(quiet) { port ->
                 connected(port) { adb ->
                     if (setup) adb.run("screen capture", "appops set ${context.packageName} PROJECT_MEDIA allow")
-                    if (!running) adb.run("engine", engine.launchCommand)
+                    if (!running && helper.turn.take(OWN)) adb.run("engine", engine.launchCommand)
                 }
             }
         } catch (unopened: Helper.Unopened) {
             Log.i(TAG, "the phone cannot start the engine itself now: ${unopened.state}")
-            val next = startedAfter(unopened.state)
-            if (unopened.state == "unfamiliar" && !setup) notice(R.string.own_new_network, start = true)
-            return next
+            return startedAfter(unopened.state)
         } catch (failure: Exception) {
             if (!refused(failure)) {
                 Log.w(TAG, "the phone's own adb failed", failure)
@@ -254,8 +253,8 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
     }
 
     /** One adb connection to this phone, with Orither's own key. */
-    private suspend fun <T> connected(port: Int, use: (Kadb) -> T): T = withContext(Dispatchers.IO) {
-        Kadb.create(LOOPBACK, port, CONNECT_WITHIN_MS, ANSWER_WITHIN_MS).use(use)
+    private suspend fun <T> connected(port: Int, use: suspend (Kadb) -> T): T = withContext(Dispatchers.IO) {
+        Kadb.create(LOOPBACK, port, CONNECT_WITHIN_MS, ANSWER_WITHIN_MS).use { use(it) }
     }
 
     /** Runs [command] in adb's shell. Only [what] is logged: the engine's command carries its secret. */
@@ -278,15 +277,13 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
     }
 
     /**
-     * Posts the notice with [text]: with a field for the pairing code when [ask], a tap that starts
-     * the engine when [start]. False when the person gets no notifications from Orither.
+     * Posts the notice with [text], with a field for the pairing code when [ask]. False when the person gets no notifications from Orither.
      */
     @SuppressLint("InlinedApi") // FLAG_MUTABLE: earlier Androids make every PendingIntent mutable.
     private fun notice(
         @StringRes text: Int,
         ask: Boolean = false,
         alert: Boolean = false,
-        start: Boolean = false,
         timeout: Long = 0,
     ): Boolean {
         if (!notifications.areNotificationsEnabled()) return false
@@ -295,11 +292,7 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
         )
         if (notifications.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val words = context.getString(text)
-        val tap = if (start) {
-            PendingIntent.getBroadcast(context, 2, Intent(context, OwnAdbReceiver::class.java).setAction(ACTION_START), PendingIntent.FLAG_IMMUTABLE)
-        } else {
-            PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        }
+        val tap = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.own_title))
@@ -322,7 +315,7 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
                 Notification.Action.Builder(null, context.getString(R.string.own_code_action), reply).addRemoteInput(field).build(),
             )
         }
-        return runCatching { notifications.notify(NOTIFICATION, builder.build()) }.isSuccess
+        return runCatching { notifications.notifyApart(NOTIFICATION, builder) }.isSuccess
     }
 
     internal companion object {
@@ -358,13 +351,12 @@ internal class OwnAdb(private val context: Context, private val engine: EngineCl
     }
 }
 
-/** The pairing code typed into the notice, and a tap on the notice that starts the engine. */
+/** The pairing code typed into the notice. */
 class OwnAdbReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val own = Features.helper.own
         when (intent.action) {
             ACTION_CODE -> RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.let { own.typed(it.toString()) }
-            ACTION_START -> own.startAsked()
         }
     }
 }

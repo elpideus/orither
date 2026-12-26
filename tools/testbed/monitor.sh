@@ -42,6 +42,9 @@ start)
   # Quiet, no lock screen, no effects that slow screenshots.
   printf '[Wayland]\nInputMethod=\n[Plugins]\nblurEnabled=false\n' > $P/config/kwinrc
   printf '[Daemon]\nAutolock=false\nLockOnResume=false\n' > $P/config/kscreenlockerrc
+  # The box ticked beforehand, so that the stand-in links by itself.
+  client=$P/config/dev.orither.desktop/whatsapp-client.json; mkdir -p "$(dirname $client)"
+  [ -e $client ] || echo '{"mode":"native","understood":true}' > $client
   # The portal's host registry accepts an app id only with a desktop file of that name,
   # and GLib drops desktop files whose Exec is not on PATH.
   mkdir -p $P/data/applications
@@ -85,9 +88,10 @@ meta = res.unpack()[0]
 data = b""
 while chunk := os.read(r, 1 << 20): data += chunk
 w_, h_, stride = meta["width"], meta["height"], meta["stride"]
-# QImage::Format_ARGB32 / RGB32 (little endian BGRA) to RGBA
+# To RGBA. QImage's ARGB32 and RGB32 are BGRA in memory; newer KWins send RGBX8888 (16) and the like.
 px = bytearray(data[: stride * h_])
-for i in range(0, len(px), 4): px[i], px[i + 2], px[i + 3] = px[i + 2], px[i], 255
+if meta["format"] < 16: px[0::4], px[2::4] = px[2::4], px[0::4]
+px[3::4] = b"\xff" * (len(px) // 4)
 GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(px)), GdkPixbuf.Colorspace.RGB, True, 8, w_, h_, stride).savev(sys.argv[1], "png", [], [])
 print(f"{w_}x{h_} -> {sys.argv[1]}")
 PY

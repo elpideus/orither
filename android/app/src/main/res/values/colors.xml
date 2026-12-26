@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launcher_background">#171717</color>
-    <color name="window">#F2F2F3</color>
+    <!-- Round a picture of a screen, in either theme. -->
+    <color name="around_screen">#171717</color>
+    <color name="window">#F3F3F3</color>
 </resources>

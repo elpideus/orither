@@ -2,7 +2,6 @@ package dev.orither.feature.helper
 
 import android.content.Context
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import androidx.core.content.edit
 import dev.orither.engine.Debugging
@@ -52,10 +51,14 @@ internal class Watch(
     private val restart: suspend () -> Started,
     private val lost: (Stopped) -> Unit,
 ) {
-    private val resolver = context.contentResolver
+    private val debugging = DebuggingSwitches(context)
     private val memory = context.getSharedPreferences("watch", Context.MODE_PRIVATE)
     private val kicks = Channel<Unit>(Channel.CONFLATED)
     private val latest = MutableStateFlow<Stopped?>(null)
+    private val alive = MutableStateFlow(false)
+
+    /** Whether the engine runs. Its death shows at once, and its start as soon as anything looks ([check], [kick]). */
+    val running: StateFlow<Boolean> = alive
 
     /** The last death, while it is still worth telling about. */
     val stopped: StateFlow<Stopped?> = latest
@@ -74,6 +77,7 @@ internal class Watch(
                     // Kicks until now were about this engine: one left over would cut a later wait short.
                     kicks.tryReceive()
                     val watching = runCatching { engine.watch(::started) }
+                    alive.value = false
                     if (watching.isSuccess) {
                         died()
                     } else {
@@ -102,6 +106,14 @@ internal class Watch(
         kicks.trySend(Unit)
     }
 
+    /** Looks whether the engine runs, for whoever is about to read [running]. */
+    suspend fun check() {
+        if (alive.value || !engine.isRunning()) return
+        alive.value = true
+        // The loop is resting, and finds the engine now.
+        kick()
+    }
+
     /** The newest death, with its answer made better by how the running engine found debugging. */
     fun explained(now: Debugging?): Stopped? {
         val stopped = latest.value ?: return null
@@ -115,6 +127,8 @@ internal class Watch(
     }
 
     private fun started(now: Debugging) {
+        Log.i(TAG, "the helper runs")
+        alive.value = true
         watched = now
         explained(now)
     }
@@ -127,16 +141,16 @@ internal class Watch(
         val before = watched ?: return null
         // The switches as the engine died. Android may undo the person's change within a second, as
         // it turns USB debugging back on for a phone without USB hardware, so they are read again after.
-        val usbThen = global(Settings.Global.ADB_ENABLED)
-        val developerThen = global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)
+        val usbThen = debugging.usb()
+        val developerThen = debugging.developer()
         delay(SETTLE_MS)
         // A computer replacing the engine, rather than its death: the loop watches the new one.
         if (engine.isRunning()) return Started.YES
         watched = null
         // The phone started again since: that is the usual way back, not a death.
         if (!Why.sameBoot(before, before.copy(boot = System.currentTimeMillis() - SystemClock.elapsedRealtime()))) return null
-        val usb = usbThen.takeIf { it == "0" } ?: global(Settings.Global.ADB_ENABLED)
-        val developer = developerThen.takeIf { it == "0" } ?: global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)
+        val usb = usbThen.takeIf { it == "0" } ?: debugging.usb()
+        val developer = developerThen.takeIf { it == "0" } ?: debugging.developer()
         val why = Why.at(before, usb, developer)
         Log.i(TAG, "the engine stopped: ${why.id} (USB debugging $usbThen then $usb, Developer options $developerThen then $developer)")
         val stopped = Stopped(why, System.currentTimeMillis(), before)
@@ -146,6 +160,4 @@ internal class Watch(
         if (again != Started.YES) lost(stopped)
         return again
     }
-
-    private fun global(name: String) = runCatching { Settings.Global.getString(resolver, name) }.getOrNull().orEmpty()
 }

@@ -122,7 +122,7 @@ pub static TOOLS: &[Tool] = &[
         area: "Notifications",
         title: "Open a notification",
         kind: Act,
-        description: "Opens a notification as a click would: its app opens in a window on this computer. Works on the phone in focus.",
+        description: "Opens a notification as a click would: its app opens in a window on this computer.",
         args: &[arg("key", "string", "The notification's key, from notifications_list."), PHONE],
     },
     Tool {
@@ -164,7 +164,7 @@ pub static TOOLS: &[Tool] = &[
         area: "Calls",
         title: "Answer a call",
         kind: Act,
-        description: "Answers a ringing call, with its sound on this computer, as Answer in Orither does.",
+        description: "Answers a ringing call, with its sound where Answer in Orither takes it: on this computer, unless the person chose the phone.",
         args: &[arg("id", "string", "The call's id, from calls_list."), PHONE],
     },
     Tool {
@@ -188,7 +188,7 @@ pub static TOOLS: &[Tool] = &[
         area: "Calls",
         title: "Dial a number",
         kind: Act,
-        description: "Calls a phone number from the phone, with the call's sound on this computer.",
+        description: "Calls a phone number from the phone, with the call's sound on this computer, unless the person chose the phone.",
         args: &[
             arg("number", "string", "The number to call."),
             opt("sim", "string", "The SIM's id, from calls_sims, on a phone with two."),
@@ -507,7 +507,6 @@ pub enum Step {
     Select,
     /// A call, as the UI makes one. `optional` steps may fail without failing the tool.
     Call { feature: &'static str, method: &'static str, body: Value, optional: bool },
-    Notify { feature: &'static str, method: &'static str, body: Value },
     /// Reads a stream from the phone, at most `limit` bytes.
     Read { feature: &'static str, method: &'static str, body: Value, limit: usize },
     Write { feature: &'static str, method: &'static str, body: Value, data: Vec<u8> },
@@ -641,9 +640,9 @@ fn steps(tool: &Tool, args: &Args) -> Result<(Vec<Step>, String, Output), Invali
                 _ => ("hangup", "hang up a call"),
             };
             let mut steps = Vec::new();
-            // Answering here means talking here, as Answer in Orither does.
+            // Its sound goes where Answer in Orither takes it.
             if method == "answer" {
-                steps.push(Step::Call { feature: "calls", method: "route", body: json!({ "to": "computer" }), optional: true });
+                steps.push(Step::Call { feature: "calls", method: "talk", body: json!({}), optional: true });
             }
             steps.push(call("calls", method, json!({ "id": id })));
             Ok((steps, phrase.into(), done))
@@ -656,14 +655,15 @@ fn steps(tool: &Tool, args: &Args) -> Result<(Vec<Step>, String, Output), Invali
                 body["sim"] = json!(sim);
             }
             let steps = vec![
-                Step::Call { feature: "calls", method: "route", body: json!({ "to": "computer" }), optional: true },
+                Step::Call { feature: "calls", method: "talk", body: json!({}), optional: true },
                 call("calls", "dial", body),
             ];
             Ok((steps, format!("call {}", shortened(&number, 40)), done))
         }
         "calls_place_app_call" => {
             let data = args.text("data")?;
-            Ok((vec![call("calls", "place", json!({ "data": data }))], "start an app call".into(), done))
+            let steps = vec![Step::Call { feature: "calls", method: "talk", body: json!({}), optional: true }, call("calls", "place", json!({ "data": data }))];
+            Ok((steps, "start an app call".into(), done))
         }
         "calls_contacts" => {
             let mut body = json!({ "limit": args.count("limit", 100, 2000)? });
@@ -677,7 +677,6 @@ fn steps(tool: &Tool, args: &Args) -> Result<(Vec<Step>, String, Output), Invali
             Ok((vec![call("calls", "recents", body)], "read your recent calls".into(), json))
         }
         "calls_sims" => plain("calls", "sims", "see your phone's SIMs"),
-        // The computer answers this one, for the phone it names.
         "calls_audio" => Ok((vec![call("calls", "audio", json!({}))], "see where call sound goes".into(), json)),
         "apps_list" => plain("apps", "list", "list your phone's apps"),
         "apps_open" => {
@@ -704,7 +703,7 @@ fn steps(tool: &Tool, args: &Args) -> Result<(Vec<Step>, String, Output), Invali
         "clipboard_copy_to_phone" => {
             let text = args.text("text")?;
             let phrase = format!("copy “{}” to your phone's clipboard", shortened(&text, 80));
-            Ok((vec![Step::Notify { feature: "clipboard", method: "set", body: json!({ "text": text }) }], phrase, done))
+            Ok((vec![call("clipboard", "set", json!({ "text": text }))], phrase, done))
         }
         "files_roots" => plain("files", "roots", "list your phone's storage"),
         "files_list" => {
@@ -734,7 +733,7 @@ fn steps(tool: &Tool, args: &Args) -> Result<(Vec<Step>, String, Output), Invali
                 return Err(Invalid(format!("a file can be at most {} MiB here", WRITE_AT_MOST / 1024 / 1024)));
             }
             let phrase = format!("save {} ({}) in {} on your phone", shortened(&name, 60), size(data.len()), shortened(&folder, 60));
-            let body = json!({ "folder": folder, "name": name });
+            let body = json!({ "folder": folder, "name": name, "size": data.len(), "replace": true });
             Ok((vec![Step::Write { feature: "files", method: "write", body, data }], phrase, done))
         }
         "files_delete" => {
@@ -798,6 +797,7 @@ fn steps(tool: &Tool, args: &Args) -> Result<(Vec<Step>, String, Output), Invali
 /// A size as people read one.
 pub fn size(bytes: usize) -> String {
     match bytes {
+        1 => "1 byte".into(),
         0..1024 => format!("{bytes} bytes"),
         1024..1_048_576 => format!("{:.0} KB", bytes as f64 / 1024.0),
         _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
@@ -925,8 +925,7 @@ mod tests {
         let made: Vec<Step> = TOOLS.iter().flat_map(|tool| plan(tool.name, &sample(tool)).unwrap().steps).collect();
         for step in made {
             let (feature, method) = match &step {
-                Step::Call { feature, method, .. } | Step::Notify { feature, method, .. } => (*feature, *method),
-                Step::Read { feature, method, .. } | Step::Write { feature, method, .. } => (*feature, *method),
+                Step::Call { feature, method, .. } | Step::Read { feature, method, .. } | Step::Write { feature, method, .. } => (*feature, *method),
                 _ => continue,
             };
             assert!(!["setup", "helper", "ai", "transfer", "updates"].contains(&feature) || (feature, method) == ("updates", "status"), "{feature}/{method}");
@@ -961,7 +960,7 @@ mod tests {
         assert_eq!(
             plan.steps,
             vec![
-                Step::Call { feature: "calls", method: "route", body: json!({ "to": "computer" }), optional: true },
+                Step::Call { feature: "calls", method: "talk", body: json!({}), optional: true },
                 Step::Call { feature: "calls", method: "dial", body: json!({ "number": "+39 333 123 4567", "sim": "2" }), optional: false },
             ]
         );

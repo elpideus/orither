@@ -1,306 +1,271 @@
 ---
 name: Orither
-description: The computer at the centre, each linked phone orbiting it at the distance of its route, in the desktop's own colours.
+description: A quiet window of the desktop's own, with a sidebar, plain lists, and one search that opens anything on the phone.
 colors:
-  window-bg: "#171717"
-  view-surface: "#1c1c1c"
-  button-surface: "#252525"
+  background: "#171717"
+  island: "#1c1c1c"
+  card: "#202020"
+  control: "#252525"
+  hover: "#2c2c2c"
+  float: "#252525"
+  edge: "#2e2e2e"
   text: "#ebebeb"
   text-dim: "#a0a0a0"
   accent: "#3ddc84"
-  accent-contrast: "#05230f"
-  danger: "#e5484d"
-  positive: "#4cc38a"
+  accent-contrast: "#062012"
+  danger: "#ef6b6f"
+  danger-fill: "#c5383d"
+  positive: "#3ddc84"
+  light-background: "#f3f3f3"
+  light-island: "#f9f9f9"
+  light-card: "#fdfdfd"
+  light-control: "#ffffff"
+  light-hover: "#ededed"
+  light-float: "#ffffff"
+  light-edge: "#dcdcdc"
+  light-text: "#1b1b1b"
+  light-text-dim: "#5c5c5c"
+  light-accent: "#136f3d"
+  light-accent-contrast: "#ffffff"
+  light-positive: "#136f3d"
 typography:
-  display:
+  large:
     fontFamily: "system-ui, sans-serif"
-    fontSize: "40px"
-    fontWeight: 500
-    lineHeight: 1.08
-    letterSpacing: "-0.02em"
-  headline:
-    fontFamily: "system-ui, sans-serif"
-    fontSize: "22px"
-    fontWeight: 500
-    letterSpacing: "-0.01em"
+    fontSize: "1.75rem"
+    fontWeight: 600
+    lineHeight: 1.25
   title:
     fontFamily: "system-ui, sans-serif"
-    fontSize: "15px"
+    fontSize: "1.25rem"
     fontWeight: 600
+    lineHeight: 1.3
+  heading:
+    fontFamily: "system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 600
+    lineHeight: 1.35
   body:
     fontFamily: "system-ui, sans-serif"
-    fontSize: "14px"
+    fontSize: "0.875rem"
     fontWeight: 400
-    lineHeight: 1.45
-  body-secondary:
+  small:
     fontFamily: "system-ui, sans-serif"
-    fontSize: "13px"
+    fontSize: "0.8125rem"
     fontWeight: 400
-  label:
+  meta:
     fontFamily: "system-ui, sans-serif"
-    fontSize: "12px"
-    fontWeight: 500
-    fontFeature: "tnum"
-  code:
-    fontFamily: "system-ui, sans-serif"
-    fontSize: "18px"
-    fontWeight: 600
-    letterSpacing: "0.08em"
+    fontSize: "0.75rem"
+    fontWeight: 400
     fontFeature: "tnum"
 rounded:
-  nested: "8px"
-  row: "10px"
-  card: "14px"
-  pane: "18px"
-  dock: "24px"
+  control: "6px"
+  row: "6px"
+  card: "8px"
+  pane: "12px"
 spacing:
-  hair: "2px"
   xs: "4px"
   sm: "8px"
   md: "12px"
-  lg: "16px"
-  xl: "20px"
+  lg: "24px"
 components:
+  sidebar:
+    backgroundColor: "{colors.island}"
+    rounded: "{rounded.pane}"
+    width: "14rem"
   button:
-    backgroundColor: "{colors.button-surface}"
     textColor: "{colors.text}"
-    rounded: "{rounded.row}"
-    height: "34px"
-    padding: "0 14px"
+    rounded: "{rounded.control}"
+    height: "2rem"
+    padding: "0 12px"
   button-primary:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.accent-contrast}"
-    rounded: "{rounded.row}"
-    height: "34px"
-    padding: "0 14px"
-  button-primary-large:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.accent-contrast}"
-    rounded: "{rounded.row}"
-    height: "40px"
-    padding: "0 18px"
-  button-danger:
-    backgroundColor: "{colors.danger}"
-    textColor: "#ffffff"
-    rounded: "{rounded.row}"
-    height: "34px"
-    padding: "0 14px"
-  icon-button:
-    textColor: "{colors.text-dim}"
-    rounded: "{rounded.row}"
-    size: "34px"
-  field:
-    backgroundColor: "{colors.button-surface}"
-    textColor: "{colors.text}"
-    rounded: "{rounded.row}"
-    height: "34px"
+    rounded: "{rounded.control}"
+    height: "2rem"
     padding: "0 12px"
-  pane:
-    backgroundColor: "{colors.view-surface}"
-    rounded: "{rounded.pane}"
+  button-danger:
+    backgroundColor: "{colors.danger-fill}"
+    textColor: "#ffffff"
+    rounded: "{rounded.control}"
+    height: "2rem"
+    padding: "0 12px"
   row:
     rounded: "{rounded.row}"
-    padding: "8px 10px"
-    height: "56px"
-  tabs:
-    backgroundColor: "{colors.view-surface}"
-    rounded: "{rounded.card}"
-    padding: "4px"
-  tab-active:
-    backgroundColor: "{colors.button-surface}"
-    textColor: "{colors.text}"
-    rounded: "{rounded.row}"
-    height: "34px"
-    padding: "0 12px"
-  dock:
-    backgroundColor: "{colors.view-surface}"
-    rounded: "{rounded.dock}"
-    padding: "12px 12px 10px"
+    height: "3.25rem"
+    padding: "6px 10px"
+  settings-row:
+    height: "3rem"
+    padding: "9px 14px"
   popover:
-    backgroundColor: "{colors.button-surface}"
     rounded: "{rounded.card}"
   toast:
-    backgroundColor: "{colors.button-surface}"
     rounded: "{rounded.card}"
-    padding: "10px 8px 10px 10px"
-  bubble-mine:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.accent-contrast}"
-    padding: "8px 12px"
-  phone-mark-focused:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.accent-contrast}"
-    size: "20px"
+    padding: "8px 8px 8px 14px"
 ---
 
 # Design System: Orither
 
 ## Overview
 
-**Creative North Star: "The Orrery"**
+A person opens this window for five seconds: to open a phone app, answer somebody, copy a code or take a photo. It should feel like a part of the system made by a careful company: quiet, exact, fast. The windows to measure it against are the system's own (Windows 11 Settings, KDE System Settings, GNOME Settings, Finder), not web dashboards.
 
-The computer is the centre and each linked phone orbits it at the distance of its route. Everything else is the desktop's own window: its surfaces, its text, its accent, light or dark, so Orither reads as part of the person's computer rather than a branded app laid over it. The orrery (132px) in the top band is the one drawn device in the system; it says at once which phone is in focus and how it is reached, and its satellite, a phone's initial in an accent-outlined circle, recurs as the mark on every item that came from a phone.
+Three things carry it:
 
-Density is that of a desktop utility opened many times a day for seconds: compact rows (56px), 34px controls, a dock of app icons as the largest targets on screen. Depth is quiet: surface steps and hairlines carry the structure, and shadow is kept for things that float above the window. Type is the system UI sans at three weights with tabular numerals wherever numbers change. Motion answers at once on the way in, gets out of the way on the way out, and never moves for its own sake.
+- **Search is the signature.** Open the window, type three letters, press Enter, and the phone's app is a window on the computer.
+- **The desktop's own colours.** Light or dark, with any accent, and always readable.
+- **Quiet layers.** Columns are islands on the background, groups are cards, and lists have no boxes of their own. Nothing decorates.
 
-The category's labelled sidebar with a phone header on top is refused; navigation is a segmented row of destination tabs at the top right, beside the orrery.
+The tokens and shared parts are in `desktop/src/ui/app.css` and `ui/kit.tsx`, the colours in `core/palette.ts` and `core/colors.ts`, motion in `desktop/src/ui/motion.css`, and in `core/motion.ts` for what code moves.
 
-**Key Characteristics:**
-- Seven colours from the desktop theme; every other colour derived from them with `color-mix` in OKLab.
-- The orrery as signature: route = ring distance, focused phone filled and at the front.
-- Phone-initial marks tag every item that came from a phone.
-- One accent action per view.
-- Depth from surface steps and 1px hairlines; shadow only on floating layers.
-- System UI sans 400/500/600, tabular numerals.
-- Radii 10/14/18 for row/card/pane, 8 nested inside them, 24 for the outermost floating containers.
-- Strong ease-out for enter and exit, zero-bounce springs for interruptible motion, no idle loops.
+## Colours
 
-## Colors
+Neutral greys in layers, each a little lighter than the one it lies on, and one accent. Nothing is darker than #171717.
 
-The palette is borrowed, not chosen: seven roles come from the desktop (KDE `kdeglobals`, else the XDG portal) and are applied as `--bg`, `--surface`, `--surface-2`, `--text`, `--text-dim`, `--accent`, `--accent-contrast`. The values in the frontmatter are the fallback used when the desktop reports nothing: Breeze-dark neutrals with a green accent. Screens must hold up under any accent the desktop supplies (the shipped review shows the same window in a pink accent on dark and a blue accent on light).
+| Layer | Token | What it is |
+| --- | --- | --- |
+| Background | `--bg` | The window. Pages lie on it directly. |
+| Island | `--surface` | The columns beside a page: the sidebar, lists, the categories of Settings. |
+| Card | `--group` | Groups of settings, notices, bubbles. |
+| Control | `--surface-2` | Buttons, fields, choices. |
+| Float | `--raised` | Menus, dialogs, toasts. |
 
-### Primary
-- **Desktop Accent** (fallback Android Green, `accent`): the one action per view (Answer, Call, View screen), the focused phone's filled satellite and mark, outgoing message bubbles, unread counts, the switch's on state, the field focus border (70% mix), text selection (38% mix).
-- **On Accent** (`accent-contrast`): text and icons sitting on accent fill only.
+Islands, cards and what floats have an edge of one pixel (`--line`), which does more to tell them apart than their fill.
 
-### Neutral
-- **Window** (`window-bg`): the window background and the satellite's interior, so a satellite cuts its ring cleanly.
-- **View Surface** (`view-surface`): panes, the dock, the tab rail. The first step up.
-- **Button Surface** (`button-surface`): the inset fill (`--inset`) for avatars, the active tab mark, incoming bubbles; also the raised surface of popovers, toasts and tips in dark.
-- **Text** (`text`) and **Dim Text** (`text-dim`): primary copy; secondary copy, meta, times, idle icons.
+**The desktop's own colours come first.** `theme.rs` reads them (docs/architecture.md, "Theme") and `core/palette.ts` makes the layers: the desktop's window colour is the background, its view colour the islands, its button colour the controls. A hint of colour in a scheme's greys stays, for that is the point of following it. Where a scheme has the layers in another order, the background stays and the others are made from it. The values above are for a desktop that reports none.
 
-### Derived roles (from the seven, not themed separately)
-- **Hairline** (`--line`, text at 9% dark / 11% light) and **Strong hairline** (`--line-strong`, 16%): pane outlines, section dividers, unused and used orrery rings.
-- **Hover** (text 6% / 5%) and **Press** (text 10% / 9%): row hover; the neutral button and field fill.
-- **Accent Soft** (accent 15%) and **Accent Ink** (accent 82% into text dark, 70% light): selected rows and active icon buttons; accent-coloured text on a neutral ground.
-- **Raised** (`--raised`): `button-surface` lifted 3% toward text in dark; equals `view-surface` in light, where the float shadow does the separating.
+Whatever the desktop's colours are, they stay readable:
 
-### Status
-- **Danger** (`danger`, light `#d13438`): hang up, low battery, problems. **Danger Soft** at 16% for tinted wells.
-- **Positive** (`positive`, light `#16a34a`): the online dot only. It is not a second accent.
+- **Text and dim text** reach 4.5:1 on every layer.
+- **Accent ink** (`--accent-ink`, the accent as text, icons and focus rings) does too. It gets darker or lighter in its own hue, never greyer.
+- **Edges of controls** (`--edge`: fields, switches, selects) reach 3:1. In a high-contrast scheme all edges do.
+- **Text on the accent** is the desktop's own if it reaches 4.5:1, otherwise near-black or white, whichever is clearer.
+- **Danger** for text reaches 4.5:1. Danger as a fill (`--danger-fill`) always carries white.
 
-### Named Rules
-**The Borrowed Palette Rule.** Only the seven desktop roles, plus danger and positive, are literal colours. Every other colour is a `color-mix` of them. Never add a hex that does not follow the desktop.
+`--positive` is for the dot that says a phone is connected, and nothing else.
 
-**The One Accent Action Rule.** Each view has at most one accent-filled button. Everything else is neutral (`press` fill), quiet (transparent) or danger. The shipped primary buttons are Answer, Call, View screen and a toast's single action.
+**The accent** is for the one main action of a view, the mark beside what is selected, focus, links, and what is on. It never decorates, and never tints a large area. A switch that is on, a tick and a checkbox use accent ink with the background's colour on it, so the knob shows on any accent, in light and in dark.
 
-## Typography
+## Type
 
-**Display Font:** system-ui (with sans-serif)
-**Body Font:** system-ui (with sans-serif)
+The desktop's UI font at five sizes: page title, heading, body, small (secondary lines) and meta (times and counts). Linking a phone is read from an arm's length, by somebody who holds the phone, so its type and drawings grow with the window (`setup.css`). Three weights: 400, 500 and 600. No uppercase labels. Numbers that change or line up are tabular (`.num`). A phone number is always written as "+39 333 123 4567" (`features/calls/number.ts`), and copied without the spaces.
 
-**Character:** The desktop's own UI face, so Orither speaks in the same voice as every other window. Hierarchy comes from size and three weights, never from a display face or uppercase.
-
-### Hierarchy
-- **Display** (500, 40px, 1.08, -0.02em): the pairing screen's heading only; balanced wrap, 14ch measure.
-- **Headline** (500, 22px, -0.01em): the focused phone's name beside the orrery.
-- **Title** (600, 15px): pane heads, empty-state titles; 16px/600 for a popover's head.
-- **Body** (400, 14px, 1.45): the base; row names at 600, option labels at 500.
-- **Body secondary** (400, 13px): row previews, explanations, identity facts, pane counts.
-- **Label** (500 or 400, 12px, tabular): times, meta, section headings in sheets, dock app names, tips.
-- **Code** (600, 18px, 0.08em, tabular): one-time codes lifted out of a message; the pairing code is the same treatment at 30px/500.
-
-### Named Rules
-**The Three Weights Rule.** 400, 500, 600. Nothing lighter, nothing heavier in running type.
-
-**The Tabular Rule.** Any number that changes or lines up (times, counts, battery, durations, codes) uses `font-variant-numeric: tabular-nums`.
+All sizes are in rem, and so are the widths of what holds text (sidebar, categories, dialler), so the window still works with text at 150%.
 
 ## Layout
 
-A two-row shell: a top band (14px 20px 10px 18px padding) holding the orrery, the identity block beside it, a flexible spacer, then the tab rail and the settings button at the right; below it a stage (4px 20px 20px) that holds one page at a time. Pages cross-fade in place. Home is a centred dock above two panes (1.35fr WhatsApp, 1fr calls and notifications; equal below 1060px) with 16px between dock and panes and 12px between panes. List-and-detail pages use a split of 260-340px list and flexible detail, 12px apart. Inside lists, rows sit 2px apart in a 6px-padded column.
+The **sidebar** and other columns are islands on the background, with rounded corners and the same gap around each: 8px, or 4px in a narrow window. The **page** lies on the background itself.
 
-Spacing steps are 2, 4, 8, 12, 16 and 20px, with 6, 10, 14 and 18 used as half-steps inside components. Below 1180px, inactive tabs collapse to their icon; the current tab keeps its label.
+- The sidebar is 14rem wide: the phone at the top (name, how it is reached, battery; a click lists every phone), search, the pages, and Settings at the bottom. Unread counts are plain numbers at the end of a row. Below 960px, or when the person collapses it, it is a rail of icons, with a dot for unread and the names beside it on hover. Its edge bulges around the page that is open, as the bar of the phone's app does, and the bulge glides to the next one (`ui/rail.ts`). Opening and closing it is one glide, and the page goes along.
+- The **page header** is one line: the way back, the title, and the page's tools at the right. It wraps only when nothing else helps.
+- **Back** goes to where the person was, pages inside a page included, and to where the list was scrolled to. Alt+Left and the mouse's button do the same, forward likewise. A right click on it lists the places before. There is no second way back beside it. With nothing before it, it is there and grey: nothing beside it moves.
+- **A large screen** shows more beside each other, never the same thing stretched: Home has its apps as a third column, Calls shows the recent ones and the people at once, clips and people go into columns. Words stay as wide as one reads across, and next to the menu they came from.
+- Pages with a list and a detail put the list at the left, 300px (240px in a narrow window). In a list of chats nothing is open until the person opens it, since that marks it as read. The list is one stop for Tab (`ui/useRows.ts`): the arrows walk it, Enter opens, Escape leads back to the row.
+- **Home** has the search field, the most used apps as a grid, then Notifications and Chats as two plain columns. A chat says whether it is WhatsApp's or a text. The sidebar's search is quieter here, since the page has its own, and puts the cursor into that one. It stays, so nothing moves from page to page. With nothing new, more apps take the columns' place.
+- **Settings** has its categories at the left, with a search over every setting, and one category beside it, at most 44rem wide.
 
-## Elevation & Depth
+The window goes down to 720 by 520.
 
-Flat by default. The window background, view surface and button surface are three tonal steps, and every pane, the dock and the tab rail carries a 1px inner hairline (`inset 0 0 0 1px var(--line)`) instead of a shadow. Shadow exists only where something floats above the window: popovers, toasts, tips. Small sliding marks (the switch thumb, the audio-route segment) carry a 1-2px contact shadow so they read as objects on a track.
+## Shape and depth
 
-### Shadow Vocabulary
-- **Float** (dark: `0 1px 0 color-mix(in oklab, var(--text) 6%, transparent) inset, 0 16px 40px rgb(0 0 0 / 0.36), 0 2px 8px rgb(0 0 0 / 0.24)`; light: `0 0 0 1px color-mix(in oklab, var(--text) 8%, transparent), 0 16px 40px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.08)`): popovers, toasts, tips.
-- **Contact** (`0 1px 2px rgb(0 0 0 / 0.2)` to `0.3`): a thumb or segment sliding inside a track.
-- **Hairline** (`inset 0 0 0 1px var(--line)`): the outline of every resting surface.
+Corners are 6px on controls, rows and menu items, 8px on cards, 12px on islands, dialogs and whatever floats. Circles are people and phones; app icons keep their own shape and stand on nothing. A square one is drawn smaller, by the rule of Android's launchers (`ui/iconSize.ts`), so that it looks as large as the round ones beside it. Only what floats has a shadow (`--shadow-float`). What rests has an edge and none.
 
-### Named Rules
-**The Floating-Only Shadow Rule.** A surface that sits in the layout never casts a shadow. If it does not float over other content, it gets a surface step and a hairline.
+## Parts
 
-## Shapes
+- **Buttons** are 2rem tall: neutral by default, one primary per view, danger for what cannot be undone, quiet for what is offered but not pushed. Large (2.5rem) is for the one action of a linking step.
+- **Switches, selects, fields** have an edge at 3:1. A **segmented control** is for two or three choices that fit on a line. It is a radio group: the arrows move it.
+- **Rows** (people, messages, notifications) are 3.25rem tall: picture, name, a time at the end, one dim line below. In a chat with something unread that line is in the text colour, and ends with how much waits (`ui/Unread.tsx`): the number on the accent, grey for a muted chat, a dot for one that was only marked. It is the same in every list of chats.
+- **Settings rows** sit in a group with one fill and hairlines between them: a label, at most a line or two that says what the setting does, the control at the right. Categories have icons; rows never do.
+- **Menus** open under what was clicked, or at the pointer on a right click, take the arrows, Home and End, and give the focus back. There is one (`ui/Menu.tsx`), also for right clicks: a thing says what can be done with it with `menuOf`, and fields, selected words and empty places have theirs from `ui/anywhere.ts`. The system's own never shows.
+- **The pointer is a hand** over whatever a click does something to, by one rule in `app.css`, and nowhere else.
+- **Dialogs** are for questions. Destructive ones start on the safe answer. An AI tool's question starts on no answer, so a key pressed by accident allows nothing.
+- **Toasts** sit at the bottom, at most three. **Notices** are one calm line on the page, with at most one button.
+- **Calls** take a bar along the bottom of the page, on every page. It never covers anything.
+- **Key names** show quietly at the right, where a key does the same.
 
-Rounded, soft-cornered rectangles nested by size: rows, controls and tabs at 10px; cards, options, popovers, toasts and keypad keys at 14px; panes at 18px; the dock and the pairing card at 24px. Anything sitting inside a 10px element (tips, tab and segment marks, small chips) takes 8px. Circles are reserved for people and phones: avatars, satellites, phone marks, the status dot. App icons keep a 24% squircle. On the orrery, the device at the centre is a small rounded rectangle and every device orbiting it is a circle.
+WhatsApp Web is a view of its own that the system draws over the page. Everything that floats carries the class `popover`, which hides that view while it is open; toasts and calls take room of their own there.
 
-## Components
+## What a phone allows
 
-### Buttons
-Compact and solid, sinking slightly under the press.
-- **Shape:** 10px corners, 34px tall (40px large), 14px side padding (18px large), weight 500.
-- **Neutral (default):** `press` fill (text at 10%), hover to text at 14%.
-- **Primary:** accent fill with on-accent text; hover mixes 12% text in. One per view.
-- **Danger:** danger fill, white text; hover mixes 12% white in.
-- **Quiet:** transparent, hover fill.
-- **Press:** scale 0.97 (icon buttons 0.94, keys 0.96) over 150ms on the ease-out curve. Disabled at 45% opacity.
-- **Icon button:** 34px square, dim icon; active state is accent soft with accent ink. Lucide icons at 1.75 stroke.
+A phone can have a lot switched off, and nobody presses fourteen buttons. So the phone's page in Settings, and the list after linking, show one row for each switch on the phone, with everything that switch turns on (`core/switches.ts`). One main button, **Turn these on**, goes through them in order: the phone shows a switch, the row here stands out, and once it is on the next one comes. Each can be skipped, and each row has a quiet button of its own. What only a cable turns on is one row of its own, "Plug it in once to turn on the rest", with the button that opens the linking page, and is left out of the walk. What works is a list with quiet ticks.
 
-### Inputs / Fields
-- **Style:** 34px, 10px corners, `press` fill, transparent 1px border.
-- **Focus:** border to accent at 70%, fill to view surface. Global focus ring elsewhere: 2px text at 70%, 2px offset.
-- **Search:** a 16px dim magnifier inset 10px, text at 34px.
+Names are the phone's own ("Touch", "Second screen", "Send apps to this computer"), so that a person who reads one here finds it there. Where the two do different things, the name says which ("Open the phone's apps here").
 
-### Switches
-40 by 24px track in `line-strong`; 18px thumb in text with a contact shadow. On: track takes the accent, thumb takes on-accent and slides 16px, 200ms ease-out.
+## Search
 
-### Panes / Containers
-- **Corner Style:** 18px.
-- **Background:** view surface.
-- **Shadow Strategy:** none; inner hairline.
-- **Internal Padding:** head 10px 12px 6px 18px at 52px min height with a 15px/600 title and a dim tabular count; lists inside pad 6px.
+Ctrl+K anywhere, or just typing on Home. Results come in groups: apps, people, chats, settings, actions. The first is always selected. Enter opens an app in a window here, Alt+Enter on the phone.
 
-### Rows
-A 40px leading avatar or icon, name at 600 with a 12px tabular time at the end, a 13px dim preview below, 56px min height, 10px corners. Hover takes the hover fill; selected takes accent soft. Unread previews switch to text colour at 500.
+`features/search/rank.ts` ranks: the start of a name above the start of a word, above initials ("gm" finds Google Maps), above letters in order. Accents and case do not count. What was opened recently and often breaks ties.
 
-### Navigation
-A segmented tab rail: view surface, 14px corners, 4px padding, hairline. Tabs are 34px, dim with icon and label; the current tab is text-coloured with an accent-ink icon over a sliding inset mark (10px, button surface, 1px top highlight) that moves between tabs on the glide spring. Settings sits apart as an icon button.
+## Linking
 
-### Popovers, Toasts, Tips
-Raised surface with the float shadow. Popovers (14px) grow from their trigger's corner: scale 0.96 and 4px up to rest in 200ms, out in 150ms. Toasts (14px) stack at the bottom centre, at most three, 440px wide, with a 36px tinted glyph well (accent soft, or danger soft for problems), one optional primary action, and a 4px accent progress bar. Tips are 8px, 12px text.
+One way: plug the phone in. The window follows what the phone does, and nothing is clicked on the computer that it can see for itself.
 
-### Message bubbles
-16px corners, 8px 12px padding, max 72% or 560px. Incoming on the inset fill; outgoing on accent with on-accent text. A detected code sits beneath in an accent-soft strip with a 30px accent Copy button.
+- **The title stands in the same place in every step**, at the top, with the drawing and the words below or beside it. Between steps only what is under it changes. Where a window is too low, the drawing of the cable gets smaller before anything scrolls.
+- **The way to USB debugging** is one screen with one to three numbered steps, each with a drawing of the phone and a few words in the phone's language. It goes on by itself. A step grows when pressed, and says where else to look.
+- **The phone's questions** are drawn as the dialogs they are, in the place where that phone shows them, with the button to press standing out.
+- **Before the setup starts** it lists everything it will turn on. Rows that need the same Android switch are one block with one sentence.
+- **The setup and its end share one frame.** Rows tick where they stand, one after another, while the drawn computer fills with the phone's apps. Then: the phone's name, what works now, and one button, "Start using Orither". While it runs, "Stop" is the only way out, and what is on stays on.
+- **What the end says must be true for this phone now.** "Without the cable" shows only when the phone has another way to the computer.
 
-### The Orrery (signature)
-Three hairline concentric rings at 0.42, 0.64 and 0.86 of the radius: inner for same Wi-Fi, middle for Bluetooth, outer for internet and relay (and for a phone that is not connected). A ring a phone is on strengthens to `line-strong`. The computer is a small rounded square at the centre in dim text at 70%. Each phone is a satellite, 21% of the orrery's size: a 2px accent outline on the window colour carrying the phone's initial in accent ink; the focused phone is filled with accent and sits at the front position (-40 degrees, up and right, nearest its name). An offline phone's outline drops to `line-strong` and its initial to dim. Choosing a phone swings every satellite along its ring by the shortest way on the glide spring while the page cross-fades; a route change moves the satellite to its new ring on the settle spring. A ringing phone sends a 2px accent ripple out (scale 1 to 2.4, 1.4s) only while it rings. Hovering an unfocused satellite shows a tip with its name and route; the hit area extends 8px past the circle.
+The drawings (`features/setup/Drawing.tsx`) are plain outlines in the window's own colours. Only the cable, and what to press, have the accent.
 
-### Phone mark
-The satellite on its own, 20px by default with a 1.5px accent outline and the initial at 48% of its size: filled for the focused phone, `line-strong` and dim when offline. It tags every item that came from a phone (notifications, calls, settings) so a person with several phones always knows the source.
+## Motion
 
-### Dock
-The home row of the most-used apps: view surface, 24px corners, hairline, 84px app cells with app icons and 12px dim names, an "All apps" cell after a divider. The largest targets in the window.
+The window answers: what is pressed gives, what comes comes from somewhere, what goes goes somewhere, and what is around it closes up. Nothing is there for show, and nothing holds up a click.
 
-### Motion
-- **Enter/exit:** `cubic-bezier(0.23, 1, 0.32, 1)`; popovers 200ms in and 150ms out, pages 240ms in (6px rise) and 120ms out, toasts 260ms in and 160ms out.
-- **Things already on screen moving:** `cubic-bezier(0.77, 0, 0.175, 1)`; sheets and drawers `cubic-bezier(0.32, 0.72, 0, 1)`.
-- **Interruptible motion:** springs with zero bounce, glide (0.5s; orrery turn, tab mark, layout, and the app-wide default) and snappy (0.3s; presses, progress, small swaps).
-- **Landing:** settle (0.55s, bounce 0.15) only for a satellite arriving on a new ring.
-- **Reduced motion:** springs collapse to instant; the ripple holds still at 1.5x and 60% opacity.
-- **Theme switch:** colours change at once, with transitions suspended for two frames.
+- **One place for all of it**, `ui/motion.css`: 120ms for a press, a hover and what leaves, 180ms for menus, pages and dialogs, 220ms for what travels, 320ms at most for what is large. Three curves: out, in and out, and one that settles like a spring.
+- **Pages** come in from the side they are on: from the right going into something, from the left coming back, from below otherwise. A list that fills late does it row by row, seven at most. One that was there already just stands there.
+- **Lists that change** (notifications, chats, clips) are moved by code, with `listed` of `core/motion.ts`.
+- **Numbers and short words that change** roll over (`ui/Changes.tsx`). What is chosen in a list or a switch glides to what is chosen next (`ui/Glider.tsx`).
+- **The search is instant.** So is anything done a hundred times a day.
+- Only `transform`, `opacity` and `clip-path` move, so that a slow computer keeps up.
+- Nothing moves by itself, apart from the spinner of something pending, the place of something that loads, and a phone that rings.
+- With reduced motion only fades are left.
 
-### Android companion
-The phone app mirrors the language in Compose, reviewed on a POCO F7. Neutrals are the desktop's (dark `#171717` / `#1C1C1C` / `#252525`; light `#F2F2F3` / `#FFFFFF` / `#E9E9EB`), following the phone's light or dark setting. The accent comes from the phone's own theme through Material You on Android 12 and later, the way the desktop's comes from KDE, with the green as the fallback below that. Controls are Material 3: the one `Action` per screen is a `Button`, everything else a `FilledTonalButton` (`Quiet`), keys are `Surface(onClick)` with roles (sticky modifiers as switches), close is an `IconButton`; every target is at least 48dp, list rows 56dp, and status is words ("On", "Ready") rather than toggles that do nothing. Type uses `MaterialTheme.typography` roles in sp. Shapes: Tile 18dp, Card 14dp, Small 10dp, with a 1dp border on tiles in place of shadow. The orrery is the same picture from the other end: the phone at the centre as an upright rounded rectangle, its computers orbiting on the same three rings; the computer in front is filled, and picking another turns the ring until it is in front. The Trackpad screen keeps the keyboard up from entry, the trackpad fills the space above it, and two rows of keys sit between. Springs: snappy (damping 1, stiffness 700), page (damping 1, stiffness 260), pop (damping 0.8, stiffness 300) for orbit landing.
+The built app writes `220ms` as `.22s`. A script that needs a duration asks `ui/tokens.ts`.
 
-## Do's and Don'ts
+## States
 
-### Do:
-- **Do** take every colour from the seven desktop roles or a `color-mix` of them; test any new screen under a light desktop and a non-green accent.
-- **Do** give each view at most one accent-filled action.
-- **Do** tag anything that came from a phone with its phone mark, filled when that phone is in focus.
-- **Do** separate resting surfaces with a surface step and a 1px hairline; reserve the float shadow for popovers, toasts and tips.
-- **Do** keep radii on the 8/10/14/18/24 ladder, nested smaller inside larger.
-- **Do** set changing numbers in tabular numerals.
-- **Do** enter and exit on the strong ease-out curve and move interruptible things on zero-bounce springs.
-- **Do** honour reduced motion with instant springs and still ripples.
+Every page has all of them:
 
-### Don't:
-- **Don't** add a labelled sidebar with a phone header; the orrery and the tab rail are the navigation.
-- **Don't** hard-code a brand colour or a second accent; positive green is for the online dot only.
-- **Don't** put shadows on panes, rows, the dock or the tab rail.
-- **Don't** loop any animation idly; the ripple runs only while a phone rings, and the waiting satellite and spinner only while something is pending.
-- **Don't** draw an orbiting device as anything but a circle, or the centre device as anything but a small rounded rectangle.
-- **Don't** use weights outside 400/500/600 or uppercase labels in running type.
+- **Loading**: nothing for 300ms, then a skeleton in the shape of what comes.
+- **Empty**: one sentence that says what will show here.
+- **Phone away**: what it had, dimmed. Where there was nothing yet, one sentence says that it shows once the phone is back.
+- **Off on the phone**: what is lost, and the one button that turns it on. What the person switched off there is said once, with no warning and no push.
+- **Error**: what went wrong, in words, and "Try again".
+
+## Words
+
+Plain, short, second person, sentence case. Say what the person gets, not how it works. A button says what happens. The same word for the same thing: **link** for the one-time act, **connected** for the live state, **computer**, **phone**, **turn on**. No exclamation marks, no "please", no "simply", and never "engine", "helper", "adb", "shell" or "relay".
+
+## The phone app
+
+The same language as the window, in Material 3: the same greys, the same words for the same things, light and dark after the phone. It is opened for ten seconds, standing up, with one thumb.
+
+**Colours.** The greys are Orither's own on every phone (`ui/Theme.kt`): `#171717` for the page, `#202020` for cards and the bar, an edge around each layer. The accent is the phone's (Android 12 and later), and the green before that. It marks the main button, what is on, and the page the person is on, nothing else.
+
+**Four pages and a bar.** Home, Control, Send, Settings, next to each other: a tap or a swipe leads from one to the next, and Back leads Home. The bar has the colour of a card. Its edge rises over the page the person is on, and that bump is all that moves:
+
+- It goes along with the finger. Left and right foot are springs of their own, the front one stiffer, so the bump stretches as it leaves and gathers as it arrives, in about half a second. A tap in the middle of it turns it round from where it is.
+- The icon rises into the bump as it comes by, and changes colour exactly where the disc covers it.
+- One tick of the phone when the page changes, and none on the way there.
+- From 600dp of width, or under 480dp of height, the same bar stands at the side.
+
+**Home** answers three questions, in this order: is my computer there, what is it doing with my phone right now (only while it does something, each with Stop), and what can I do. Below them stands what the computer may use, as one line while all is well. A thing to put right is one row with one button.
+
+- **It is there at once.** Home draws from what the phone knew the last time, says "Connecting…", and nothing on it moves when the computer comes.
+- **No sentence without a source.** "Check the connection" says only what the phone or the link knows for certain. When neither knows, it says so, and what helps most often.
+
+**Control** is a trackpad that works at the first touch. **Send** has the three things people send, and what arrived. **Settings** has the rest; the words for how it works inside ("Orither's helper", "USB debugging") are on its page "Advanced" and nowhere else.
+
+**A phone without a computer** shows one thing: plug it into your computer. All the steps are on the computer's screen, where the person is looking.
+
+**The guide** turns on what the cable could not. It offers the cable first, when that is the shorter way. Then one screen for each switch: what the person gets, a drawing of the very switch on this maker's phone, one line that says what to do, one button. It names a switch the way this phone does, in the phone's language and in quotation marks, and comes back in front by itself once the switch is on. "Not now" is always there, and is remembered. Before the accessibility switch it says what a computer can do with it and what not, true for this version of Android, with a warning for whoever was called and told to do this.
+
+**Sizes.** Everything works from 360dp of width to a tablet, at 200% text, and mirrored for languages from right to left. With large text, tiles go into two columns, a row's button comes under its words, and the rail gets wider. Two columns from 640dp. Every target is 48dp or more. With Android's animations off everything is in its new place at once, without a fade; only a finger still moves the pages.
+
+## Checking a change
+
+Run the UI alone with a pretend phone (docs/testing.md, "The window without a phone") and look at it at 1240 by 820 and at 720 by 520, dark (`?dark`), light (`?light`) and with other desktops' colours (`?pink`, `?scheme=breeze-light`), crowded (`?many`), away (`?away`) and empty (`?empty`), and with text at 150%.
+
+Look at the phone app in any state with its stand-in phone (docs/testing.md, "The phone's screens, in any state"), and run its screen tests, which check names, contrast and target sizes on an emulator.

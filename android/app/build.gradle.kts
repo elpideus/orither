@@ -14,6 +14,10 @@ fun versionCodeOf(version: String): Int {
 // (docs/releasing.md). Without it, every build is signed with this computer's debug key.
 val keystore = providers.environmentVariable("ORITHER_KEYSTORE").orNull?.let(::file)?.takeIf { it.isFile }
 
+// Phones are 64-bit ARM. A test build for an emulator that cannot run ARM code, as before Android 11,
+// takes the computer's own: -PoritherAbi=x86_64.
+val abi = providers.gradleProperty("oritherAbi").getOrElse("arm64-v8a")
+
 android {
     namespace = "dev.orither"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -23,11 +27,12 @@ android {
         applicationId = "dev.orither"
         minSdk = 29
         targetSdk = 36
-        versionName = "0.6.5"
+        versionName = "0.7.0"
         // A test build can pose as another version (-PoritherVersion=0.5.2), to try updating to it.
         providers.gradleProperty("oritherVersion").orNull?.let { versionName = it }
         versionCode = versionCodeOf(versionName!!)
-        ndk { abiFilters += "arm64-v8a" }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += abi }
     }
 
     signingConfigs {
@@ -39,6 +44,14 @@ android {
                 keyPassword = providers.environmentVariable("ORITHER_KEY_PASSWORD").get()
             }
         }
+    }
+
+    // Two editions of one app: same name, key and version. They differ in their manifests and in
+    // Edition.kt, and nowhere else.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") { isDefault = true }
+        create("basic")
     }
 
     buildTypes {
@@ -71,7 +84,7 @@ val buildRust = tasks.register<Exec>("buildRust") {
     val output = layout.buildDirectory.dir("rust").get().asFile.path
     workingDir = rootDir.parentFile
     environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.ndkDirectory.get().asFile.path)
-    commandLine("cargo", "ndk", "-t", "arm64-v8a", "-o", output, "build", "--release", "-p", "orither-ffi")
+    commandLine("cargo", "ndk", "-t", abi, "-o", output, "build", "--release", "-p", "orither-ffi")
 }
 
 // The licences travel with the app: Orither's, and the third-party ones NOTICE points to.
@@ -88,15 +101,21 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.navigation3.ui)
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.compose)
-    implementation(libs.camera.camera2)
-    implementation(libs.camera.lifecycle)
-    implementation(libs.camera.view)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
-    implementation(libs.zxing.core)
     implementation(libs.kadb)
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.coroutines.test)
+    debugImplementation(libs.compose.tooling)
+    debugImplementation(libs.compose.tooling.preview)
+    debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test)
+    androidTestImplementation(libs.compose.ui.test.accessibility)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.kotlin.test)
 }

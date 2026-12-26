@@ -7,7 +7,7 @@ use std::{
     os::{fd::OwnedFd, unix::net::UnixStream as StdUnixStream},
     path::PathBuf,
     sync::{
-        Mutex, OnceLock,
+        Mutex,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -17,17 +17,22 @@ use jni::{
     JavaVM, jni_sig, jni_str,
     objects::{Global, JObject, JValue},
 };
-use orither_link::{Device, DeviceKind, Duplex, Event, Node, NodeConfig, Peer, PeerId, Responder, Route};
+use orither_link::{
+    Device, DeviceKind, Duplex, Event, Node, NodeConfig, Peer, PeerId, Responder, Route, Session,
+    video::{send_paced, send_paced_while_taken},
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::{
-    io::{self, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
     runtime::Runtime,
-    sync::mpsc,
+    sync::{mpsc, oneshot},
 };
 
-static BRIDGE: OnceLock<Bridge> = OnceLock::new();
+use crate::once::Once;
+
+static BRIDGE: Once<Bridge> = Once::new();
 
 /// Where the computer's adb forwarding lands on the phone (`adb forward tcp:0 tcp:47184`),
 /// next to the engine's 47183.
@@ -38,6 +43,8 @@ pub struct Bridge {
     pub node: Node,
     calls: Mutex<HashMap<u64, Responder>>,
     streams: Mutex<HashMap<u64, Duplex>>,
+    /// Ends each stream that is being carried, see [`Self::drop_stream`].
+    carried: Mutex<HashMap<u64, oneshot::Sender<()>>>,
     next_handle: AtomicU64,
     kotlin: std::sync::mpsc::Sender<Delivery>,
 }
@@ -69,15 +76,28 @@ impl Bridge {
 
     /// Brings the node online once. Starting again returns the running node, so
     /// a restarted Android service picks up where it left off.
-    pub fn start(
+    pub fn start(vm: JavaVM, listener: Global<JObject<'static>>, data_dir: PathBuf, name: String) -> Result<&'static Self> {
+        if let Some(bridge) = BRIDGE.get() {
+            return Ok(bridge);
+        }
+        let mut begun = None;
+        let bridge = BRIDGE.get_or_make(|| {
+            let (bridge, events) = Self::open(vm, listener, data_dir, name)?;
+            begun = Some(events);
+            Ok(bridge)
+        })?;
+        if let Some(events) = begun {
+            bridge.runtime.spawn(bridge.forward(events));
+        }
+        Ok(bridge)
+    }
+
+    fn open(
         vm: JavaVM,
         listener: Global<JObject<'static>>,
         data_dir: PathBuf,
         name: String,
-    ) -> Result<&'static Self> {
-        if let Some(bridge) = BRIDGE.get() {
-            return Ok(bridge);
-        }
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>)> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("orither-link")
@@ -97,16 +117,16 @@ impl Bridge {
             .spawn(move || deliver(&vm, &listener, &deliveries))
             .context("starting the delivery thread")?;
 
-        let bridge = BRIDGE.get_or_init(|| Self {
+        let bridge = Self {
             runtime,
             node,
             calls: Mutex::default(),
             streams: Mutex::default(),
+            carried: Mutex::default(),
             next_handle: AtomicU64::new(1),
             kotlin,
-        });
-        bridge.runtime.spawn(bridge.forward(events));
-        Ok(bridge)
+        };
+        Ok((bridge, events))
     }
 
     /// Runs `work` in the background and sends its outcome to the `reply` object.
@@ -141,9 +161,31 @@ impl Bridge {
         self.streams.lock().unwrap().remove(&handle).ok_or_else(|| anyhow!("unknown stream {handle}"))
     }
 
-    /// Ends a stream nobody will use.
+    /// Whether a stream still waits to be taken or is being carried.
+    pub fn stream_open(&self, handle: u64) -> bool {
+        self.streams.lock().unwrap().contains_key(&handle) || self.carried.lock().unwrap().contains_key(&handle)
+    }
+
+    /// Ends a stream, whether nobody took it yet or it is being carried.
     pub fn drop_stream(&self, handle: u64) {
         self.streams.lock().unwrap().remove(&handle);
+        self.carried.lock().unwrap().remove(&handle);
+    }
+
+    /// Wraps the work that carries a stream so that [`Self::drop_stream`] ends it at once.
+    fn carrying<T>(&'static self, handle: u64, work: impl Future<Output = Result<T>>) -> impl Future<Output = Result<T>> {
+        let (stop, stopped) = oneshot::channel();
+        self.carried.lock().unwrap().insert(handle, stop);
+        async move {
+            let ended = tokio::select! {
+                // First, as whoever writes what is sent closes the stream and then its own end.
+                biased;
+                _ = stopped => Err(anyhow!("the stream was closed")),
+                ended = work => ended,
+            };
+            self.carried.lock().unwrap().remove(&handle);
+            ended
+        }
     }
 
     /// Connects a stream to a socket of any stream type: this only ever reads,
@@ -152,30 +194,46 @@ impl Bridge {
         let stream = self.take_stream(handle)?;
         let socket = StdUnixStream::from(socket);
         socket.set_nonblocking(true)?;
-        self.runtime.spawn(async move {
+        self.runtime.spawn(self.carrying(handle, async move {
             let socket = UnixStream::from_std(socket)?;
             let (reader, writer) = socket.into_split();
             stream.bridge(reader, writer).await
-        });
+        }));
+        Ok(())
+    }
+
+    /// Sends what a capture puts into a socket to `peer`, until either the capture or the other
+    /// device is done with it, or that takes nothing any more. Nothing goes to the socket, which
+    /// stays open until then.
+    pub fn pump_out(&'static self, handle: u64, socket: OwnedFd, peer: &PeerId) -> Result<()> {
+        let (stream, session) = (self.take_stream(handle)?, self.node.session(peer));
+        let heard = move || session.as_ref().map_or(0, Session::heard);
+        let socket = StdUnixStream::from(socket);
+        socket.set_nonblocking(true)?;
+        self.runtime.spawn(self.carrying(handle, async move {
+            let socket = UnixStream::from_std(socket)?;
+            let (reader, _open) = socket.into_split();
+            stream.give(reader, heard).await
+        }));
         Ok(())
     }
 
     /// Sends a capture's video from a socket, paced so that it stays live, see
     /// [`orither_link::video`]. Nothing goes to the socket, which stays open until
-    /// the video ends.
-    pub fn pump_video(&'static self, handle: u64, socket: OwnedFd) -> Result<()> {
+    /// the video ends, as a `camera`'s does once nobody takes it any more.
+    pub fn pump_video(&'static self, handle: u64, socket: OwnedFd, camera: bool) -> Result<()> {
         let stream = self.take_stream(handle)?;
         let socket = StdUnixStream::from(socket);
         socket.set_nonblocking(true)?;
-        self.runtime.spawn(async move {
+        self.runtime.spawn(self.carrying(handle, async move {
             let socket = UnixStream::from_std(socket)?;
             let (reader, _open) = socket.into_split();
-            let sent = orither_link::video::send_paced(reader, stream).await;
+            let sent = if camera { send_paced_while_taken(reader, stream).await } else { send_paced(reader, stream).await };
             if let Err(err) = &sent {
                 tracing::debug!("video: {err:#}");
             }
             sent
-        });
+        }));
         Ok(())
     }
 
@@ -186,20 +244,26 @@ impl Bridge {
         let Duplex { mut send, mut recv } = self.take_stream(handle)?;
         let socket = StdUnixStream::from(socket);
         socket.set_nonblocking(true)?;
-        self.runtime.spawn(async move {
+        self.runtime.spawn(self.carrying(handle, async move {
             let socket = UnixStream::from_std(socket)?;
-            let (_unused, mut writer) = socket.into_split();
-            let received = async {
+            let (mut reader, mut writer) = socket.into_split();
+            let receiving = async {
                 let (paced, codec) = orither_link::video::start(&mut recv).await?;
                 writer.write_all(&codec).await?;
                 orither_link::video::receive(&mut recv, paced.then_some(&mut send), &mut writer).await
-            }
-            .await;
+            };
+            // The app writes nothing here, so this ends when it stops watching. Without it the computer
+            // would go on until its screen moves again.
+            let mut nothing = [0];
+            let received = tokio::select! {
+                received = receiving => received,
+                _ = reader.read(&mut nothing) => Ok(()),
+            };
             if let Err(err) = &received {
                 tracing::debug!("monitor video: {err:#}");
             }
             received
-        });
+        }));
         Ok(())
     }
 
@@ -215,28 +279,11 @@ impl Bridge {
         Ok(())
     }
 
-    /// Sends everything left in `file`, then ends the stream.
+    /// Sends everything left in `file`, then ends the stream, or breaks it off if that fails.
     pub fn send_file(&'static self, handle: u64, file: OwnedFd) -> Result<()> {
-        let mut stream = self.take_stream(handle)?;
-        self.runtime.spawn(async move {
-            let mut file = tokio::fs::File::from_std(File::from(file));
-            io::copy(&mut file, &mut stream.send).await?;
-            stream.send.finish()?;
-            stream.send.stopped().await?;
-            anyhow::Ok(())
-        });
-        Ok(())
-    }
-
-    /// Writes everything the other device sends into `file`.
-    pub fn receive_file(&'static self, handle: u64, file: OwnedFd, reply: Global<JObject<'static>>) -> Result<()> {
-        let mut stream = self.take_stream(handle)?;
-        self.answer(reply, async move {
-            let mut file = tokio::fs::File::from_std(File::from(file));
-            let written = io::copy(&mut stream.recv, &mut file).await?;
-            file.flush().await?;
-            Ok(json!(written))
-        });
+        let stream = self.take_stream(handle)?;
+        let file = tokio::fs::File::from_std(File::from(file));
+        self.runtime.spawn(self.carrying(handle, stream.give_whole(file)));
         Ok(())
     }
 

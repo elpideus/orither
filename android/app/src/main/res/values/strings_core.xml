@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steps_channel">Your computer asks for something</string>
+    <string name="capture_channel">Screen, microphone and camera</string>
+    <string name="capture_screen">Your computer can show this screen</string>
+    <string name="capture_stop">Stop</string>
+    <!-- %1$s: a computer's name -->
+    <string name="delete_asked">Delete photos from this phone?</string>
+    <string name="delete_asked_about">%1$s asks for it. Tap to answer.</string>
+    <string name="capture_asked">Show this screen on %1$s?</string>
+    <string name="capture_asked_about">Tap to answer.</string>
+    <string name="network_title">Let Orither\'s helper start on this Wi-Fi?</string>
+    <string name="network_text">After a restart it starts through Wireless debugging. Tap here. When Android asks, tick “Always allow on this network” and tap “Allow”. Do this only on a Wi-Fi you trust.</string>
+    <!-- %1$s in these: a computer's name -->
+    <string name="hardware_microphone">%1$s uses this phone\'s microphone</string>
+    <string name="hardware_camera">%1$s uses this phone\'s camera</string>
+    <string name="hardware_both">%1$s uses this phone\'s microphone and camera</string>
+    <string name="hardware_screen">%1$s sees this phone\'s screen</string>
+    <string name="hardware_also_microphone">It also uses the microphone.</string>
+    <string name="hardware_also_camera">It also uses the camera.</string>
+    <string name="hardware_also_both">It also uses the microphone and the camera.</string>
+    <string name="hardware_many">Your computers use this phone\'s microphone and camera</string>
+    <string name="hardware_stopped_microphone">You stopped the microphone for %1$s</string>
+    <string name="hardware_stopped_camera">You stopped the camera for %1$s</string>
+    <string name="hardware_stopped_both">You stopped the microphone and camera for %1$s</string>
+    <string name="hardware_stopped_about">It stays off until you turn it on again, here or in Orither on that computer.</string>
+    <string name="hardware_again">Allow again</string>
+    <string name="clip_send">Send clipboard</string>
+    <string name="clip_sent">Sent to the clipboard of %1$s</string>
+    <string name="clip_secret_away">%1$s isn\'t connected, and Orither keeps no passwords until it is</string>
+    <string name="clip_nothing">Copy some text first</string>
+    <string name="clip_unshared">%1$s doesn\'t share its clipboard. Turn that on in Orither there.</string>
+</resources>

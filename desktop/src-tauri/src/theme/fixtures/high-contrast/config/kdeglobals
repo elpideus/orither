@@ -1,0 +1,14 @@
+[Colors:Button]
+BackgroundNormal=0,0,0
+
+[Colors:Selection]
+BackgroundNormal=255,255,0
+ForegroundNormal=0,0,0
+
+[Colors:View]
+BackgroundNormal=0,0,0
+
+[Colors:Window]
+BackgroundNormal=0,0,0
+ForegroundInactive=255,255,255
+ForegroundNormal=255,255,255

@@ -3,16 +3,13 @@
 //! system's own view is in [`web`](super::web).
 
 use std::{
+    cell::Cell,
     iter,
-    path::{Path, PathBuf},
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 use serde::Serialize;
-use serde_json::Value;
-use tauri::Manager;
-use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
 use super::Chat;
@@ -52,17 +49,33 @@ impl Status {
     pub const OFF: Self = Self { state: State::Off, unread: 0, error: None };
 }
 
-/// A name in the folder that nothing has yet, as in "photo (2).jpg".
-pub fn free_name(folder: &Path, suggested: &str) -> PathBuf {
-    let name = Path::new(suggested).file_name().map_or_else(|| "Download".into(), ToOwned::to_owned);
-    let path = folder.join(&name);
-    if !path.exists() {
-        return path;
+/// When WhatsApp Web is tried again after it failed: 5 s later at first, as a computer just woken
+/// has no network yet, then twice as long each time, to 5 minutes for one that stays offline.
+#[derive(Default)]
+pub struct Retry {
+    failures: Cell<u32>,
+    waiting: Cell<bool>,
+}
+
+impl Retry {
+    /// The wait before the next try, or None while one is coming already.
+    pub fn wait(&self) -> Option<Duration> {
+        if self.waiting.replace(true) {
+            return None;
+        }
+        let failures = self.failures.replace(self.failures.get().saturating_add(1));
+        Some(Duration::from_secs((5 << failures.min(6)).min(300)))
     }
-    let name = Path::new(&name);
-    let stem = name.file_stem().unwrap_or_default().to_string_lossy();
-    let extension = name.extension().map(|extension| format!(".{}", extension.to_string_lossy())).unwrap_or_default();
-    (2..).map(|n| folder.join(format!("{stem} ({n}){extension}"))).find(|path| !path.exists()).expect("a free name")
+
+    /// The wait is over.
+    pub fn due(&self) {
+        self.waiting.set(false);
+    }
+
+    /// WhatsApp Web is there, so the next failure starts over.
+    pub fn worked(&self) {
+        self.failures.set(0);
+    }
 }
 
 /// What WhatsApp Web's title counts, as in "(3) WhatsApp".
@@ -108,17 +121,6 @@ pub fn is_about(chat: &Chat, tag: Option<&str>, title: Option<&str>) -> bool {
     by_tag || title.is_some_and(|title| same_chat(&chat.title, title))
 }
 
-/// Shows a download in the file manager. Only those in Downloads, which is
-/// where WhatsApp Web saves.
-pub fn reveal(phone: &Phone, body: &Value) -> Result<Value> {
-    let path = Path::new(body["path"].as_str().context("which download?")?).canonicalize()?;
-    if !path.starts_with(phone.app.path().download_dir()?.canonicalize()?) {
-        bail!("{} is not a download", path.display());
-    }
-    phone.app.opener().reveal_item_in_dir(&path)?;
-    Ok(Value::Null)
-}
-
 /// Runs `work` on the main thread, where the views live, and hands back its answer.
 pub fn on_main<T: Send + 'static>(
     phone: &Phone,
@@ -138,6 +140,22 @@ mod tests {
 
     fn chat(title: &str, id: Option<&str>) -> Chat {
         Chat { title: title.into(), id: id.map(str::to_owned) }
+    }
+
+    #[test]
+    fn tries_again_later_and_later_until_it_works() {
+        let retry = Retry::default();
+        let next = || {
+            let wait = retry.wait().map(|wait| wait.as_secs());
+            retry.due();
+            wait
+        };
+        assert_eq!([(); 9].map(|()| next().unwrap_or_default()), [5, 10, 20, 40, 80, 160, 300, 300, 300]);
+        assert!(retry.wait().is_some());
+        assert_eq!(retry.wait(), None);
+        retry.due();
+        retry.worked();
+        assert_eq!(next(), Some(5));
     }
 
     #[test]
@@ -171,17 +189,5 @@ mod tests {
         assert!(is_about(&ana, None, Some("Ana")));
         assert!(!is_about(&ana, Some("4455@s.whatsapp.net"), Some("Bea")));
         assert!(!is_about(&chat("Bea", None), Some(""), None));
-    }
-
-    #[test]
-    fn picks_a_name_nothing_has() {
-        let folder = std::env::temp_dir().join(format!("orither-names-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        assert_eq!(free_name(&folder, "photo.jpg"), folder.join("photo.jpg"));
-        std::fs::write(folder.join("photo.jpg"), b"").unwrap();
-        std::fs::write(folder.join("photo (2).jpg"), b"").unwrap();
-        assert_eq!(free_name(&folder, "photo.jpg"), folder.join("photo (3).jpg"));
-        assert_eq!(free_name(&folder, "../notes"), folder.join("notes"));
-        std::fs::remove_dir_all(folder).unwrap();
     }
 }

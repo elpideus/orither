@@ -1,7 +1,9 @@
 package dev.orither.engine
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import dev.orither.feature.clipboard.isSensitive
 import java.net.Socket
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,7 +18,7 @@ internal class ClipboardWatch(shell: Context) {
     fun follow(client: Socket) {
         val output = client.getOutputStream()
         val listener = ClipboardManager.OnPrimaryClipChangedListener {
-            runCatching { Protocol.write(output, describe()) }
+            runCatching { Protocol.write(output, describe(clipboard.primaryClip)) }
         }
         clipboard.addPrimaryClipChangedListener(listener)
         try {
@@ -26,9 +28,9 @@ internal class ClipboardWatch(shell: Context) {
         }
     }
 
-    private fun describe(): JSONObject {
+    internal fun describe(clip: ClipData?): JSONObject {
         val message = JSONObject()
-        val clip = clipboard.primaryClip ?: return message
+        if (clip == null) return message
         val files = JSONArray()
         for (index in 0 until clip.itemCount) {
             val item = clip.getItemAt(index)
@@ -38,6 +40,7 @@ internal class ClipboardWatch(shell: Context) {
                 item.text != null -> message.put("text", item.text.toString())
             }
         }
+        if (clip.isSensitive) message.put("sensitive", true)
         return message.put("files", files)
     }
 
@@ -53,6 +56,7 @@ internal class ClipboardWatch(shell: Context) {
             .put("uri", uri)
             .put("mime", mime)
             .put("name", match?.groupValues?.get(1) ?: uri.substringAfterLast('/'))
-            .put("size", match?.groupValues?.get(2)?.toLong() ?: 0)
+            // Left out where the app does not say: a size of nothing would make an unread file a whole one.
+            .put("size", match?.groupValues?.get(2)?.toLong())
     }
 }

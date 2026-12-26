@@ -17,7 +17,7 @@ use anyhow::{Result, anyhow};
 
 use crate::{
     portal::{Portal, ScreenOptions, Stream},
-    session::{Picture, Video},
+    video::{Picture, Video},
 };
 
 pub struct Options {

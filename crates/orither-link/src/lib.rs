@@ -11,21 +11,26 @@
 //! needs no change here. [`Node`] owns the rest: identity, pairing, staying
 //! connected across networks, and reporting what arrives as [`Event`]s.
 
+mod adapters;
 mod frame;
+#[cfg(feature = "lab")]
+mod lab;
 mod nearby;
 mod node;
 mod pairing;
+mod place;
 pub mod rate;
 mod route;
 mod session;
 mod store;
+mod untaken;
 pub mod video;
 
 #[cfg(target_os = "android")]
 pub use iroh::dns::install_android_jni_context;
 pub use iroh::endpoint::{RecvStream, SendStream};
-pub use node::{Event, IncomingCall, IncomingStream, Node, NodeConfig, PeerStatus, Responder};
-pub use pairing::Invite;
+pub use node::{Diagnosis, Event, IncomingCall, IncomingStream, Linking, Node, NodeConfig, PeerStatus, Reason, Responder, Side};
 pub use route::Route;
 pub use session::{Duplex, RemoteError, Session};
 pub use store::{Device, DeviceKind, Peer, PeerId};
+pub use untaken::was_untaken;

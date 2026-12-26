@@ -8,7 +8,7 @@
 
 pub mod catalogue;
 mod consent;
-mod control;
+pub(crate) mod control;
 pub mod mcp;
 
 use std::{
@@ -22,14 +22,17 @@ use async_trait::async_trait;
 use orither_link::PeerId;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, async_runtime};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use self::{
     catalogue::{Invalid, Kind, Output, Plan, Step, base64},
     consent::{Allowed, Answer, Choice, Entry, Gate, Refusal},
 };
 use crate::{
-    features::{Feature, Phone},
+    features::{
+        Feature, Phone,
+        transfer::{self, UnderWay},
+    },
     link::Link,
 };
 
@@ -199,10 +202,11 @@ impl Drop for Unfinished<'_> {
     }
 }
 
-/// The phone an AI tool named, by id or by name. None means the phone in focus.
+/// The phone a use is for to its end, whatever is put in focus while the person is asked: the one the
+/// AI tool named, by id or by name, or else the one in focus. None while no phone is linked.
 fn resolve(link: &Link, phone: Option<&str>) -> Result<Option<PeerId>, String> {
-    let Some(wanted) = phone.map(str::trim).filter(|wanted| !wanted.is_empty()) else { return Ok(None) };
-    let peers = link.phone().node.peers();
+    let Some(wanted) = phone.map(str::trim).filter(|wanted| !wanted.is_empty()) else { return Ok(link.phone().selected()) };
+    let peers = link.phone().peers();
     if let Some(found) = peers.iter().find(|status| status.peer.id.to_string() == wanted) {
         return Ok(Some(found.peer.id));
     }
@@ -217,12 +221,11 @@ fn resolve(link: &Link, phone: Option<&str>) -> Result<Option<PeerId>, String> {
 
 /// The phone a use is for, named only when there is more than one to tell apart.
 fn phone_name(link: &Link, peer: Option<PeerId>) -> Option<String> {
-    let peers = link.phone().node.peers();
+    let peers = link.phone().peers();
     if peers.len() < 2 {
         return None;
     }
-    let target = peer.or_else(|| link.phone().session().ok().map(|session| session.peer()))?;
-    peers.into_iter().find(|status| status.peer.id == target).map(|status| status.peer.device.name)
+    peers.into_iter().find(|status| Some(status.peer.id) == peer).map(|status| status.peer.device.name)
 }
 
 /// Puts names in a question in place of ids, where the phone can say them quickly.
@@ -281,7 +284,7 @@ async fn describe(link: &Link, peer: Option<PeerId>, plan: &mut Plan) {
         }
         ("phones_select", _) => {
             if let Some(name) = phone_name(link, peer).or_else(|| {
-                let peers = link.phone().node.peers();
+                let peers = link.phone().peers();
                 peers.into_iter().find(|status| Some(status.peer.id) == peer).map(|status| status.peer.device.name)
             }) {
                 plan.phrase = format!("put {} in focus", catalogue::shortened(&name, 40));
@@ -309,38 +312,28 @@ async fn run(link: &Link, peer: Option<PeerId>, plan: &Plan) -> Result<Vec<Value
         match step {
             Step::Phones => last = phones(link),
             Step::Select => {
-                let peer = peer.context("which phone?")?;
-                link.select(Some(peer));
+                link.select(peer.context("which phone?")?)?;
                 last = Value::Null;
             }
             Step::Call { feature, method, body, optional } => {
-                let mut body = body.clone();
-                // The computer's calls feature takes the phone in the body.
-                if *feature == "calls" && ["route", "audio"].contains(method) && let Some(on) = &on {
-                    body["peer"] = json!(on);
-                }
-                match link.call_on(on.as_deref(), feature, method, body).await {
+                match link.call_on(on.as_deref(), feature, method, body.clone()).await {
                     Ok(answer) => last = answer,
                     Err(err) if *optional => tracing::debug!("{feature}/{method} for an AI tool: {err:#}"),
                     Err(err) => return Err(err),
                 }
             }
-            Step::Notify { feature, method, body } => {
-                link.session_for(on.as_deref())?.notify(feature, method, body.clone())?;
-            }
             Step::Read { feature, method, body, limit } => {
-                let session = link.session_for(on.as_deref())?;
+                let session = link.phone().session_for(on.as_deref())?;
                 let stream = session.open(feature, method, body.clone()).await?;
                 read = Some(read_at_most(stream.recv, *limit).await?);
             }
             Step::Write { feature, method, body, data } => {
-                let session = link.session_for(on.as_deref())?;
-                let mut stream = session.open(feature, method, body.clone()).await?;
-                AsyncWriteExt::write_all(&mut stream.send, data).await?;
-                stream.send.finish()?;
-                tokio::io::copy(&mut stream.recv, &mut tokio::io::sink()).await?;
+                let session = link.phone().session_for(on.as_deref())?;
+                let (answers, way) = (transfer::answers(&session).await?, UnderWay::unseen(1));
+                let mut progress = way.file("", 0, None);
+                transfer::send(&session, (feature, method), body.clone(), &mut &data[..], answers, &way, &mut progress).await?;
             }
-            Step::OpenNotification { key } => open_notification(link, peer, key).await?,
+            Step::OpenNotification { key } => open_notification(link, on.as_deref(), key).await?,
             Step::Settings => {
                 let notifications = link.call("notifications", "state", Value::Null).await?;
                 let clipboard = link.call("clipboard", "state", Value::Null).await?;
@@ -356,10 +349,9 @@ async fn run(link: &Link, peer: Option<PeerId>, plan: &Plan) -> Result<Vec<Value
 
 /// The linked phones, as an AI tool needs them.
 fn phones(link: &Link) -> Value {
-    let in_use = link.phone().session().ok().map(|session| session.peer());
+    let in_use = link.phone().selected();
     let phones: Vec<Value> = link
         .phone()
-        .node
         .peers()
         .into_iter()
         .map(|status| {
@@ -393,12 +385,8 @@ async fn read_at_most(mut stream: impl AsyncRead + Unpin, limit: usize) -> Resul
 }
 
 /// Opens a notification as a click on it does, from what the phone lists for it.
-async fn open_notification(link: &Link, peer: Option<PeerId>, key: &str) -> Result<()> {
-    let in_use = link.phone().session()?.peer();
-    if peer.is_some_and(|peer| peer != in_use) {
-        bail!("notifications open from the phone in focus; put that phone in focus first (phones_select)");
-    }
-    let listed = link.call_on(None, "notifications", "list", Value::Null).await?;
+async fn open_notification(link: &Link, peer: Option<&str>, key: &str) -> Result<()> {
+    let listed = link.call_on(peer, "notifications", "list", Value::Null).await?;
     let shown = listed.as_array().into_iter().flatten().find(|shown| shown["key"] == key).context("that notification is gone")?;
     let body = json!({
         "key": key,
@@ -407,7 +395,7 @@ async fn open_notification(link: &Link, peer: Option<PeerId>, key: &str) -> Resu
         "title": shown["title"],
         "conversation": shown["conversation"],
     });
-    link.call("notifications", "open", body).await?;
+    link.call_on(peer, "notifications", "open", body).await?;
     Ok(())
 }
 

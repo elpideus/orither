@@ -7,9 +7,12 @@ import android.app.Person
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.telecom.TelecomManager
@@ -18,8 +21,14 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.os.BundleCompat
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 internal const val EXTRA_CALL = "call"
 internal const val EXTRA_ACT = "act"
@@ -36,6 +45,9 @@ private const val CALL_TYPE_INCOMING = 1
 private const val CALL_TYPE_ONGOING = 2
 private const val CALL_TYPE_SCREENING = 3
 private const val SEMANTIC_ACTION_CALL = 10
+/** How long an app's call may go without any sound of a call before it is taken for over. */
+internal const val SILENT_FOR_MS = 90_000L
+private const val LOOKS_EVERY_MS = 20_000L
 
 /**
  * The apps that show the mobile network's own calls. Their notification is the call
@@ -103,13 +115,41 @@ internal fun callState(callType: Int, acts: Set<Act>): String = when (callType) 
 
 internal fun mentionsVideo(text: String): Boolean = fold(text).let { said -> VIDEO_WORDS.any { it in said } }
 
+/**
+ * Tells calls that go on from those whose app left its notification behind. In a call the phone
+ * plays, records or is set for one. When it has done none of that for [SILENT_FOR_MS], the call is
+ * over, whatever the notification says, until there is such a sound again. Times come from [clock],
+ * in milliseconds, which goes on while the phone sleeps.
+ */
+internal class Leftovers(private val clock: () -> Long) {
+    private val heard = HashMap<String, Long>()
+
+    /** Which of the calls that are [active] are over, with or without the [sound] of a call right now. */
+    @Synchronized
+    fun among(active: Set<String>, sound: Boolean): Set<String> {
+        val now = clock()
+        heard.keys.retainAll(active)
+        active.forEach { if (sound) heard[it] = now else heard.putIfAbsent(it, now) }
+        return active.filterTo(HashSet()) { now - heard.getValue(it) > SILENT_FOR_MS }
+    }
+}
+
+/** Whether the phone plays, records or is set for a call, an app's or its own. Android says so to any app. */
+private fun soundsLikeACall(context: Context): Boolean {
+    val audio = context.getSystemService(AudioManager::class.java) ?: return true
+    return audio.mode != AudioManager.MODE_NORMAL || audio.activeRecordingConfigurations.isNotEmpty() ||
+        audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_VOICE_COMMUNICATION }
+}
+
 /** The caller as the phone app's call notification shows them. */
 internal class Caller(val name: String?, val number: String?, val icon: Icon?)
 
 /**
  * The calls apps show in their notifications, such as WhatsApp's, Telegram's or
  * Signal's. Call notifications are ongoing, so the notifications feature leaves
- * them out, and the listener hands them here first.
+ * them out, and the listener hands them here first. While there are any, [look] checks every
+ * now and then that they still stand for a call: Android can miss telling a sleeping app that one
+ * went, and some apps leave theirs behind.
  */
 internal object Ringing {
     private class Kept(val call: Call, val intents: Map<Act, PendingIntent>, val icon: Icon?)
@@ -118,11 +158,18 @@ internal object Ringing {
     private val labels = ConcurrentHashMap<String, String>()
     private val caller = MutableStateFlow<Caller?>(null)
     @Volatile private var callerKey: String? = null
+    @Volatile private var listener: NotificationListenerService? = null
+    /** Calls whose notification is all that is left of them. */
+    @Volatile private var over = emptySet<String>()
+    private val leftovers = Leftovers(SystemClock::elapsedRealtime)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var looks: Job? = null
 
     /** The phone app's caller, while it shows a call. */
     val phoneCaller: StateFlow<Caller?> = caller
 
     fun connected(listener: NotificationListenerService, active: List<StatusBarNotification>) {
+        this.listener = listener
         kept.clear()
         caller.value = null
         active.forEach { take(listener, it, announce = false) }
@@ -130,6 +177,7 @@ internal object Ringing {
     }
 
     fun disconnected() {
+        listener = null
         kept.clear()
         caller.value = null
         publish()
@@ -143,6 +191,23 @@ internal object Ringing {
             caller.value = null
         }
         if (kept.remove(idOf(key)) != null) publish()
+    }
+
+    /** Drops the calls whose notification is gone, and those that are over although theirs still shows. */
+    fun look() {
+        val listener = listener ?: return
+        val before = kept.keys.toSet()
+        if (before.isEmpty()) return
+        val keys = before.map { it.removePrefix("$SOURCE:") }.toTypedArray()
+        // Android refuses once it took the listener away: only the sound tells then.
+        val there = runCatching { listener.getActiveNotifications(keys) }.getOrNull()?.map { idOf(it.key) } ?: before
+        val gone = before - there.toSet()
+        gone.forEach(kept::remove)
+        val active = kept.values.filter { it.call.state == ACTIVE }.mapTo(HashSet()) { it.call.id }
+        val silent = leftovers.among(active, soundsLikeACall(listener))
+        if (gone.isEmpty() && silent == over) return
+        over = silent
+        publish()
     }
 
     fun intent(id: String, act: Act): PendingIntent? = kept[id]?.intents?.get(act)
@@ -223,7 +288,21 @@ internal object Ringing {
         }
     }
 
-    private fun publish() = Board.show(SOURCE, kept.values.map(Kept::call))
+    @Synchronized
+    private fun publish() {
+        Board.show(SOURCE, kept.values.map(Kept::call).filterNot { it.id in over })
+        if (kept.isEmpty() || looks != null) return
+        looks = scope.launch {
+            // The first look is at once: the time without a sound counts from it.
+            while (goesOn()) {
+                look()
+                delay(LOOKS_EVERY_MS)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun goesOn(): Boolean = kept.isNotEmpty().also { if (!it) looks = null }
 
     private fun person(extras: Bundle): Person? = BundleCompat.getParcelable(extras, EXTRA_CALL_PERSON, Person::class.java)
 

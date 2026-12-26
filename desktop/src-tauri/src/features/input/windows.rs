@@ -6,13 +6,13 @@
 //! Windows keeps injected input away from programs that run with more rights than
 //! Orither (User Interface Privilege Isolation): a window run as administrator, and
 //! the UAC prompt or the sign-in screen, ignore it. `SendInput` cannot tell when that
-//! happens, so nothing says so.
+//! happens, so Orither looks at the window in front and tells the phone, once each time
+//! control starts, if it belongs to such a program.
 //!
 //! Orders reach a thread of their own, which keeps them in order, ends control when
 //! it has been idle, and lets go of whatever a phone held down.
 
 use std::{
-    collections::HashSet,
     mem::size_of,
     sync::{
         Arc,
@@ -27,16 +27,21 @@ use serde_json::{Value, json};
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{
         GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
-        MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
-        MapVirtualKeyW, SendInput, VkKeyScanExW,
+        KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+        MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+        MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VkKeyScanExW,
     },
-    WindowsAndMessaging::{GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_SWAPBUTTON},
+    WindowsAndMessaging::{
+        CURSORINFO, GetClassNameW, GetCursorInfo, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN,
+        SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    },
 };
 
 use super::{
-    Button, Input,
+    Button, Held, Input,
     windows_keys::{self as keys, Carry, Typed},
+    windows_pinch::Point,
+    windows_touch::{self, Fingers},
 };
 use crate::features::Phone;
 
@@ -46,7 +51,14 @@ const IDLE_FOR: Duration = Duration::from_secs(10 * 60);
 const WHILE_ACTIVE: Duration = Duration::from_secs(1);
 /// Stopping happens as Orither quits, which should not wait long.
 const STOP_WITHIN: Duration = Duration::from_secs(1);
-const NO_THREAD: &str = "Your computer could not start remote control.";
+/// How often at most the window in front is looked at, until the phone is told of it.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// The window class of Windows 11's Notepad, which looks up what a key typed only a while after it
+/// took the key, and by then finds a later character: a sentence sent at once comes out scrambled.
+const NOTEPAD: &str = "Notepad";
+/// How long Notepad gets for each character: at 15 ms it still mixed up some on a busy computer.
+const NOTEPAD_TAKES: Duration = Duration::from_millis(25);
+const NO_THREAD: &str = "Your computer could not start remote control. Tap to try again.";
 
 #[derive(Default)]
 struct Shared {
@@ -118,14 +130,19 @@ struct Desktop {
     controller: Option<PeerId>,
     last_input: Instant,
     /// Virtual keys held down, to let go of once nobody is there to.
-    keys: HashSet<u16>,
+    keys: Held<u16>,
     /// The flags that let go of each button held down.
-    buttons: HashSet<u32>,
+    buttons: Held<u32>,
     motion: (Carry, Carry),
     wheel: (Carry, Carry),
+    fingers: Fingers,
     /// Whether Windows refused the last input, so that a locked screen is logged
     /// once rather than for every motion.
     refused: bool,
+    /// When the window in front was last looked at, and whether the phone has been told
+    /// that it keeps the phone's input out.
+    looked: Option<Instant>,
+    told: bool,
 }
 
 impl Desktop {
@@ -135,11 +152,14 @@ impl Desktop {
             shared,
             controller: None,
             last_input: Instant::now(),
-            keys: HashSet::new(),
-            buttons: HashSet::new(),
+            keys: Held::default(),
+            buttons: Held::default(),
             motion: Default::default(),
             wheel: Default::default(),
+            fingers: Fingers::default(),
             refused: false,
+            looked: None,
+            told: false,
         }
     }
 
@@ -150,7 +170,7 @@ impl Desktop {
     fn run(mut self, orders: &Receiver<Order>) {
         loop {
             let order = if self.active() {
-                orders.recv_timeout(WHILE_ACTIVE)
+                orders.recv_timeout(if self.fingers.down() { windows_touch::AGAIN_AFTER } else { WHILE_ACTIVE })
             } else {
                 orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
@@ -161,7 +181,7 @@ impl Desktop {
                     return;
                 }
                 Ok(order) => self.follow(order),
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => self.fingers.rest(),
                 Err(RecvTimeoutError::Disconnected) => {
                     self.close();
                     return;
@@ -179,23 +199,40 @@ impl Desktop {
                 self.last_input = Instant::now();
                 self.set_active(true);
             }
+            // It waited here since before the person was asked about the phone.
+            Order::Input(peer, _) if self.phone.ignored.has(&peer) => {}
             Order::Input(peer, input) => {
                 self.controller = Some(peer);
                 self.last_input = Instant::now();
                 self.set_active(true);
-                self.inject(input);
+                self.hint(&peer);
+                self.inject(peer, input);
             }
-            Order::Release(peer) if self.controller == Some(peer) => self.release_all(),
-            Order::Open { ask: false } | Order::Release(_) | Order::Stop(_) => {}
+            Order::Release(peer) => self.release(Some(&peer)),
+            Order::Open { ask: false } | Order::Stop(_) => {}
         }
     }
 
     /// Ends control, as Linux closes its session.
     fn close(&mut self) {
-        self.release_all();
+        self.release(None);
         self.motion = Default::default();
         self.wheel = Default::default();
+        (self.looked, self.told) = (None, false);
         self.set_active(false);
+    }
+
+    /// Tells the phone, once each time control starts, that the window in front ignores it.
+    fn hint(&mut self, peer: &PeerId) {
+        if self.told || self.looked.is_some_and(|at| at.elapsed() < LOOK_EVERY) {
+            return;
+        }
+        self.looked = Some(Instant::now());
+        if crate::elevation::window_in_front_is_above()
+            && let Ok(session) = self.phone.session_of(peer)
+        {
+            self.told = session.notify("input", "blocked", json!({ "why": "administrator" })).is_ok();
+        }
     }
 
     fn set_active(&self, active: bool) {
@@ -204,21 +241,13 @@ impl Desktop {
         }
     }
 
-    fn inject(&mut self, input: Input) {
+    fn inject(&mut self, peer: PeerId, input: Input) {
         match input {
-            // Relative motion, as a mouse's, so it also reaches programs that read the
-            // mouse itself, such as games. Windows applies its pointer speed to it, and
-            // "Enhance pointer precision" too, on top of the phone's own acceleration.
-            Input::Move { dx, dy } => {
-                let (dx, dy) = (self.motion.0.take(dx), self.motion.1.take(dy));
-                if dx != 0 || dy != 0 {
-                    self.send(&[mouse(dx, dy, 0, MOUSEEVENTF_MOVE)]);
-                }
-            }
-            Input::Button { button, down } => self.button(button, down),
+            Input::Move { dx, dy } => self.motion(dx, dy),
+            Input::Button { button, down } => self.button(button, down.then_some(peer)),
             Input::Click(button) => {
-                self.button(button, true);
-                self.button(button, false);
+                self.button(button, Some(peer));
+                self.button(button, None);
             }
             Input::Scroll { dx, dy, end } => {
                 let horizontal = self.wheel.0.take(keys::wheel_units(dx));
@@ -238,6 +267,17 @@ impl Desktop {
                     self.wheel = Default::default();
                 }
             }
+            Input::Text(text) if notepad_in_front() => {
+                for character in text.chars() {
+                    // The question about the phone may come up in the middle of a long text.
+                    if self.phone.ignored.has(&peer) {
+                        break;
+                    }
+                    let events = self.text(character.encode_utf8(&mut [0; 4]));
+                    self.send(&events);
+                    std::thread::sleep(NOTEPAD_TAKES);
+                }
+            }
             Input::Text(text) => {
                 let events = self.text(&text);
                 self.send(&events);
@@ -245,16 +285,16 @@ impl Desktop {
             Input::Key { key, down } => {
                 let vk = keys::virtual_key(key);
                 if down != Some(false) {
-                    self.key(vk, true);
+                    self.key(vk, Some(peer));
                 }
                 if down != Some(true) {
-                    self.key(vk, false);
+                    self.key(vk, None);
                 }
             }
             // Magnifier's own shortcut, with the Windows key held only if the phone does not
             // hold it already.
             Input::Zoom { steps } => {
-                let held = self.keys.contains(&keys::VK_LWIN);
+                let held = self.keys.has(keys::VK_LWIN);
                 let key = keys::zoom_key(steps);
                 let mut events = Vec::new();
                 if !held {
@@ -268,9 +308,39 @@ impl Desktop {
                 }
                 self.send(&events);
             }
-            // Phones pinch smoothly only where `open` said so, which Windows never does.
-            Input::Pinch { .. } | Input::PinchEnd { .. } | Input::PinchReady => {}
+            Input::Pinch { scale } => {
+                if let Some(pointer) = pointer() {
+                    self.fingers.pinch(scale, pointer.at);
+                }
+            }
+            Input::PinchEnd { .. } => self.fingers.lift(),
+            // Touch needs nothing beforehand.
+            Input::PinchReady => {}
         }
+    }
+
+    /// The phone has accelerated the motion already, so the pointer goes to the very pixel:
+    /// Windows would apply its own speed and "Enhance pointer precision" to a mouse's motion.
+    /// Where a program hides the pointer, as games do, it reads the mouse's motion itself, and
+    /// gets that.
+    fn motion(&mut self, dx: f64, dy: f64) {
+        let pointer = pointer();
+        let scale = pointer.as_ref().map_or(1.0, |pointer| windows_touch::screen_at(pointer.at).scale);
+        let (dx, dy) = (self.motion.0.take(dx * scale), self.motion.1.take(dy * scale));
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        let event = match pointer.filter(|pointer| pointer.shown) {
+            Some(Pointer { at: (x, y), .. }) => {
+                // SAFETY: GetSystemMetrics only reads the desktop's size.
+                let of = |metric| unsafe { GetSystemMetrics(metric) };
+                let x = keys::absolute(x + dx, of(SM_XVIRTUALSCREEN), of(SM_CXVIRTUALSCREEN));
+                let y = keys::absolute(y + dy, of(SM_YVIRTUALSCREEN), of(SM_CYVIRTUALSCREEN));
+                mouse(x, y, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)
+            }
+            None => mouse(dx, dy, 0, MOUSEEVENTF_MOVE),
+        };
+        self.send(&[event]);
     }
 
     /// Text goes as Unicode, which types any character on any layout and past any
@@ -278,9 +348,9 @@ impl Desktop {
     /// applications look for as a key, so then each character is the key that types
     /// it on the layout of the window in front, wherever that layout has one.
     fn text(&self, text: &str) -> Vec<INPUT> {
-        let shortcut = self.keys.iter().any(|vk| keys::makes_a_shortcut(*vk));
+        let shortcut = self.keys.0.keys().any(|vk| keys::makes_a_shortcut(*vk));
         let layout = shortcut.then(foreground_layout);
-        let shift_held = self.keys.contains(&keys::VK_SHIFT);
+        let shift_held = self.keys.has(keys::VK_SHIFT);
         let mut events = Vec::new();
         for character in text.chars() {
             match keys::typed(character) {
@@ -304,7 +374,8 @@ impl Desktop {
         events
     }
 
-    fn button(&mut self, button: Button, down: bool) {
+    /// Pressed by a phone, or let go of.
+    fn button(&mut self, button: Button, by: Option<PeerId>) {
         // SAFETY: GetSystemMetrics only reads a setting.
         let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
         let (press, release) = match keys::physical(button, swapped) {
@@ -312,26 +383,22 @@ impl Desktop {
             Button::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
             Button::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
         };
-        if down {
-            self.buttons.insert(release);
-        } else {
-            self.buttons.remove(&release);
-        }
-        self.send(&[mouse(0, 0, 0, if down { press } else { release })]);
+        self.buttons.note(release, by);
+        self.send(&[mouse(0, 0, 0, if by.is_some() { press } else { release })]);
     }
 
-    fn key(&mut self, vk: u16, down: bool) {
-        if down {
-            self.keys.insert(vk);
-        } else {
-            self.keys.remove(&vk);
-        }
-        self.send(&[keyboard(vk, !down)]);
+    fn key(&mut self, vk: u16, by: Option<PeerId>) {
+        self.keys.note(vk, by);
+        self.send(&[keyboard(vk, by.is_none())]);
     }
 
-    fn release_all(&mut self) {
-        let keys = std::mem::take(&mut self.keys).into_iter().map(|vk| keyboard(vk, true));
-        let buttons = std::mem::take(&mut self.buttons).into_iter().map(|release| mouse(0, 0, 0, release));
+    /// Lets go of what `whose` phone holds down, or every phone.
+    fn release(&mut self, whose: Option<&PeerId>) {
+        if whose.is_none_or(|peer| self.controller.as_ref() == Some(peer)) {
+            self.fingers.lift();
+        }
+        let keys = self.keys.take(whose).into_iter().map(|vk| keyboard(vk, true));
+        let buttons = self.buttons.take(whose).into_iter().map(|release| mouse(0, 0, 0, release));
         let events: Vec<INPUT> = keys.chain(buttons).collect();
         self.send(&events);
     }
@@ -353,9 +420,26 @@ impl Desktop {
     }
 }
 
-/// Magnifier zooms in steps only, as far as Orither can ask it.
+/// Where the pointer is, and whether it shows.
+struct Pointer {
+    at: Point,
+    shown: bool,
+}
+
+fn pointer() -> Option<Pointer> {
+    // SAFETY: a structure of plain numbers, which GetCursorInfo fills.
+    let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
+    let known = unsafe { GetCursorInfo(&mut info) } != 0;
+    // Not zero either while it only waits for the mouse, after touch.
+    known.then_some(Pointer { at: (info.ptScreenPos.x, info.ptScreenPos.y), shown: info.flags != 0 })
+}
+
+/// Pinches go to the program under the pointer, as from a touch screen: Magnifier, which zooms
+/// the whole screen, takes only steps.
+pub const PINCH_ZOOMS: &str = "program";
+
 pub fn smooth_zoom() -> bool {
-    false
+    windows_touch::available()
 }
 
 /// How much Magnifier's first step zooms: its default increment is 100%, from 100% to 200%.
@@ -386,6 +470,13 @@ fn unicode(unit: u16, up: bool) -> INPUT {
     let flags = KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { 0 };
     let ki = KEYBDINPUT { wVk: 0, wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: 0 };
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
+}
+
+fn notepad_in_front() -> bool {
+    let mut class = [0; 16];
+    // SAFETY: `class` is as long as said, and a missing window has no class.
+    let length = unsafe { GetClassNameW(GetForegroundWindow(), class.as_mut_ptr(), class.len() as i32) };
+    String::from_utf16_lossy(&class[..length.max(0) as usize]) == NOTEPAD
 }
 
 /// The keyboard layout of the window that gets the keys, which may not be this thread's.

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { call, media, useNotice } from "../../core/link";
+import { readable } from "./readable";
 
-/** Orither's own WhatsApp client, the opt-in one, as the computer says it is. */
+/** Orither's own WhatsApp client, and which WhatsApp the page is, as the computer says. */
 export interface Client {
   mode: "web" | "native";
-  /** Whether the person ticked that they understand their account could be banned. */
+  /** Whether the person ticked that they understand their account could be banned. Until then nothing links. */
   understood: boolean;
   receipts: boolean;
   notify: boolean;
@@ -21,6 +22,8 @@ export interface Client {
   missing: boolean;
 }
 
+export type Tick = "sending" | "failed" | "sent" | "delivered" | "read" | "played";
+
 export interface Last {
   id: string;
   text: string;
@@ -31,25 +34,30 @@ export interface Last {
   name: string | null;
   from: string;
   deleted: boolean;
+  /** What only the phone shows, in words. */
+  elsewhere: string | null;
+  waiting: boolean;
 }
 
 export interface NativeChat {
   id: string;
+  /** Every id WhatsApp ever named it by; its own is one. */
+  ids: string[];
   title: string;
   kind: "direct" | "group";
   unread: number;
-  /** Marked unread on the phone. */
+  /** Marked unread, here or on the phone. */
   marked: boolean;
   pinned: boolean;
   archived: boolean;
   muted: boolean;
   at: number;
   last: Last | null;
+  /** What was typed in it and not sent. */
+  draft: string;
   number: string | null;
   members: number;
 }
-
-export type Tick = "sent" | "delivered" | "read" | "played";
 
 export interface Media {
   kind: "image" | "video" | "gif" | "voice" | "audio" | "document" | "sticker" | "location" | "contact" | "poll";
@@ -58,16 +66,35 @@ export interface Media {
   seconds?: number | null;
   width?: number | null;
   height?: number | null;
-  /** A tiny JPEG, in base64, to show before the file comes. */
+  /** A tiny picture, in base64, to show before the file comes. */
   thumb?: string | null;
+  /** A better copy than the one that came first. */
+  better?: boolean;
   name?: string | null;
   pages?: number | null;
+  /** A video recorded in the chat, which WhatsApp shows as a circle. */
   round?: boolean;
+  /** How loud a voice message is along its length: 64 bytes up to 100, in base64. */
+  waveform?: string | null;
+  /** A sticker only WhatsApp's apps can move. */
+  lottie?: boolean;
   lat?: number;
   lng?: number;
+  live?: boolean;
   address?: string | null;
+  contacts?: { name: string | null; numbers: string[] }[];
   question?: string | null;
-  answers?: { text: string }[];
+  answers?: string[];
+  multiple?: boolean;
+}
+
+export interface Quote {
+  id: string;
+  from: string;
+  mine: boolean;
+  text: string;
+  kind: Media["kind"] | null;
+  thumb: string | null;
 }
 
 export interface Message {
@@ -78,16 +105,28 @@ export interface Message {
   text: string;
   at: number;
   media: Media | null;
-  quote: { id: string; from: string; mine: boolean; text: string; kind: Media["kind"] | null } | null;
-  reactions: { emoji: string; mine: boolean }[];
+  /** The album it is part of. */
+  album: string | null;
+  link: { url: string; title: string | null; description: string | null; thumb: string | null } | null;
+  /** The people "@…" in its text names, by what follows the @. */
+  mentions: { user: string; name: string; id: string }[];
+  quote: Quote | null;
+  reactions: { emoji: string; mine: boolean; from: string }[];
+  votes: { from: string; mine: boolean; answers: string[] }[];
   state: Tick | null;
+  /** Why it was not sent. */
+  error: string | null;
+  /** What only the phone shows, in words. */
+  elsewhere: string | null;
+  /** It came unreadable, and was asked for again. */
+  waiting: boolean;
   forwarded: boolean;
   edited: boolean;
   deleted: boolean;
 }
 
 /** A tiny store that React components can subscribe to. */
-function store<T>(initial: T) {
+export function store<T>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
@@ -122,86 +161,61 @@ export async function choose(mode: Client["mode"], understood = false) {
   client.set(await call<Client>("whatsapp", "use", { mode, understood }));
 }
 
-interface Updated {
-  chats: string[];
+export interface Updated {
+  /** The chats that changed, and which of their messages: null for all of them. */
+  chats: { id: string; lines: string[] | null }[];
   all?: boolean;
 }
 
-/** Runs `then` when the client says these chats changed. */
-function useUpdated(then: (updated: Updated) => void) {
-  useNotice<Updated>("whatsapp", "updated", then);
+const chats = store<NativeChat[] | undefined>(undefined);
+let fetching = false;
+let stale = false;
+
+/** Asks for the chats again. One that is as it was stays the same object, so its row is not drawn again. */
+async function reloadChats() {
+  stale = true;
+  if (fetching) return;
+  fetching = true;
+  while (stale) {
+    stale = false;
+    const fetched = await call<{ chats: NativeChat[] }>("whatsapp", "list").catch(() => null);
+    if (!fetched) break;
+    const before = new Map(chats.get()?.map((chat) => [chat.id, chat]));
+    chats.set(readable(fetched.chats).map((chat) => same(before.get(chat.id), chat)));
+  }
+  fetching = false;
+}
+
+/** The one there was, if the new one says the same. */
+export function same<T>(before: T | undefined, now: T): T {
+  return before !== undefined && JSON.stringify(before) === JSON.stringify(now) ? before : now;
 }
 
 export function useNativeChats(): NativeChat[] | undefined {
-  const [chats, setChats] = useState<NativeChat[]>();
-  const reload = useCallback(() => void call<{ chats: NativeChat[] }>("whatsapp", "list").then(({ chats }) => setChats(chats), () => {}), []);
-  useEffect(reload, [reload]);
-  useUpdated(reload);
-  useNotice("whatsapp", "client", reload);
-  return chats;
+  useEffect(() => void reloadChats(), []);
+  useNotice("whatsapp", "updated", reloadChats);
+  useNotice("whatsapp", "client", reloadChats);
+  return useSyncExternalStore(chats.subscribe, chats.get);
 }
 
-/** A chat's messages, newest last, with a way to fetch older ones. */
-export function useMessages(chat: string) {
-  const [messages, setMessages] = useState<Message[]>();
-  const [more, setMore] = useState(true);
-  const reload = useCallback(() => {
-    void call<Message[]>("whatsapp", "messages", { chat }).then((newest) => {
-      setMessages((shown) => {
-        const first = newest[0];
-        if (!shown || !first) return newest;
-        // Older pages fetched before stay in front of the newest one.
-        const at = shown.findIndex(({ id }) => id === first.id);
-        const fresh = new Set(newest.map(({ id }) => id));
-        const before = at >= 0 ? shown.slice(0, at) : shown.filter((message) => message.at <= first.at && !fresh.has(message.id));
-        return [...before, ...newest];
-      });
-    }, () => {});
-  }, [chat]);
-  useEffect(() => {
-    setMessages(undefined);
-    setMore(true);
-    reload();
-  }, [reload]);
-  useUpdated((updated) => (updated.all || updated.chats.includes(chat)) && reload());
-  const loadOlder = useCallback(async () => {
-    const first = messages?.[0];
-    if (!first || !more) return;
-    const page = await call<Message[]>("whatsapp", "messages", { chat, before: first.id });
-    if (page.length === 0) return setMore(false);
-    setMessages((shown) => [...page, ...(shown ?? [])]);
-  }, [chat, messages, more]);
-  return { messages, loadOlder, more };
-}
-
-/** Who is typing in a chat now, as WhatsApp says. */
-export function useTyping(chat: string): "typing" | "recording" | null {
-  const [typing, setTyping] = useState<"typing" | "recording" | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useNotice<{ chat: string; state: string }>("whatsapp", "typing", (said) => {
-    if (said.chat !== chat) return;
-    clearTimeout(timer.current);
-    if (said.state === "typing" || said.state === "recording") {
-      setTyping(said.state);
-      // WhatsApp says it again every few seconds while it goes on.
-      timer.current = setTimeout(() => setTyping(null), 6_000);
-    } else setTyping(null);
-  });
-  useEffect(() => () => clearTimeout(timer.current), []);
-  useEffect(() => setTyping(null), [chat]);
-  return typing;
+/** The chat and the message in it that the page should open. */
+interface Wanted {
+  chat: string;
+  message?: string;
 }
 
 /** The chat the page should open, as asked from elsewhere: the home tile, or a notification. */
-const wanted = store<string | null>(null);
+const wanted = store<Wanted | null>(null);
 
-export function wantChat(chat: string) {
-  wanted.set(chat);
+export function wantChat(chat: string, message?: string) {
+  wanted.set({ chat, message });
 }
 
-export function useWantedChat(): [string | null, () => void] {
-  return [useSyncExternalStore(wanted.subscribe, wanted.get), () => wanted.set(null)];
+export function useWantedChat(): [Wanted | null, () => void] {
+  return [useSyncExternalStore(wanted.subscribe, wanted.get), nothingWanted];
 }
+
+const nothingWanted = () => wanted.set(null);
 
 /** Each picture's version, which changes when WhatsApp says it changed. */
 const versions = store<Record<string, number>>({});
@@ -213,36 +227,9 @@ export function usePictureVersions() {
 
 export const pictureOf = (id: string, version = 0) => media.url("whatsapp", "picture", { id, v: version });
 
-export const fileOf = (chat: string, id: string) => media.url("whatsapp", "file", { chat, id });
-
-/** What a message carries, in words. */
-export function carried(kind: Media["kind"] | null | undefined, name?: string | null): string {
-  switch (kind) {
-    case "image":
-      return "Photo";
-    case "video":
-      return "Video";
-    case "gif":
-      return "GIF";
-    case "voice":
-      return "Voice message";
-    case "audio":
-      return "Audio";
-    case "sticker":
-      return "Sticker";
-    case "location":
-      return "Location";
-    case "contact":
-      return "Contact";
-    case "poll":
-      return "Poll";
-    case "document":
-      return name || "Document";
-    default:
-      return "";
-  }
-}
+/** Where a message's file is served from, once it was fetched. A better copy of a picture is another file. */
+export const fileOf = (chat: string, { id, media: carries }: Message) => media.url("whatsapp", "file", { chat, id, better: carries?.better });
 
 export const NOT_AFFILIATED = "Orither is not affiliated with WhatsApp.";
 export const RISK =
-  "WhatsApp's terms name unofficial apps among the things that can get an account banned, and Orither's own client is one. Choosing it is at your own risk.";
+  "This is not WhatsApp's own program. WhatsApp's terms name unofficial apps among the things that can get an account banned, and using Orither's own client is at your own risk.";

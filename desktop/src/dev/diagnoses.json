@@ -1,0 +1,12 @@
+[
+  {"reason": "fine", "ok": true, "title": "Nothing is in the way", "advice": null},
+  {"reason": "kept_apart", "ok": true, "title": "This network keeps the two devices apart.", "advice": "Orither goes over the internet instead, which is slower. The router or a firewall does that, and most guest Wi-Fis do."},
+  {"reason": "indirect", "ok": true, "title": "The connection takes a longer way.", "advice": "The network lets no direct one through. It works, only slower."},
+  {"reason": "no_network", "ok": false, "title": "This computer is on no network.", "advice": "Connect it to a network, or plug the phone in with a USB cable."},
+  {"reason": "no_internet", "ok": false, "title": "This network has no internet.", "advice": "The phone still connects if it is on the same Wi-Fi, or plugged in with a USB cable."},
+  {"reason": "no_servers", "ok": false, "title": "Orither’s servers do not answer.", "advice": "This network may block them. The phone still connects if it is on the same Wi-Fi, or plugged in with a USB cable."},
+  {"reason": "versions", "ok": false, "title": "The two versions of Orither cannot talk to each other.", "advice": "Update Orither on both devices."},
+  {"reason": "no_answer", "ok": false, "title": "The phone does not answer.", "advice": "It may be off, asleep or offline. Unlock it, and see that it has Wi-Fi or mobile data. If you removed Orither from it, plug it in with a USB cable and set it up again."},
+  {"reason": "not_known", "ok": false, "title": "Orither cannot tell what is in the way.", "advice": "Unlock the phone, and check the network on both devices, or plug the phone in with a USB cable."},
+  {"reason": "removed", "ok": false, "title": "Orither is not on this phone any more.", "advice": "Set the phone up again to put it back. What you chose for this phone here stays."}
+]

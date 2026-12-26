@@ -1,0 +1,154 @@
+/* Where something would go that is held over the window. */
+.drop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  animation: fade var(--fast) var(--ease-out);
+}
+
+.drop-frame {
+  position: absolute;
+  border-radius: var(--r-row);
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent-ink);
+  outline-offset: -2px;
+}
+
+.drop p {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: calc(100% - 48px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  translate: -50% 0;
+}
+
+.drop p > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drop p > svg {
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.drop[data-not="true"] .drop-frame {
+  background: none;
+  outline-color: var(--line);
+}
+
+.drop[data-not="true"] p > svg {
+  color: inherit;
+}
+
+/* It is said where these are, and lies under them. */
+.toasts {
+  transition: opacity var(--fast) var(--ease-out);
+}
+
+:root:is([data-carrying], :has(.drop)) :is(.toasts, .toasts *, .selection-bar) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* What the pointer holds. */
+.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 61;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: 320px;
+  padding: 6px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+  animation: fade var(--fast) var(--ease-out);
+}
+
+.ghost-picture {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--hover);
+}
+
+.ghost-picture img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.ghost-picture b {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: var(--t-small);
+  line-height: 20px;
+  text-align: center;
+}
+
+.ghost-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-right: 6px;
+  font-size: var(--t-small);
+}
+
+.ghost-words > strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ghost-words > span {
+  color: var(--text-dim);
+}
+
+.ghost-words > i {
+  overflow: hidden;
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--hover);
+}
+
+.ghost-words > i > i {
+  display: block;
+  height: 100%;
+  background: var(--accent-ink);
+  transform-origin: left;
+}
+
+/* Everything else waits while something is held. */
+:root[data-carrying],
+:root[data-carrying] * {
+  cursor: grabbing;
+  user-select: none;
+}

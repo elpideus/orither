@@ -1,493 +1,453 @@
-.shell {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+.window {
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
 
-.top {
+.shell {
   display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 14px 20px 10px 18px;
-}
-
-.stage {
-  position: relative;
-  display: grid;
+  flex: 1;
+  gap: var(--gap);
   min-height: 0;
-  padding: 4px 20px 20px;
+  padding: var(--gap);
 }
 
-.page {
-  grid-area: 1 / 1;
+/* As wide as its names, or as its icons. What is in it is laid out for the names in both, and shows as far
+   as its edge is (`SidebarShape.tsx`), so that nothing changes places when it opens and closes. */
+.sidebar {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 224px;
+}
+
+.sidebar[data-rail="true"] {
+  width: 51px;
+  /* Room for the bump beside the page shown. */
+  margin-right: calc(17px - var(--gap));
+}
+
+.sidebar-in {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+  width: 224px;
+  height: 100%;
+  padding: 7px;
 }
 
-/* The orrery */
-
-.orrery {
-  position: relative;
-  flex: none;
-}
-
-.orrery svg {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-}
-
-.orrery-ring {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 1;
-  transition: stroke 300ms var(--ease-out);
-}
-
-.orrery-ring[data-used="true"] {
-  stroke: var(--line-strong);
-}
-
-.orrery-computer {
-  fill: color-mix(in oklab, var(--text-dim) 70%, transparent);
-}
-
-.satellite {
+:is(.sidebar-under, .sidebar-over) {
   position: absolute;
   top: 0;
   left: 0;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--accent);
-  border-radius: 50%;
-  background: var(--bg);
-  color: var(--accent-ink);
-  font-weight: 600;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  will-change: transform;
-  transition:
-    background-color 200ms var(--ease-out),
-    color 200ms var(--ease-out),
-    border-color 200ms var(--ease-out),
-    opacity 200ms var(--ease-out);
-}
-
-.satellite[data-focused="true"] {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.satellite[data-online="false"] {
-  border-color: var(--line-strong);
-  color: var(--text-dim);
-}
-
-.satellite[data-online="false"][data-focused="true"] {
-  background: var(--inset);
-}
-
-/* A hit area larger than the satellite, as it is small to keep the rings legible. */
-.satellite::before {
-  content: "";
-  position: absolute;
-  inset: -8px;
-  border-radius: 50%;
-}
-
-/* A ringing phone sends a ripple out from its satellite. */
-.satellite[data-ringing="true"]::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border: 2px solid var(--accent);
-  border-radius: 50%;
-  animation: ripple 1.4s var(--ease-out) infinite;
+  overflow: visible;
   pointer-events: none;
 }
 
-@keyframes ripple {
-  from {
-    transform: scale(1);
-    opacity: 0.8;
-  }
-  to {
-    transform: scale(2.4);
-    opacity: 0;
-  }
+.sidebar-under {
+  z-index: -1;
 }
 
-.satellite-tip {
-  top: calc(100% + 8px);
-  left: 50%;
-  translate: -50% 0;
-  color: var(--text);
-  font-weight: 500;
+.sidebar-under > path {
+  fill: var(--surface);
+  stroke: var(--line);
 }
 
-/* Before the first phone: a faint satellite going round the inner orbit. */
-.orrery-waiting {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  border: 2px solid color-mix(in oklab, var(--accent) 60%, transparent);
-  border-radius: 50%;
-  translate: -50% -50%;
-  animation: circle 9s linear infinite;
+.sidebar-under > rect {
+  fill: var(--hover);
 }
 
-@keyframes circle {
-  from {
-    transform: rotate(0turn) translateX(var(--reach)) rotate(0turn);
-  }
-  to {
-    transform: rotate(1turn) translateX(var(--reach)) rotate(-1turn);
-  }
+.sidebar-over > g {
+  color: var(--accent-contrast);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .satellite[data-ringing="true"]::after {
-    animation: none;
-    transform: scale(1.5);
-    opacity: 0.6;
-  }
-  .orrery-waiting {
-    animation: none;
-    transform: rotate(-40deg) translateX(var(--reach)) rotate(40deg);
-  }
+.sidebar-over > g > rect {
+  fill: var(--accent-ink);
+  transition: fill var(--large) var(--ease-out);
 }
 
-/* The phone in focus */
+.sidebar[data-rail="true"] > .sidebar-over > g > rect {
+  fill: var(--accent);
+}
 
-.identity {
+/* What can be pressed in the sidebar. Its hover is as wide as the row, or as the icon where there are no names. */
+.side-item {
+  position: relative;
+  isolation: isolate;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex: none;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+
+.side-item::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: var(--r-row);
+  clip-path: inset(0 round var(--r-row));
+  transition:
+    background-color var(--fast) var(--ease-out),
+    border-color var(--fast) var(--ease-out);
+}
+
+.side-item:hover::before,
+.side-item[aria-expanded="true"]::before {
+  background: var(--hover);
+}
+
+.sidebar[data-rail="true"] .side-item::before {
+  right: calc(100% - 37px);
+}
+
+.sidebar[data-rail="true"] .nav-item[aria-current="page"]::before {
+  background: none;
+}
+
+.side-item:focus-visible {
+  outline: none;
+}
+
+.side-item:focus-visible::before {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: -2px;
+}
+
+/* The ring goes around the disc, not where the icon was. */
+.sidebar[data-rail="true"] .nav-item[aria-current="page"]:focus-visible::before {
+  border-radius: 50%;
+  clip-path: none;
+  outline-offset: 1px;
+  transform: translateX(16.5px);
+}
+
+.nav-icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.nav-icon > .lucide {
+  color: var(--text-dim);
+  transition:
+    transform var(--fast) var(--ease-out),
+    color var(--fast) var(--ease-out);
+}
+
+.side-item:hover > .nav-icon > .lucide,
+.nav-item[aria-current="page"] > .nav-icon > .lucide {
+  color: var(--text);
+}
+
+.side-item:active > .nav-icon > .lucide {
+  transform: scale(0.88);
+}
+
+.phone-button {
+  gap: 10px;
+  min-height: 3rem;
+  padding: 6px 8px 6px 4.5px;
+}
+
+.phone-words {
+  flex: 1;
   min-width: 0;
 }
 
-.identity-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  max-width: 100%;
-  margin-left: -8px;
-  padding: 2px 8px;
-  border-radius: 8px;
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  transition: background-color var(--fast) ease;
+.phone-words strong {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.identity-name > span {
+.phone-facts {
+  display: flex;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: var(--t-meta);
+  white-space: nowrap;
+}
+
+.phone-facts > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-battery {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.phone-battery[data-low="true"] {
+  color: var(--danger);
+}
+
+.menu:has(> .phone-item) {
+  min-width: 248px;
+}
+
+.menu-item.phone-item {
+  /* What a picture's dot is cut out of. */
+  --under: var(--raised);
+  min-height: 2.75rem;
+}
+
+.phone-item small {
+  display: block;
+  color: var(--text-dim);
+  font-size: var(--t-meta);
+}
+
+.nav-search,
+.nav-item {
+  gap: 11px;
+  min-height: 2.25rem;
+  padding: 0 10px;
+}
+
+/* Drawn as the field it opens. */
+.nav-search {
+  min-height: var(--control);
+  margin: 6px 0 8px;
+  padding: 0 6px 0 10.5px;
+  color: var(--text-dim);
+}
+
+.nav-search::before {
+  border: 1px solid var(--line);
+  border-bottom-color: var(--edge);
+  background: var(--surface-2);
+}
+
+.nav-search[data-quiet="true"]:not(:hover)::before {
+  border-bottom-color: var(--line);
+  background: transparent;
+}
+
+.sidebar[data-rail="true"] .nav-search:not(:hover)::before {
+  border-color: transparent;
+  background: transparent;
+}
+
+.nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.nav-label {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.identity-chevron {
-  color: var(--text-dim);
-  transition: transform 200ms var(--ease-out);
-}
-
-.identity-name[aria-expanded="true"] .identity-chevron {
-  transform: rotate(180deg);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .identity-name:hover {
-    background: var(--hover);
-  }
-}
-
-.identity-facts {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-
-.identity-fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.identity-fact[data-low="true"] {
-  color: var(--danger);
-}
-
-.identity-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-dim);
-}
-
-.identity-dot[data-online="true"] {
-  background: var(--positive);
-}
-
-.identity-others {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin-top: 4px;
-  font-size: 12px;
-}
-
-.identity-others button {
-  padding: 1px 0;
-  border-bottom: 1px solid transparent;
-  transition: border-color var(--fast) ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .identity-others button:hover {
-    border-bottom-color: var(--line-strong);
-  }
-}
-
-/* Tabs */
-
-.tabs {
-  display: flex;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 10px;
-  color: var(--text-dim);
+.nav-item[aria-current="page"] {
   font-weight: 500;
-  transition: color var(--fast) ease;
 }
 
-.tab > :not(.tab-mark) {
-  position: relative;
+.sidebar-in :is(.nav-label, .nav-count, .keys, .phone-words, .phone-button > .lucide) {
+  transition: opacity var(--pop) var(--ease-out);
 }
 
-.tab-mark {
+.sidebar[data-rail="true"] > .sidebar-in :is(.nav-label, .nav-count, .keys, .phone-words, .phone-button > .lucide) {
+  opacity: 0;
+  transition-duration: var(--leave);
+}
+
+.nav-count {
+  color: var(--text-dim);
+  font-size: var(--t-meta);
+}
+
+/* No room for the number: a dot on the icon says there is one. */
+.nav-item:has(> .nav-count) > .nav-icon::after {
+  content: "";
   position: absolute;
-  inset: 0;
-  border-radius: 10px;
-  background: var(--inset);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--text) 6%, transparent);
+  top: -4px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent-ink);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--pop) var(--ease-out),
+    transform var(--pop) var(--ease-out);
 }
 
-.tab[aria-current="page"] {
-  color: var(--text);
+.sidebar[data-rail="true"] .nav-item:has(> .nav-count) > .nav-icon::after {
+  opacity: 1;
+  transform: none;
 }
 
-.tab[aria-current="page"] .lucide {
-  color: var(--accent-ink);
+.sidebar-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 4px;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .tab:hover {
-    color: var(--text);
-  }
+.nav-fold {
+  color: var(--text-dim);
 }
 
-@media (max-width: 1180px) {
-  .tab:not([aria-current="page"]) .tab-label {
-    display: none;
-  }
-  .tab:not([aria-current="page"]) {
-    padding: 0 10px;
-  }
+/* The bump at Settings needs an edge under it too. */
+.sidebar-foot:not(:has(> .nav-fold)) {
+  padding-bottom: 24px;
 }
 
-/* Popovers */
+/* The name of an icon, beside the sidebar */
 
-.popover {
-  position: fixed;
-  z-index: 40;
-  min-width: 260px;
-  max-height: calc(100vh - 24px);
-  overflow-y: auto;
-  border-radius: var(--r-card);
+.side-tip {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 20px);
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--leave) var(--ease-out);
+}
+
+.side-tip > span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: max-content;
+  min-height: 1.875rem;
+  padding: 4px 10px;
+  border-radius: var(--r-row);
   background: var(--raised);
   box-shadow: var(--shadow-float);
+  font-size: var(--t-small);
+  transform: translateY(-50%);
 }
 
-/* A phone's mark wherever something is tagged with it */
+.side-tip[data-on="true"] {
+  opacity: 1;
+}
 
-.phone-mark {
-  display: inline-grid;
-  place-items: center;
+.side-tip[data-on="true"][data-glides="true"] {
+  transition:
+    opacity var(--fast) var(--ease-out),
+    transform var(--fast) var(--ease-out);
+}
+
+/* The page, on the window itself */
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stage > :first-child {
+  flex: 1;
+  min-height: 0;
+}
+
+.stage-foot {
+  position: relative;
+  z-index: 20;
   flex: none;
-  border: 1.5px solid var(--accent);
-  border-radius: 50%;
-  color: var(--accent-ink);
-  font-weight: 600;
-  line-height: 1;
 }
 
-.phone-mark[data-focused="true"] {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.phone-mark[data-online="false"] {
-  border-color: var(--line-strong);
-  color: var(--text-dim);
-}
-
-/* Toasts */
+/* What just happened */
 
 .toasts {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  z-index: 50;
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(440px, calc(100vw - 40px));
-  translate: -50% 0;
+  align-items: center;
+  padding: 0 16px calc(var(--foot, 0px) + 16px);
   pointer-events: none;
 }
 
+.toasts:empty {
+  display: none;
+}
+
+/* WhatsApp Web is drawn over the page, so here toasts take room of their own under it. */
+.stage:has(.whatsapp-web) .toasts {
+  position: static;
+  padding: 8px 16px 16px;
+}
+
 .toast {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto auto;
-  gap: 12px;
+  display: flex;
   align-items: center;
-  padding: 10px 8px 10px 10px;
+  gap: 12px;
+  width: min(440px, 100%);
+  min-height: 3rem;
+  padding: 8px 8px 8px 16px;
   border-radius: var(--r-card);
   background: var(--raised);
   box-shadow: var(--shadow-float);
   pointer-events: auto;
 }
 
-.toast-glyph {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+.toast > .lucide {
+  color: var(--text-dim);
 }
 
-.toast[data-tone="problem"] .toast-glyph {
-  background: var(--danger-soft);
+.toast[data-tone="problem"] > .lucide {
   color: var(--danger);
 }
 
 .toast-words {
+  flex: 1;
   min-width: 0;
 }
 
 .toast-words strong {
   display: block;
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 .toast-words p {
   color: var(--text-dim);
-  font-size: 13px;
-  text-wrap: pretty;
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
 }
 
-.toast-progress {
-  height: 4px;
-  margin-top: 8px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--line);
-}
-
-.toast-progress span {
+progress {
   display: block;
-  height: 100%;
-  border-radius: inherit;
+  width: 100%;
+  height: 4px;
+  margin: 7px 0 3px;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  background: var(--press);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--press);
+}
+
+progress::-webkit-progress-value {
+  border-radius: 2px;
   background: var(--accent);
-  transform-origin: left;
-}
-
-.swap {
-  display: inline-grid;
-}
-
-.swap > * {
-  grid-area: 1 / 1;
-  display: grid;
-}
-
-/* The phone popover */
-
-.phone-popover {
-  width: 400px;
-}
-
-.sheet {
-  display: flex;
-  flex-direction: column;
-  padding: 6px;
-}
-
-.sheet-head {
-  padding: 12px 12px 10px;
-}
-
-.sheet-head strong {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.sheet-head p {
-  font-size: 13px;
-}
-
-.sheet-section {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 0;
-  border-top: 1px solid var(--line);
-}
-
-.sheet-section h3 {
-  padding: 8px 14px 2px;
-  color: var(--text-dim);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.sheet-section > .dim {
-  padding: 8px 12px;
-}
-
-.sheet .option {
-  padding: 10px 10px 10px 12px;
-}
-
-.sheet-wide {
-  margin: 4px 8px 6px;
-}
-
-.sheet-problem {
-  padding: 2px 12px 8px;
-  color: var(--danger);
-  font-size: 13px;
+  transition: width 200ms linear;
 }

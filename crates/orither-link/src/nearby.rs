@@ -93,8 +93,8 @@ pub(crate) struct Nearby {
     kind: Kind,
     addrs: Watchable<Vec<CustomAddr>>,
     links: Links,
-    arriving: mpsc::Sender<Packet>,
-    inbox: Mutex<Option<mpsc::Receiver<Packet>>>,
+    /// Where packets go that come in: to the endpoint that was bound last.
+    arriving: Arc<Mutex<mpsc::Sender<Packet>>>,
 }
 
 impl std::fmt::Debug for Packet {
@@ -105,18 +105,27 @@ impl std::fmt::Debug for Packet {
 
 impl Nearby {
     pub(crate) fn new(me: &PeerId, kind: Kind) -> Self {
-        let (arriving, inbox) = mpsc::channel(kind.queue());
         Self {
             kind,
             addrs: Watchable::new(vec![address(kind, me)]),
             links: Links::default(),
-            arriving,
-            inbox: Mutex::new(Some(inbox)),
+            arriving: Arc::new(Mutex::new(mpsc::channel(1).0)),
         }
     }
 
     pub(crate) fn has_link(&self, peer: &PeerId) -> bool {
         self.links.lock().unwrap().contains_key(&address(self.kind, peer))
+    }
+
+    /// Everyone with a stream to here, linked with this device or not.
+    pub(crate) fn linked(&self) -> Vec<PeerId> {
+        let links = self.links.lock().unwrap();
+        links.keys().filter_map(|addr| EndpointId::from_bytes(addr.data().try_into().ok()?).ok()).collect()
+    }
+
+    /// Ends the stream to `peer`, if there is one.
+    pub(crate) fn detach(&self, peer: &PeerId) {
+        self.links.lock().unwrap().remove(&address(self.kind, peer));
     }
 
     pub(crate) fn address(&self, peer: &PeerId) -> CustomAddr {
@@ -128,7 +137,9 @@ impl Nearby {
         let addr = address(self.kind, peer);
         let kind = self.kind;
         let (queue, mut outgoing) = mpsc::channel::<Vec<u8>>(kind.queue());
-        self.links.lock().unwrap().insert(addr.clone(), queue.clone());
+        // Weak, so that taking the link off the list ends its queue, and with it the stream.
+        let this = queue.downgrade();
+        self.links.lock().unwrap().insert(addr.clone(), queue);
 
         let (links, arriving) = (self.links.clone(), self.arriving.clone());
         let (reader, writer) = split(stream);
@@ -152,7 +163,7 @@ impl Nearby {
                 loop {
                     let mut data = vec![0; usize::from(reader.read_u16().await?)];
                     reader.read_exact(&mut data).await?;
-                    let _ = arriving.try_send(Packet { from: from.clone(), data });
+                    let _ = arriving.lock().unwrap().try_send(Packet { from: from.clone(), data });
                 }
                 #[allow(unreachable_code)]
                 io::Result::Ok(())
@@ -161,7 +172,7 @@ impl Nearby {
             tracing::info!("{kind:?} link ended: {ended:?}");
 
             let mut links = links.lock().unwrap();
-            if links.get(&addr).is_some_and(|current| current.same_channel(&queue)) {
+            if links.get(&addr).is_some_and(|current| this.upgrade().is_some_and(|this| current.same_channel(&this))) {
                 links.remove(&addr);
             }
         });
@@ -169,9 +180,10 @@ impl Nearby {
 }
 
 impl CustomTransport for Nearby {
+    /// Streams outlive the endpoint they carry packets for: another one takes them over.
     fn bind(&self) -> io::Result<Box<dyn CustomEndpoint>> {
-        let inbox = self.inbox.lock().unwrap().take();
-        let inbox = inbox.ok_or_else(|| io::Error::new(ErrorKind::AddrInUse, "already bound"))?;
+        let (arriving, inbox) = mpsc::channel(self.kind.queue());
+        *self.arriving.lock().unwrap() = arriving;
         Ok(Box::new(Bound { kind: self.kind, addrs: self.addrs.clone(), links: self.links.clone(), inbox }))
     }
 }
@@ -206,9 +218,11 @@ impl CustomEndpoint for Bound {
         }
         let count = packets.len();
         for (index, packet) in packets.into_iter().enumerate() {
-            buffers[index][..packet.data.len()].copy_from_slice(&packet.data);
-            metas[index].len = packet.data.len();
-            metas[index].stride = packet.data.len();
+            // What is too large to be one of our packets arrives cut short, and QUIC drops it.
+            let size = packet.data.len().min(buffers[index].len());
+            buffers[index][..size].copy_from_slice(&packet.data[..size]);
+            metas[index].len = size;
+            metas[index].stride = size;
             infos[index] = RecvInfo::new(packet.from, None);
         }
         Poll::Ready(Ok(count))

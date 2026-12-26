@@ -4,6 +4,7 @@ import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import dev.orither.R
 import dev.orither.engine.EngineClient
@@ -42,7 +43,8 @@ internal class Nearby(private val context: Context, private val engine: EngineCl
         R.string.access_nearby,
         R.string.access_nearby_about,
         R.drawable.ic_bluetooth,
-        listOf(Manifest.permission.BLUETOOTH_CONNECT),
+        // Before Android 12, Bluetooth asks nothing of the person.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) listOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyList(),
     )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val memory = context.getSharedPreferences(id, Context.MODE_PRIVATE)

@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -104,6 +103,7 @@ private class Engine(private val secret: ByteArray) {
         WORK_DIR.mkdirs()
         LOG.delete()
         debugging = Debugging.read()
+        shell.onSuccess { context -> thread(isDaemon = true) { endWithTheApp(context) } }
         ServerSocket(Protocol.PORT, 16, InetAddress.getLoopbackAddress()).use { server ->
             while (true) {
                 // Running out of descriptors or threads costs one connection, never the engine.
@@ -128,6 +128,14 @@ private class Engine(private val secret: ByteArray) {
         }
     }
 
+    /** Whoever removes the app wants all of it gone: this process, and what it keeps on the phone. */
+    private fun endWithTheApp(context: ShellContext) {
+        untilRemoved({ context.hasApp(PACKAGE) }) { Thread.sleep(LOOK_EVERY_MS) }
+        captures.values.forEach { it.process.destroy() }
+        WORK_DIR.deleteRecursively()
+        Runtime.getRuntime().exit(0)
+    }
+
     private fun handle(client: Socket) {
         client.tcpNoDelay = true
         client.soTimeout = HELLO_WITHIN_MS
@@ -145,6 +153,7 @@ private class Engine(private val secret: ByteArray) {
             when (val op = request.getString("op")) {
                 "hello" -> reply.put("version", Protocol.VERSION)
                 "debugging" -> reply.put("debugging", debugging.toJson())
+                "network" -> Debugging.allowsHere()?.let { reply.put("allowed", it) }
                 "watch" -> {
                     // The app holds this open, and learns of the engine's death the moment the
                     // phone closes it, with no polling.
@@ -167,7 +176,7 @@ private class Engine(private val secret: ByteArray) {
                 "threads" -> reply.put("threads", texts.getOrThrow().threads())
                 "texts" -> reply.put("texts", texts.getOrThrow().messages(request.getInt("thread"), request.optInt("limit", TEXTS_SHOWN)))
                 "newest-text" -> reply.put("id", texts.getOrThrow().newest())
-                "texts-since" -> reply.put("texts", texts.getOrThrow().since(request.getLong("after")))
+                "texts-since" -> reply.put("since", texts.getOrThrow().since(request.getLong("after")))
                 "clipboard" -> {
                     val watch = clipboard.getOrThrow()
                     Protocol.write(output, reply)
@@ -182,13 +191,13 @@ private class Engine(private val secret: ByteArray) {
                     content.inputStream.use { copy(it, output) }
                     return
                 }
-                "capture" -> reply.put(
-                    "session",
-                    capture(request.getString("apk"), request.getJSONArray("options"), request.getInt("channels")),
-                )
-                "stop" -> captures[request.getString("session")]?.process?.destroy()
+                "capture" -> {
+                    capture(client, request) { Protocol.write(output, reply) }
+                    return
+                }
                 "foreground" -> tasks.getOrThrow().front()?.let { reply.put("front", it) }
                 "move" -> move(request.getString("session"), request.getInt("task"))
+                "shows" -> reply.put("shows", tasks.getOrThrow().isOn(display(request.getString("session")), request.getString("package")))
                 "collapse" -> run(listOf("cmd", "statusbar", "collapse"))
                 "touch" -> touch(reply)
                 "callaudio" -> {
@@ -289,11 +298,16 @@ private class Engine(private val secret: ByteArray) {
         return settings.inputStream.bufferedReader().use { it.readText().trim() }
     }
 
-    /** Starts scrcpy and connects to its [count] channels in the order it accepts them. */
-    private fun capture(apk: String, options: JSONArray, count: Int): String {
-        val id = "%08x".format(Random.nextInt(Int.MAX_VALUE))
+    /**
+     * Runs scrcpy for as long as the app holds [client], and returns once it is gone: whatever becomes
+     * of the app, or of what it wanted this for, nothing goes on capturing for nobody. It connects to
+     * scrcpy's channels in the order scrcpy accepts them, and then says that it has [begun].
+     */
+    private fun capture(client: Socket, request: JSONObject, begun: () -> Unit) {
+        val id = request.getString("session")
+        val options = request.getJSONArray("options")
         val jar = File(WORK_DIR, "$id.jar")
-        ZipFile(apk).use { zip ->
+        ZipFile(request.getString("apk")).use { zip ->
             val entry = zip.getEntry("assets/${Protocol.SCRCPY_ASSET}")
             zip.getInputStream(entry).use { input -> jar.outputStream().use(input::copyTo) }
         }
@@ -304,17 +318,25 @@ private class Engine(private val secret: ByteArray) {
             .redirectErrorStream(true)
             .start()
         val display = CompletableFuture<Int>()
+        val channels = ConcurrentHashMap<Int, LocalSocket>()
+        thread(isDaemon = true) { runCatching { follow(process.inputStream, display) } }
         thread(isDaemon = true) {
-            runCatching { follow(process.inputStream, display) }
+            runCatching { while (client.getInputStream().read() >= 0) { /* the app sends nothing */ } }
+            process.destroy()
+        }
+        try {
+            repeat(request.getInt("channels")) { index -> channels[index] = connect("scrcpy_$id", process) }
+            captures[id] = Capture(process, channels, display)
+            begun()
+            process.waitFor()
+        } finally {
+            process.destroy()
             process.waitFor()
             display.completeExceptionally(IllegalStateException("the capture ended without a display"))
-            captures.remove(id)?.channels?.values?.forEach { runCatching { it.close() } }
+            captures.remove(id)
+            channels.values.forEach { runCatching { it.close() } }
             jar.delete()
         }
-        val channels = ConcurrentHashMap<Int, LocalSocket>()
-        repeat(count) { index -> channels[index] = connect("scrcpy_$id") }
-        captures[id] = Capture(process, channels, display)
-        return id
     }
 
     /**
@@ -360,8 +382,9 @@ private class Engine(private val secret: ByteArray) {
             .getOrElse { error("the capture made no display for the app") }
     }
 
-    private fun connect(name: String): LocalSocket {
+    private fun connect(name: String, process: Process): LocalSocket {
         repeat(CONNECT_ATTEMPTS) {
+            check(process.isAlive) { "the capture ended as it started" }
             val socket = LocalSocket()
             try {
                 socket.connect(LocalSocketAddress(name, LocalSocketAddress.Namespace.ABSTRACT))

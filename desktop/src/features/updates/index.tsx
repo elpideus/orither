@@ -1,12 +1,11 @@
-import { ArrowUpCircle, CircleCheck, Download, ExternalLink, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
-import { motion } from "motion/react";
+import { ArrowUpCircle, RotateCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { Feature } from "../../core/feature";
 import { announce, dismiss } from "../../core/island";
 import { call, useNotice } from "../../core/link";
-import { spring } from "../../core/motion";
-import { Button, Toggle, bytes, when } from "../../ui/kit";
+import { Button, Group, Option, Toggle, when } from "../../ui/kit";
+import { Setting } from "../settings/Setting";
 import "./updates.css";
 
 const ID = "updates";
@@ -70,7 +69,7 @@ function headline(status: UpdateStatus): string {
     case "checking":
       return "Checking for a new version…";
     case "current":
-      return status.checked ? `Up to date, checked at ${when(status.checked)}.` : "Up to date.";
+      return status.checked ? `Up to date. Checked ${when(status.checked)}.` : "Up to date.";
     case "available":
       return status.manual ? `Orither ${version} is out.` : `Orither ${version} is available.`;
     case "downloading": {
@@ -92,7 +91,7 @@ function Notes({ notes }: { notes: string }) {
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("#") && !line.startsWith("**Full"));
   return (
-    <ul className="update-notes">
+    <ul className="update-notes selectable">
       {lines.map((line, index) => (
         <li key={index}>{line.replace(/^[-*]\s+/, "").replace(/\*\*/g, "")}</li>
       ))}
@@ -100,96 +99,71 @@ function Notes({ notes }: { notes: string }) {
   );
 }
 
-function Action({ status }: { status: UpdateStatus }) {
-  const { phase, manual } = status;
+function Action({ status: { phase, manual } }: { status: UpdateStatus }) {
   if (phase === "ready")
     return (
       <Button kind="primary" onClick={() => void updates.install()}>
-        <RotateCcw size={15} />
         Restart to update
       </Button>
     );
-  if (phase === "available" && manual)
-    return (
-      <Button onClick={() => void updates.open()}>
-        <ExternalLink size={15} />
-        Get it on GitHub
-      </Button>
-    );
   if (phase === "available")
-    return (
+    return manual ? (
+      <Button onClick={() => void updates.open()}>Get it on GitHub</Button>
+    ) : (
       <Button kind="primary" onClick={() => void updates.download()}>
-        <Download size={15} />
         Download
       </Button>
     );
-  const busy = phase === "checking" || phase === "downloading" || phase === "installing";
   return (
-    <Button onClick={() => void updates.check()} disabled={busy}>
-      <RefreshCw size={15} className={phase === "checking" ? "update-spin" : undefined} />
+    <Button onClick={() => void updates.check()} disabled={phase === "checking" || phase === "downloading" || phase === "installing"}>
       Check now
     </Button>
   );
 }
 
-/** The Updates section of Settings. */
-export function UpdatesPane() {
+/** Orither's own version, what a new one brings, and whether it comes by itself. */
+export function UpdateSettings() {
   const status = useUpdates();
   if (!status) return null;
-  const { phase, release, progress } = status;
-  const Icon = phase === "failed" ? TriangleAlert : phase === "current" ? CircleCheck : ArrowUpCircle;
-  const showRelease = release && (phase === "available" || phase === "downloading" || phase === "ready" || phase === "installing");
+  const { phase, release, progress, error } = status;
+  const fresh = release && ["available", "downloading", "ready", "installing"].includes(phase);
+  const problem = phase === "failed" || (phase === "ready" && error);
   return (
-    <section className="pane settings-group">
-      <div className="pane-head">
-        <h2>Updates</h2>
-      </div>
-      <div className="settings-options">
-        <div className="option update-status" data-phase={phase}>
-          <Icon size={18} />
-          <strong>Orither {status.current}</strong>
-          <p>{headline(status)}</p>
+    <>
+      <Group>
+        <Setting
+          id="update-check"
+          title={`Orither ${status.current}`}
+          detail={
+            <>
+              <span className={phase === "failed" ? "problem" : undefined}>{headline(status)}</span>
+              {phase === "downloading" && progress && <progress value={progress.total ? progress.done / progress.total : undefined} max={1} aria-label="Download" />}
+              {problem && phase === "ready" && <span className="problem"> {error}</span>}
+            </>
+          }
+        >
           <Action status={status} />
-        </div>
-        {phase === "downloading" && progress && (
-          <div className="update-progress" aria-hidden>
-            <motion.span initial={false} animate={{ scaleX: (percent(progress) ?? 0) / 100 }} transition={spring.snappy} />
-            <small className="dim num">
-              {bytes(progress.done)}
-              {progress.total ? ` of ${bytes(progress.total)}` : ""}
-            </small>
-          </div>
-        )}
-        {status.error && phase === "ready" && <p className="update-problem">{status.error}</p>}
-        {showRelease && (
-          <div className="update-release">
-            <div className="update-release-head">
-              <strong>What's new in {release.version}</strong>
-              {release.date && <span className="dim">{when(release.date)}</span>}
-              <span className="spacer" />
-              <Button kind="quiet" onClick={() => void updates.open()}>
-                Release page
-                <ExternalLink size={14} />
-              </Button>
-            </div>
-            {release.notes ? <Notes notes={release.notes} /> : <p className="dim">No notes for this release.</p>}
-          </div>
-        )}
+        </Setting>
         {status.manual ? (
-          <p className="update-manual dim">{status.manual}</p>
+          <Option title="Updates by hand" detail={status.manual} />
         ) : (
-          <div className="option">
-            <Download size={18} />
-            <strong>Download updates automatically</strong>
-            <p>
-              New versions download in the background and install when you restart Orither, or by themselves the next time it starts with
-              this computer{status.asks_password ? ". Installing asks for your password" : ""}.
-            </p>
-            <Toggle on={status.auto} label="Download updates automatically" onChange={(on) => void updates.auto(on)} />
-          </div>
+          <Setting
+            id="update-auto"
+            detail={`They install when you restart Orither, or the next time it starts with this computer${status.asks_password ? ". Installing asks for your password" : ""}.`}
+          >
+            <Toggle on={status.auto} label="Download updates by itself" onChange={(on) => void updates.auto(on)} />
+          </Setting>
         )}
-      </div>
-    </section>
+      </Group>
+      {fresh && (
+        <Group title={`New in ${release.version}`} note={release.date ? `Released ${when(release.date)}` : undefined}>
+          {release.notes ? <Notes notes={release.notes} /> : <Option title="No notes for this release" />}
+          <Option title="The whole release on GitHub">
+            <Button onClick={() => void updates.open()}>Open</Button>
+          </Option>
+        </Group>
+      )}
+    </>
   );
 }
 

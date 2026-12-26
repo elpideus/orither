@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- glib-compile-resources gtk.gresource.xml -->
+<gresources>
+  <gresource prefix='/org/shimmerproject/greybird/gtk-3.0'>
+    <file>gtk-contained.css</file>
+  </gresource>
+</gresources>

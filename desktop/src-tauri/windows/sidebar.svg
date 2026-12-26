@@ -1,0 +1,16 @@
+<!-- The picture beside the installer's first and last page. NSIS takes a bitmap, made from this:
+     rsvg-convert windows/sidebar.svg | magick - -flatten -type TrueColor BMP3:windows/sidebar.bmp -->
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262626" />
+      <stop offset="1" stop-color="#171717" />
+    </linearGradient>
+  </defs>
+  <rect width="164" height="314" fill="url(#plate)" />
+  <g transform="translate(46 113.75) scale(1.5)">
+    <circle cx="23" cy="25" r="16.5" fill="none" stroke="#3ddc84" stroke-width="7" />
+    <circle cx="38.5" cy="9.5" r="8" fill="#212121" />
+    <circle cx="38.5" cy="9.5" r="6.5" fill="#3ddc84" />
+  </g>
+</svg>

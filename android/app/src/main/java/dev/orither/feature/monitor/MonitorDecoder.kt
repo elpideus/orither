@@ -41,9 +41,13 @@ class MonitorDecoder(
     private val free = LinkedBlockingQueue<Int>()
     private var codec: MediaCodec? = null
     @Volatile private var stopped = false
+    @Volatile private var broken = false
 
-    /** Reads and decodes until the stream ends. Run it on a thread of its own. */
-    fun run() {
+    /**
+     * Reads and decodes until the stream ends or [stop]. False if this phone could not decode it, so
+     * that starting again would not help. Run it on a thread of its own.
+     */
+    fun run(): Boolean {
         Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
         try {
             val id = data.readInt()
@@ -73,9 +77,14 @@ class MonitorDecoder(
         } catch (e: IOException) {
             // The stream closed under it: stop() did, or the link went away.
             if (!stopped) Log.i(TAG, "the video stopped: ${e.message}")
+        } catch (e: RuntimeException) {
+            // MediaCodec's words for all that goes wrong, also for a surface that is no longer there.
+            Log.w(TAG, "the video cannot be decoded", e)
+            broken = true
         } finally {
             close()
         }
+        return stopped || !broken
     }
 
     private fun queue(bytes: ByteArray, pts: Long, flags: Int) {
@@ -89,16 +98,23 @@ class MonitorDecoder(
     }
 
     private fun restart(width: Int, height: Int) {
-        codec?.let { runCatching { it.stop(); it.release() } }
+        letGo()
         free.clear()
-        codec = open(width, height)
+        open(width, height)
     }
 
-    private fun open(width: Int, height: Int): MediaCodec {
+    private fun open(width: Int, height: Int) {
         val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(
             MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height),
         )
-        val codec = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val codec = try {
+            if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        } catch (e: IOException) {
+            // Not the stream's: the decoder is all that this phone has, and somebody else may hold it.
+            throw IllegalStateException(e)
+        }
+        // At once, so that it is let go of however starting it ends.
+        this.codec = codec
         val lowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
@@ -114,8 +130,10 @@ class MonitorDecoder(
 
             override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
                 Log.w(TAG, "decoder error", e)
-                // A decoder that cannot go on (its surface went away, say) ends the monitor.
-                if (!e.isTransient && !e.isRecoverable) stop()
+                // One that cannot go on, as when its surface went away, ends the reading too.
+                if (e.isTransient || e.isRecoverable) return
+                broken = true
+                runCatching { data.close() }
             }
 
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
@@ -127,7 +145,6 @@ class MonitorDecoder(
         }
         codec.start()
         Log.i(TAG, "${codec.name} at ${width}x$height, low latency ${if (lowLatency) "built in" else "asked by vendor keys"}")
-        return codec
     }
 
     private fun configure(codec: MediaCodec, width: Int, height: Int, lowLatency: Boolean, vendorKeys: Boolean) {
@@ -146,9 +163,17 @@ class MonitorDecoder(
     }
 
     private fun close() {
-        codec?.let { runCatching { it.stop(); it.release() } }
-        codec = null
+        letGo()
         callbacks.quitSafely()
+    }
+
+    private fun letGo() {
+        codec?.let {
+            // One that never started cannot stop, and holds the phone's decoder all the same.
+            runCatching { it.stop() }
+            runCatching { it.release() }
+        }
+        codec = null
     }
 
     companion object {

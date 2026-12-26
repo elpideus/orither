@@ -1,0 +1,129 @@
+/* A list with its bar over it. */
+.collected {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.collection {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  /* The bar of the selection lies over the end. */
+  padding: 0 24px 72px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+
+.collection-inner {
+  position: relative;
+  min-height: 100%;
+}
+
+.collection section {
+  position: relative;
+}
+
+.collection h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 0;
+  background: var(--bg);
+}
+
+.slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  contain: layout style;
+}
+
+.collection:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The heading that stays at the top leaves the ring whole. */
+.collection:focus-visible h2 {
+  clip-path: inset(2px 0 0);
+}
+
+.collection:is([data-quiet], :has(.slot[data-at])):focus-visible {
+  outline: none;
+}
+
+.collection:not([data-quiet]):focus-visible .slot[data-at] {
+  z-index: 1;
+  border-radius: var(--r-row);
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 1px;
+}
+
+.lasso {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  border: 1px solid var(--accent-ink);
+  border-radius: 3px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+/* What can be done with the selection. */
+.selection-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border-radius: var(--r-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  translate: -50% 0;
+  transition:
+    opacity var(--pop) var(--ease-out),
+    transform var(--pop) var(--ease-out);
+}
+
+.selection-bar > .button {
+  border-color: transparent;
+  background: none;
+}
+
+.selection-bar > .button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.selection-count {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 12px 0 4px;
+  font-size: var(--t-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@starting-style {
+  .selection-bar {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+}
+
+.selection-bar[data-leaving] {
+  opacity: 0;
+  transition-duration: var(--leave);
+}
+
+/* What just happened is said above it. */
+:root:has(.selection-bar) .toasts {
+  bottom: calc(100% + 52px);
+}

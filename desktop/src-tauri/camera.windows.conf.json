@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "camera/orither_camera.dll": "orither_camera.dll"
+    }
+  }
+}
