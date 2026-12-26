@@ -5,7 +5,7 @@ import { Cannot, Lost } from "./Cannot";
 import type { Shown } from "./kind";
 import { download, part, whyNot } from "./phone";
 import type { Stage } from "./Tools";
-import { decoded } from "./words";
+import { decoded } from "./decoded";
 
 /** As much of a file as anybody reads in a window like this. */
 const MOST = 512 * 1024;

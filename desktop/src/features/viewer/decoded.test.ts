@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { decoded } from "./words.ts";
+import { decoded } from "./decoded.ts";
 
 const buffer = (...bytes: number[]) => new Uint8Array(bytes).buffer as ArrayBuffer;
 
