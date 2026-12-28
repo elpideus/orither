@@ -261,6 +261,10 @@ jobs:
           pnpm tauri build --bundles deb,rpm,appimage --config src-tauri/adb.linux.conf.json
           --config src-tauri/sidecar.linux.conf.json --config src-tauri/x11.linux.conf.json
 
+      # Newer systems have newer libraries than the image, and their shells do not run on its older ones.
+      - name: The AppImage starts, and opens links, on newer systems
+        run: node scripts/appimage.mjs target/release/bundle/appimage
+
       - name: Both halves of xkbcommon are in the AppImage
         run: |
           cd target/release/bundle/appimage/*.AppDir/usr/lib

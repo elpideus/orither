@@ -210,7 +210,7 @@ const joins = (name = "POCO F7") => {
 
 mockWindows("main");
 // Orither's own updates: ?update=available, downloading, ready, current, failed or manual.
-const updateNotes = "## What's new\n\n- Phones on the same Wi-Fi find each other faster\n- The gallery keeps its place after a photo is opened\n- Calls ring on every linked phone at once\n\n**Full changelog**: https://github.com/elpideus/orither/compare/v0.1.0...v0.2.0";
+const updateNotes = "## What's new\n\n- Phones on the same Wi-Fi find each other faster\n- The gallery keeps its place after a photo is opened\n- Calls ring on every linked phone at once\n- **Orither has a website**, [elpideus.github.io/orither](https://elpideus.github.io/orither/), and its logo is in the `brand` folder\n\n**Full changelog**: https://github.com/elpideus/orither/compare/v0.1.0...v0.2.0";
 let update = {
   current: "0.1.0",
   phase: "current",

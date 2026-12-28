@@ -8,3 +8,14 @@
 .update-notes li::marker {
   color: var(--text-dim);
 }
+
+.update-notes a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 50%, transparent);
+  text-underline-offset: 2px;
+}
+
+.update-notes a:hover {
+  text-decoration-color: currentColor;
+}

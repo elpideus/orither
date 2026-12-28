@@ -7,6 +7,7 @@ import { call, useNotice } from "../../core/link";
 import { Button, Group, Option, Toggle, when } from "../../ui/kit";
 import { OptionBones } from "../../ui/Skeleton";
 import { Setting } from "../settings/Setting";
+import { points } from "./notes";
 import "./updates.css";
 
 const ID = "updates";
@@ -87,14 +88,21 @@ function headline(status: UpdateStatus): string {
 }
 
 function Notes({ notes }: { notes: string }) {
-  const lines = notes
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#") && !line.startsWith("**Full"));
   return (
     <ul className="update-notes selectable">
-      {lines.map((line, index) => (
-        <li key={index}>{line.replace(/^[-*]\s+/, "").replace(/\*\*/g, "")}</li>
+      {points(notes).map((point, index) => (
+        <li key={index}>
+          {point.map(({ text, address }, part) =>
+            address ? (
+              // Opens in the browser: the opener plugin takes every click on a web address.
+              <a key={part} href={address} target="_blank" rel="noreferrer" draggable={false}>
+                {text}
+              </a>
+            ) : (
+              text
+            ),
+          )}
+        </li>
       ))}
     </ul>
   );

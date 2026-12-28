@@ -59,6 +59,9 @@ the release's commit reaches `main`, and its download buttons always lead to the
    - Windows: the NSIS installer, `Orither-Setup-x64.exe`.
    - Linux, on Ubuntu 22.04 so the binaries need no newer glibc than it has:
      `Orither-x86_64.AppImage`, `orither_amd64.deb` and `orither.x86_64.rpm`.
+     [scripts/appimage.mjs](../scripts/appimage.mjs) then gives the AppImage a launcher and an
+     `xdg-open` that work on systems newer than it, packs it again, and starts it with libraries
+     that nothing can load, as an older version does when it updates itself.
    - Android: `Orither-android-arm64.apk`, which the computer installs, and
      `Orither-android-arm64-basic.apk`, for a download on the phone (see "Two editions" in
      [architecture.md](architecture.md)), signed with a throwaway debug key.

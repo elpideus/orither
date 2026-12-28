@@ -2129,6 +2129,16 @@ at once, at most twice per version (`update-attempts`). The tray offers the
 update too. [releasing.md](releasing.md) covers how releases and their
 signatures are made.
 
+The new version starts with the old one's surroundings, and in an AppImage those include its
+libraries (`LD_LIBRARY_PATH`), which a newer system's own programs do not run on. Since 1.0.1 the
+image's `AppRun` is therefore a static program (`scripts/appimage/outside.rs`) that drops them
+before the launcher's bash script runs. Until then an update was installed and Orither stayed
+closed: bash ended on the image's older readline, and on Ubuntu 26.04 `env` on its older
+libsystemd. As the new image brings it, it helps the versions from before too. The same program is
+the image's `xdg-open`, which the opener plugin finds first: it hands links and files to the
+computer's own without the image's libraries and settings, so the browser gets none of them.
+`/bin/sh`, `xdg-open` and `gio` must not be started from an AppImage in any other way.
+
 ## Several phones
 
 The computer can be linked to any number of phones, and one of them is in focus. The
