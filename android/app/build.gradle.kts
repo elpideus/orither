@@ -27,7 +27,7 @@ android {
         applicationId = "dev.orither"
         minSdk = 29
         targetSdk = 36
-        versionName = "0.7.0"
+        versionName = "1.0.0"
         // A test build can pose as another version (-PoritherVersion=0.5.2), to try updating to it.
         providers.gradleProperty("oritherVersion").orNull?.let { versionName = it }
         versionCode = versionCodeOf(versionName!!)
