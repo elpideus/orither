@@ -5068,7 +5068,7 @@ dependencies = [
 
 [[package]]
 name = "orither-camera"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "windows",
  "windows-core",
@@ -5076,7 +5076,7 @@ dependencies = [
 
 [[package]]
 name = "orither-desktop"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5128,7 +5128,7 @@ dependencies = [
 
 [[package]]
 name = "orither-ffi"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "jni 0.22.4",
@@ -5143,7 +5143,7 @@ dependencies = [
 
 [[package]]
 name = "orither-link"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -5172,7 +5172,7 @@ dependencies = [
 
 [[package]]
 name = "orither-monitor"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "dbus",
@@ -5191,7 +5191,7 @@ dependencies = [
 
 [[package]]
 name = "orither-viewer"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "openh264",
