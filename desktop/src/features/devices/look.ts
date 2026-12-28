@@ -25,7 +25,10 @@ export type Form = "phone" | "flip" | "fold" | "tablet";
 export interface Said {
   maker: string;
   brand: string;
+  /** The name it is sold as, or its code where it has none. */
   model: string;
+  /** Its maker's code for the model. Empty from an app older than 1.0.0. */
+  code: string;
   form: Form;
   screen: Screen | null;
 }
@@ -62,7 +65,10 @@ export interface Look {
   brand: string;
   /** Whose it is, where the brand is a name of theirs, as POCO is Xiaomi's. */
   maker: string;
+  /** Its maker's code, wherever the phone says one. */
   model: string;
+  /** The name people know that code by, and empty where there is none or it is the same. */
+  soldAs: string;
   form: Form;
   screen: Screen;
   colour: Colour | null;
@@ -96,14 +102,25 @@ export function drawnOf(said: Said | null): Drawn {
 /** A screen worth drawing: no phone says one of no size, or one like a ribbon, unless something is wrong. */
 const drawable = ({ width, height }: Screen) => width > 0 && height > 0 && Math.max(width, height) / Math.min(width, height) < 4;
 
+/** What the phone says its model is: its code, or its name from an app that does not say the code yet. */
+export const modelOf = (said: Said | null): string => said?.code || said?.model || "";
+
+/** The name people know [model] by, where that is the code of this phone. */
+export function soldAs(model: string, said: Said | null): string {
+  const same = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
+  return said?.code && same(model, said.code) && !same(said.model, said.code) ? said.model : "";
+}
+
 export function lookOf({ said, chosen }: Pick<Looks, "said" | "chosen">): Look {
   const picked = chosen.drawn && chosen.drawn !== drawnOf(said) ? FORMS[chosen.drawn] : null;
   const own = said?.screen && drawable(said.screen) ? { form: said.form, screen: said.screen } : null;
   const { form, screen } = picked ?? own ?? FORMS[drawnBy[said?.form ?? "phone"]];
+  const model = chosen.model ?? modelOf(said);
   return {
     brand: chosen.brand ?? said?.brand ?? "",
     maker: chosen.brand === undefined ? (said?.maker ?? "") : "",
-    model: chosen.model ?? said?.model ?? "",
+    model,
+    soldAs: soldAs(model, said),
     form,
     screen,
     colour: chosen.colour ?? null,
@@ -113,12 +130,13 @@ export function lookOf({ said, chosen }: Pick<Looks, "said" | "chosen">): Look {
 
 /**
  * What a phone is, beside the name it goes by: only what that name does not say already. A "Galaxy A55"
- * is a Samsung, "Kitchen" is a Redmi Note 4, and "POCO F7" says it all.
+ * is a Samsung SM-A556B, and "Kitchen" is a 25053PC47G (POCO F7).
  */
-export function besides(name: string, { brand, model }: Pick<Look, "brand" | "model">): string {
+export function besides(name: string, { brand, model, soldAs }: Pick<Look, "brand" | "model" | "soldAs">): string {
   const has = (whole: string, part: string) => whole.toLowerCase().includes(part.toLowerCase());
-  const words = [!has(model, brand) && brand, model].filter(Boolean) as string[];
-  return words.filter((word) => !has(name, word)).join(" ");
+  const words = [!has(model, brand) && !has(soldAs, brand) && brand, model].filter((word) => word && !has(name, word));
+  if (soldAs && !has(name, soldAs)) words.push(`(${soldAs})`);
+  return words.join(" ");
 }
 
 /** What is worth keeping of a draft: only what is another thing than the phone says itself. */
@@ -130,7 +148,7 @@ export function kept(draft: Chosen, { name, said }: Pick<Looks, "name" | "said">
   const all: Chosen = {
     name: other(draft.name, name),
     brand: other(draft.brand, said?.brand ?? ""),
-    model: other(draft.model, said?.model ?? ""),
+    model: other(draft.model, modelOf(said)),
     drawn: other(draft.drawn, drawnOf(said)),
     colour: draft.colour,
     picture: draft.picture,

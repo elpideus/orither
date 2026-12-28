@@ -11,7 +11,8 @@ import { squareOf, type View } from "./crop";
 import { Cropper } from "./Cropper";
 import { LookPicture } from "./DevicePicture";
 import { stopEditing, useEdited } from "./editing";
-import { COLOURS, DRAWN, drawnOf, kept, lookOf, type Chosen, type Colour, type Drawn } from "./look";
+import { COLOURS, DRAWN, drawnOf, kept, lookOf, modelOf, soldAs, type Chosen, type Colour, type Drawn } from "./look";
+import { ModelField } from "./ModelField";
 
 const DRAWN_NAMES: Record<Drawn, string> = {
   hole: "A camera in the screen",
@@ -50,7 +51,7 @@ function Editor({ phone }: { phone: PeerStatus }) {
   const { looks } = phone;
   const { said } = looks;
   const ids = useId();
-  const [draft, setDraft] = useState<Chosen>(() => ({ ...looks.chosen, name: looks.chosen.name ?? looks.name, brand: looks.chosen.brand ?? said?.brand, model: looks.chosen.model ?? said?.model }));
+  const [draft, setDraft] = useState<Chosen>(() => ({ ...looks.chosen, name: looks.chosen.name ?? looks.name, brand: looks.chosen.brand ?? said?.brand, model: looks.chosen.model ?? modelOf(said) }));
   const [opened, setOpened] = useState<Opened | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -104,12 +105,6 @@ function Editor({ phone }: { phone: PeerStatus }) {
         {problem && <p className="problem">{problem}</p>}
       </>
     );
-  const field = (part: "name" | "model", label: string) => (
-    <>
-      <label htmlFor={`${ids}-${part}`}>{label}</label>
-      <input id={`${ids}-${part}`} className="field" maxLength={80} autoComplete="off" spellCheck={false} value={draft[part] ?? ""} onChange={(event) => change({ [part]: event.target.value })} data-autofocus={part === "name" ? true : undefined} />
-    </>
-  );
   return (
     <form className="look-editor" onSubmit={save}>
       <div className="look-top">
@@ -117,10 +112,12 @@ function Editor({ phone }: { phone: PeerStatus }) {
           <LookPicture look={lookOf({ said, chosen })} size={148} />
         </div>
         <div className="look-fields">
-          {field("name", "Name")}
+          <label htmlFor={`${ids}-name`}>Name</label>
+          <input id={`${ids}-name`} className="field" maxLength={80} autoComplete="off" spellCheck={false} value={draft.name ?? ""} onChange={(event) => change({ name: event.target.value })} data-autofocus />
           <label htmlFor={`${ids}-brand`}>Brand</label>
           <BrandField id={`${ids}-brand`} value={draft.brand ?? ""} onChange={(brand) => change({ brand })} />
-          {field("model", "Model")}
+          <label htmlFor={`${ids}-model`}>Model</label>
+          <ModelField id={`${ids}-model`} value={draft.model ?? ""} soldAs={soldAs(draft.model ?? "", said)} onChange={(model) => change({ model })} />
         </div>
       </div>
       {draft.picture ? (
@@ -160,7 +157,7 @@ function Editor({ phone }: { phone: PeerStatus }) {
           className="look-back"
           disabled={Object.keys(chosen).length === 0}
           onClick={() => {
-            setDraft({ name: looks.name, brand: said?.brand, model: said?.model });
+            setDraft({ name: looks.name, brand: said?.brand, model: modelOf(said) });
             document.getElementById(`${ids}-name`)?.focus();
           }}
         >

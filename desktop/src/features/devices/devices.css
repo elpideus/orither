@@ -190,6 +190,31 @@
   width: 100%;
 }
 
+.model-field {
+  position: relative;
+}
+
+.model-sold {
+  position: absolute;
+  inset: 0 11px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow: hidden;
+  color: var(--text-dim);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.model-sold > :first-child {
+  visibility: hidden;
+}
+
+.model-sold > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .look-choices {
   display: flex;
   flex-wrap: wrap;

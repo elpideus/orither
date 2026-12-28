@@ -33,10 +33,11 @@ import kotlinx.serialization.json.Json
 
 /**
  * What this phone is and how it is built, for a computer to draw it. Every phone of one model says the
- * same: nothing here tells one of them from another.
+ * same: nothing here tells one of them from another. [model] is the name it is sold as, or [code] where
+ * it has none, and [code] is its maker's own for it.
  */
 @Serializable
-internal data class PhoneLook(val maker: String, val brand: String, val model: String, val form: PhoneForm, val screen: PhoneScreen?)
+internal data class PhoneLook(val maker: String, val brand: String, val model: String, val code: String, val form: PhoneForm, val screen: PhoneScreen?)
 
 @Serializable
 internal enum class PhoneForm {
@@ -172,7 +173,7 @@ internal suspend fun phoneLook(context: Context): PhoneLook {
     val brand = brandOf(Build.BRAND, Build.MANUFACTURER, names.map(::said).firstOrNull(::isAName) ?: Build.MODEL)
     val screen = runCatching { screenOf(context) }.getOrNull()
     val (form, shown) = formOf(context, screen)
-    return PhoneLook(written(Build.MANUFACTURER), brand, modelOf(names, Build.MODEL, brand), form, shown)
+    return PhoneLook(written(Build.MANUFACTURER), brand, modelOf(names, Build.MODEL, brand), modelOf(emptyList(), Build.MODEL, brand), form, shown)
 }
 
 /** A foldable is drawn open, also when it is asked while it is shut: it is remembered how it was. */

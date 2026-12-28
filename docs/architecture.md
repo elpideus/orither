@@ -2178,9 +2178,11 @@ Each side draws the other, from what it says of itself in `system/about`. Nothin
 device from another of its model: no serial number, no id, no name of its owner's choosing. It is kept
 on the other side, for while the device is away, and goes nowhere else.
 
-- **A phone** (`feature/devices/PhoneLook.kt`) says `look {maker, brand, model, form, screen}`. The brand
+- **A phone** (`feature/devices/PhoneLook.kt`) says `look {maker, brand, model, code, form, screen}`. The brand
   is the one people know it by, so a Redmi is a Redmi although Xiaomi makes it, and the model the name it
-  is sold as (`ro.product.marketname` and its like, by maker) or else its code. `screen` is its size in
+  is sold as (`ro.product.marketname` and its like, by maker) or else its code. `code` is the maker's own
+  (`Build.MODEL`). The computer shows the code as the model, with the name in brackets where it is another
+  one: "25053PC47G (POCO F7)". From an app before 1.0.0, which says no code, it shows the name. `screen` is its size in
   pixels and, where what the phone says of its dots per inch can be true, in millimetres, the radius of
   its corners, and the camera's cut-out as `hole`, `pill`, `drop` or `notch`, all as the phone is held by
   itself. A phone that folds is asked for its hinge and drawn open: what its screen inside is like is

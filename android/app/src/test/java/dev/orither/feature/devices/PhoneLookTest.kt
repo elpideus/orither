@@ -127,9 +127,9 @@ class PhoneLookTest {
 
     @Test
     fun `it is told in the words the computer reads`() {
-        val look = PhoneLook("Xiaomi", "Redmi", "Redmi Note 13", PhoneForm.PHONE, PhoneScreen(1080, 2400, null, 90f, Cut(Cut.Kind.HOLE, 500f, 20f, 80f, 80f)))
+        val look = PhoneLook("Xiaomi", "Redmi", "Redmi Note 13", "23129RAA4G", PhoneForm.PHONE, PhoneScreen(1080, 2400, null, 90f, Cut(Cut.Kind.HOLE, 500f, 20f, 80f, 80f)))
         assertEquals(
-            """{"maker":"Xiaomi","brand":"Redmi","model":"Redmi Note 13","form":"phone","screen":{"width":1080,"height":2400,"mm":null,"corner":90.0,"cut":{"kind":"hole","x":500.0,"y":20.0,"width":80.0,"height":80.0}}}""",
+            """{"maker":"Xiaomi","brand":"Redmi","model":"Redmi Note 13","code":"23129RAA4G","form":"phone","screen":{"width":1080,"height":2400,"mm":null,"corner":90.0,"cut":{"kind":"hole","x":500.0,"y":20.0,"width":80.0,"height":80.0}}}""",
             Json.encodeToString(look),
         )
     }

@@ -75,7 +75,11 @@ struct Screen {
 struct Said {
     maker: String,
     brand: String,
+    /// The name it is sold as, or its code where it has none.
     model: String,
+    /// Its maker's code for the model. The app says it since 1.0.0.
+    #[serde(default)]
+    code: String,
     form: Form,
     screen: Option<Screen>,
 }
@@ -301,12 +305,12 @@ mod tests {
     #[test]
     fn what_a_phone_says_is_read_and_goes_to_the_window_as_it_is() {
         let look = json!({
-            "maker": "Xiaomi", "brand": "POCO", "model": "POCO F7", "form": "phone",
+            "maker": "Xiaomi", "brand": "POCO", "model": "POCO F7", "code": "25053PC47G", "form": "phone",
             "screen": { "width": 1280, "height": 2772, "mm": [68.5, 148.25], "corner": 130.0, "cut": { "kind": "hole", "x": 604.0, "y": 52.0, "width": 72.0, "height": 72.0 } },
         });
         let said: Said = serde_json::from_value(look.clone()).unwrap();
         assert_eq!(serde_json::to_value(&said).unwrap(), look);
-        // An old phone without a cut-out, whose screen says no measures.
+        // An old phone without a cut-out, whose screen says no measures, with an app that says no code.
         let old = json!({ "maker": "", "brand": "", "model": "", "form": "tablet", "screen": { "width": 1, "height": 1, "mm": null, "corner": 0.0, "cut": null } });
         assert!(serde_json::from_value::<Said>(old).is_ok());
         assert!(serde_json::from_value::<Said>(Value::Null).is_err());
@@ -324,7 +328,7 @@ mod tests {
     #[test]
     fn a_choice_goes_over_to_a_phones_new_link() {
         let [old, new] = ["d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"];
-        let said = |model: &str| Some(Said { maker: "Xiaomi".into(), brand: "POCO".into(), model: model.into(), form: Form::Phone, screen: None });
+        let said = |model: &str| Some(Said { maker: "Xiaomi".into(), brand: "POCO".into(), model: model.into(), code: String::new(), form: Form::Phone, screen: None });
         let chosen = Chosen { name: Some("Work".into()), ..Chosen::default() };
         let mut kept = HashMap::from([
             (old.to_owned(), Kept { said: said("POCO F7"), chosen: chosen.clone() }),
