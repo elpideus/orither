@@ -85,7 +85,9 @@ fn open(bin: &Path) -> ! {
         exit(127)
     };
     let mut command = Command::new(program);
-    command.args(env::args_os().skip(1));
+    // Orither runs in the image's folder, which a browser started here would keep in use for as long
+    // as it is open. What Orither opens has its whole path.
+    command.args(env::args_os().skip(1)).current_dir("/");
     for name in LISTS {
         match kept(name, outside) {
             // Where nothing was set, the launcher puts this, and the usual places are two.

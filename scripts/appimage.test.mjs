@@ -74,11 +74,12 @@ test('a link opens with the computer\'s own xdg-open, without the image\'s setti
     const image = path.join(folder, 'image');
     mkdirSync(path.join(image, 'usr', 'bin'), { recursive: true });
     build(path.join(image, 'usr', 'bin', 'xdg-open'));
-    program('system/xdg-open', says('echo "opens $*"; env'));
+    program('system/xdg-open', says('echo "opens $* from $(pwd)"; env'));
     const usual = '/usr/local/bin:/usr/bin:/bin';
     const open = (more) =>
       execFileSync('xdg-open', ['https://example.com/?a=1&b=*'], {
         encoding: 'utf8',
+        cwd: image,
         env: {
           PATH: `${image}/usr/bin/:${image}/bin/:${folder}/system:${usual}`,
           LD_LIBRARY_PATH: brokenLibraries(folder),
@@ -94,7 +95,7 @@ test('a link opens with the computer\'s own xdg-open, without the image\'s setti
         },
       }).trimEnd().split('\n');
     const plain = open();
-    assert.equal(plain[0], 'opens https://example.com/?a=1&b=*');
+    assert.equal(plain[0], 'opens https://example.com/?a=1&b=* from /');
     assert.deepEqual(plain.filter((line) => line.includes(image) || /^(APP|GTK_|XDG_|PYTHON|LD_)/.test(line)), []);
     for (const kept of [`PATH=${folder}/system:${usual}`, 'QT_PLUGIN_PATH=/opt/plugins', 'HOME=/home/some one']) assert.ok(plain.includes(kept), kept);
     assert.ok(open({ XDG_DATA_DIRS: `${image}/usr/share:/usr/share:/var/lib/flatpak/exports/share:/usr/share` }).includes('XDG_DATA_DIRS=/usr/share:/var/lib/flatpak/exports/share:/usr/share'));
