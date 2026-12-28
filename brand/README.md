@@ -11,4 +11,7 @@ website reads. Change the measures there, never the files it writes.
 - **Not:** turned, stretched, outlined, with a shadow, or with the ring in green.
 - **In motion:** the dot arrives from outside, lands, and a thin ring goes out. While something loads, it goes round.
 
+`github.png` is the picture GitHub shows where somebody shares the project (Settings › Social preview there). It is
+taken from the website's own desk, by `node tools/stills.mjs github` in `website`.
+
 The apps keep the accent of the desktop they run on. The green is Orither's own, for its icon, its site and its films.
