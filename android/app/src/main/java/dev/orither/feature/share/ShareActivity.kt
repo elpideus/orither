@@ -54,6 +54,8 @@ class ShareActivity : ComponentActivity() {
         take(intent)
         // One tap sends once, also when Android makes this screen anew.
         if (savedInstanceState == null) sendTapped() else going = savedInstanceState.getBoolean(GOING)
+        // Read only where the link is still on its way up.
+        val before = if (Link.ready.value) 0 else Link.before(this)?.size ?: 1
         setContent {
             val ready by Link.ready.collectAsState()
             val peers by Link.peers.collectAsState()
@@ -69,6 +71,7 @@ class ShareActivity : ComponentActivity() {
                         files = shared.files.size,
                         link = shared.text?.let(::webLink) != null,
                         computers = targets.sorted(peers).takeIf { ready },
+                        before = before,
                         chosen = HandoffTile.target(this)?.id,
                         onPick = ::send,
                         onCancel = sharing::cancel,

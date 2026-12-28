@@ -15,6 +15,10 @@
   --large: 320ms;
   /* Between one row of a list and the next, as they come. */
   --step: 24ms;
+  /* What takes no longer than this comes without a word. */
+  --patience: 300ms;
+  /* The light over what is still on its way: once across, and a rest. */
+  --pass: 2.4s;
 
   /* For what comes and goes: it answers at once and settles. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -64,10 +68,22 @@
   }
 }
 
-/* A place for what is still on its way. */
-@keyframes breathe {
-  50% {
-    opacity: 0.45;
+/* The place of what is still on its way. Until it shows, nobody is told of it either. */
+@keyframes awaited {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* The veil over it is three times as wide, and the gap in its middle goes from before the left edge to past the right one. */
+@keyframes sheen {
+  from {
+    transform: translateX(-66%);
+  }
+  72%,
+  to {
+    transform: translateX(-0.667%);
   }
 }
 

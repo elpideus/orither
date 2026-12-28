@@ -17,10 +17,8 @@ use tauri::{AppHandle, Listener, Manager, WebviewWindow};
 use tokio::sync::Notify;
 use webkit2gtk::{SettingsExt, WebViewExt};
 
-use super::{Rgb, Theme, contrast, css, hex, kde, own, words_on};
+use super::{Rgb, STANDS_OUT, Theme, contrast, css, hex, kde, mix, own, words_on};
 
-/// How far text has to stand out from the window for a scheme to be followed at all.
-const READABLE: f64 = 4.5;
 /// How far dimmed text is on its way to the window, where a desktop has no color for it.
 const DIMMED: f64 = 0.35;
 /// How long a change is left to finish. A scheme is written in several files, one after another.
@@ -47,7 +45,7 @@ impl Found {
     /// Nothing for a scheme whose text cannot be read on its window. What it does not name is made
     /// from what it does, and the UI puts layers in order that are not.
     fn theme(self) -> Option<Theme> {
-        if contrast(self.text, self.window) < READABLE {
+        if contrast(self.text, self.window) < STANDS_OUT {
             return None;
         }
         let view = self.view.unwrap_or(self.window);
@@ -62,10 +60,6 @@ impl Found {
             on_accent: hex(self.on_accent.unwrap_or_else(|| words_on(self.accent))),
         })
     }
-}
-
-pub fn mix(from: Rgb, to: Rgb, share: f64) -> Rgb {
-    std::array::from_fn(|part| (f64::from(from[part]) * (1.0 - share) + f64::from(to[part]) * share).round() as u8)
 }
 
 /// The name of the GTK theme in use, and whether its dark side is. GTK may only be asked on the
@@ -191,7 +185,7 @@ fn portal_says(setting: &str) -> Option<Variant> {
     Some(value)
 }
 
-/// What the page says once it has drawn (`main.tsx`), and how long that may take.
+/// What the page says once it has drawn (`index.html`), and how long that may take.
 const DRAWN: &str = "drawn";
 const DRAWS_WITHIN: Duration = Duration::from_secs(3);
 /// As good as none, but GTK draws nothing at all for none, and WebKitGTK then waits with its first picture.

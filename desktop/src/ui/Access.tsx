@@ -6,6 +6,7 @@ import { usePhone, type PeerStatus } from "../core/link";
 import { useNav } from "../core/nav";
 import { askedAs, bySwitch, comesByItself, inTurn, waitsAtPhone, wantsCable, type Switch } from "../core/switches";
 import { Button, Empty, Group, Notice, Option } from "./kit";
+import { Bone, Skeleton, times, uneven, Words } from "./Skeleton";
 import "./Access.css";
 
 /** Where the phone shows a step once it was asked for one. */
@@ -185,6 +186,25 @@ function SwitchRow({ covers: { by, items }, now = [], children }: { covers: Swit
 
 const ORDER = Object.keys(ACCESS);
 
+/** All of it before the phone said what it allows. Most often it allows all of it. */
+export const AccessBones = () => (
+  <Skeleton className="settings-group">
+    <h3>
+      <Words wide="5rem" />
+    </h3>
+    <div className="settings-options">
+      <div className="access-works">
+        {times(ORDER.length, (at) => (
+          <div key={at} className="access-work">
+            <Bone width={15} style={{ borderRadius: 4 }} />
+            <Words wide={`${uneven(at, 6, 13)}rem`} />
+          </div>
+        ))}
+      </div>
+    </div>
+  </Skeleton>
+);
+
 /**
  * What a phone does for this computer: what can be turned on, with one button for all of it, and what works.
  * What this computer is not ready for (`notHere`) does not, though the phone allows it.
@@ -196,7 +216,7 @@ export function AccessList({ phone, notHere }: { phone: PeerStatus; notHere: str
   const waits = items.filter((item) => item.state === "off" && comesByItself(item));
   const off = items.filter((item) => item.state === "off" && !isTurnedOff(item) && !wantsCable(item) && !comesByItself(item));
   const walk = useWalk(off, phone.id);
-  if (items.length === 0) return null;
+  if (items.length === 0) return access.loading && !access.data && !access.away ? <AccessBones /> : null;
   const theirs = items.filter((item) => item.state === "off" && isTurnedOff(item));
   const unsure = items.filter(({ state, unsure }) => unsure && state !== "off" && state !== "never");
   const works = items.filter(({ id, state, unsure }) => (state === "ready" || state === "asks") && !unsure && !notHere.includes(id));

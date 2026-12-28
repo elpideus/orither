@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { initial } from "../core/initial";
 import { call, usePhone, type Remote } from "../core/link";
 import { Back } from "./Back";
+import { late } from "./late";
 import { Menu, MenuItem, moveFocus } from "./Menu";
 import { useBroken } from "./useBroken";
 import { useLeaving } from "./useLeaving";
@@ -60,7 +61,7 @@ export function Avatar({ name, src, group, size = 36 }: { name: string; src?: st
   const [broken, failed] = useBroken();
   return (
     <span className="avatar" aria-hidden="true" style={{ width: size, height: size, fontSize: size * 0.4 }}>
-      {src && !broken ? <img src={src} alt="" loading="lazy" onError={failed} /> : group ? <UsersRound size={size * 0.48} strokeWidth={1.75} /> : (initial(name) ?? <UserRound size={size * 0.48} strokeWidth={1.75} />)}
+      {src && !broken ? <img src={src} alt="" loading="lazy" onError={failed} {...late} /> : group ? <UsersRound size={size * 0.48} strokeWidth={1.75} /> : (initial(name) ?? <UserRound size={size * 0.48} strokeWidth={1.75} />)}
     </span>
   );
 }
@@ -200,22 +201,15 @@ export function useSlow(waiting: boolean, after = 300): boolean {
   return slow;
 }
 
-export function Skeleton({ shape = "rows", count = 8 }: { shape?: "rows" | "tiles"; count?: number }) {
-  return (
-    <div className="skeleton" data-shape={shape} role="status" aria-label="Loading">
-      {Array.from({ length: count }, (_, index) => (
-        <span key={index} />
-      ))}
-    </div>
-  );
-}
-
-/** Shows what came back from the phone, or why nothing did, without a flash of loading for quick answers. */
-export function Loaded<T>({ remote, title, shape, children }: { remote: Remote<T>; /** The page's title, where only what is loaded has one. */ title?: string; shape?: "rows" | "tiles"; children: (data: T) => ReactNode }) {
+/**
+ * Shows what came back from the phone, or why nothing did. Until then `skeleton` keeps its place, which
+ * says nothing of it for a quick answer (`Skeleton.tsx`). Where both begin with the same elements, what the
+ * person is at there, such as a search, goes on.
+ */
+export function Loaded<T>({ remote, title, skeleton, children }: { remote: Remote<T>; /** The page's title, where only what is loaded has one, and its skeleton. */ title?: string; skeleton: ReactNode; children: (data: T) => ReactNode }) {
   const phone = usePhone();
-  const missing = remote.data === undefined;
-  const slow = useSlow(missing && !remote.error && !remote.away);
   if (remote.data !== undefined) return children(remote.data);
+  if (!remote.away && !remote.error) return skeleton;
   return (
     <>
       {title && <PageHead title={title} />}
@@ -223,15 +217,11 @@ export function Loaded<T>({ remote, title, shape, children }: { remote: Remote<T
         <Empty title={`${phone?.device.name ?? "Your phone"} is not connected`}>
           <p>This shows as soon as it is back. Orither connects by itself.</p>
         </Empty>
-      ) : remote.error ? (
+      ) : (
         <Empty title="That didn't work">
           <p>{remote.error}</p>
           <Button onClick={remote.reload}>Try again</Button>
         </Empty>
-      ) : slow ? (
-        <Skeleton shape={shape} />
-      ) : (
-        <div className="empty" />
       )}
     </>
   );

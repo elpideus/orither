@@ -9,6 +9,7 @@ import { OffNotice, useOff } from "../../ui/Access";
 import { linkEntries } from "../../ui/anywhere";
 import { Button, CopyButton, Empty, Loaded, PageHead, Toggle, when } from "../../ui/kit";
 import { menuOf, type Entry } from "../../ui/Menu";
+import { Bone, Skeleton, times, uneven, Words } from "../../ui/Skeleton";
 import { sendFiles } from "../files/send";
 import "./clipboard.css";
 
@@ -52,6 +53,22 @@ function clipEntries({ id, text }: Clip): Entry[] {
   ];
 }
 
+const clipBones = (
+  <Skeleton className="page-body clips" open="down">
+    {times(6, (at) => (
+      <div key={at} className="clip">
+        <p>
+          <Words wide={uneven(at, 40, 88)} />
+        </p>
+        <span className="clip-from">
+          <Words wide="9rem" />
+        </span>
+        <Bone className="button" width="calc(2rem + 45px)" height="var(--control)" style={{ border: 0, borderRadius: "var(--r-control)" }} />
+      </div>
+    ))}
+  </Skeleton>
+);
+
 function Page() {
   const { state, share } = useClipboard();
   const off = useOff("clipboard");
@@ -71,7 +88,7 @@ function Page() {
         )}
       </PageHead>
       {off && <OffNotice access={off} />}
-      <Loaded remote={state}>
+      <Loaded remote={state} skeleton={clipBones}>
         {({ enabled, history }) =>
           history.length === 0 ? (
             <Empty title={enabled ? "Nothing copied yet" : "The clipboard is not shared"}>

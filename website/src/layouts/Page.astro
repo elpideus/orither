@@ -1,0 +1,88 @@
+---
+import "../styles/global.css";
+import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import { downloads, REPO } from "../data/site";
+import { address, copy, locales, type Which } from "../i18n";
+import version from "../../../desktop/package.json";
+
+interface Props { locale: string; /** Which page this is; the one for lost addresses is none. */ which?: Which; /** More of what search engines read about it. */ about?: object[] }
+const { locale, which, about = [] } = Astro.props;
+const t = copy(locale);
+const { title, description } = which ? t.seo[which] : { title: t.seo.lost.title, description: "" };
+const { lang, og } = locales[locale];
+const full = (path: string) => new URL(path, Astro.site).href;
+const url = full(address(locale, which));
+const picture = full(`${import.meta.env.BASE_URL.replace(/\/?$/, "/")}og/${locale}.jpg`);
+const home = full(address(locale));
+const graph = [
+  { "@type": "WebSite", "@id": `${home}#site`, url: home, name: "Orither", inLanguage: lang, description: t.seo.home.description },
+  { "@type": "WebPage", "@id": `${url}#page`, url, name: title, description, inLanguage: lang, isPartOf: { "@id": `${home}#site` }, about: { "@id": `${full(address("en"))}#app` }, primaryImageOfPage: picture },
+  {
+    "@type": "SoftwareApplication", "@id": `${full(address("en"))}#app`, name: "Orither", url: home, description: t.seo.home.description, image: picture, inLanguage: "en",
+    applicationCategory: "UtilitiesApplication", operatingSystem: "Windows 10, Windows 11, Linux, Android 10 or newer", softwareVersion: version.version, isAccessibleForFree: true,
+    license: "https://www.gnu.org/licenses/gpl-3.0.html", offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" }, downloadUrl: downloads.map(({ href }) => href), sameAs: [REPO],
+    featureList: t.features.groups.flatMap(({ features }) => features.map(({ name }) => name)),
+  },
+  ...(which && which !== "home" ? [{ "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Orither", item: home }, { "@type": "ListItem", position: 2, name: t.nav[which], item: url }] }] : []),
+  ...about,
+];
+const said = { hero: t.hero, footer: t.footer, calls: { answer: t.calls.answer, hangUp: t.calls.hangUp }, download: { onPhone: t.download.onPhone, elsewhere: t.download.elsewhere } };
+const json = (what: unknown) => JSON.stringify(what).replaceAll("<", "\\u003c");
+---
+<!doctype html>
+<html lang={lang} data-lit data-still={which === "home" ? "" : undefined} style="--page: var(--ground)">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+    {which ? <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" /> : <meta name="robots" content="noindex" />}
+    {which && <link rel="canonical" href={url} />}
+    {which && Object.entries(locales).flatMap(([id, { countries }]) => countries.map((one) => <link rel="alternate" hreflang={one} href={full(address(id, which))} />))}
+    <link rel="icon" href={`${import.meta.env.BASE_URL.replace(/\/?$/, "/")}icon.svg`} type="image/svg+xml" />
+    <link rel="apple-touch-icon" href={`${import.meta.env.BASE_URL.replace(/\/?$/, "/")}icon-180.png`} />
+    <meta name="theme-color" content={which === "home" ? "#0b0b0b" : "#171717"} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Orither" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description || title} />
+    <meta property="og:url" content={url} />
+    <meta property="og:locale" content={og} />
+    {Object.entries(locales).filter(([id]) => id !== locale).map(([, { og }]) => <meta property="og:locale:alternate" content={og} />)}
+    <meta property="og:image" content={picture} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={t.seo.picture} />
+    <meta name="twitter:card" content="summary_large_image" />
+    {which && <script type="application/ld+json" is:inline set:html={json({ "@context": "https://schema.org", "@graph": graph })} />}
+    {which === "home" && (
+      <script is:inline>
+        // Read without motion or without a desk, the page is all words and pictures. Everybody else gets the night first.
+        // The gate stands once a visit, and never before somebody who came for one part of the page.
+        try {
+          if (!matchMedia("(prefers-reduced-motion: reduce)").matches && document.createElement("canvas").getContext("webgl2")) {
+            const root = document.documentElement;
+            root.removeAttribute("data-still");
+            root.removeAttribute("data-lit");
+            root.removeAttribute("style");
+            if (!location.hash && !sessionStorage.getItem("played")) root.setAttribute("data-gated", "");
+          }
+        } catch (e) {}
+      </script>
+    )}
+  </head>
+  <body>
+    <a class="skip" href="#main">{t.nav.skip}</a>
+    <slot name="gate" />
+    <Nav {locale} {which} />
+    <main id="main" tabindex="-1"><slot /></main>
+    <Footer {locale} {which} />
+    <script type="application/json" data-words is:inline set:html={json(said)} />
+    <script>
+      import { ScrollTrigger, startClock } from "../motion/clock";
+      startClock();
+      ScrollTrigger.create({ start: 0, end: "max", onUpdate: (at) => document.documentElement.toggleAttribute("data-scrolled", at.scroll() > 80 && at.progress < 0.995) });
+    </script>
+  </body>
+</html>

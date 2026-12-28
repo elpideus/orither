@@ -12,6 +12,7 @@ import { screens, wantsScreens } from "./screens";
 import { devices, fleet, looksOf } from "./looks";
 import diagnoses from "./diagnoses.json";
 import { access, manyApps, themeOf, turnOn } from "./states";
+import { show, shows } from "./showcase";
 import { arrive, deletePhotos, dragged, files, gallery, pictureOf, play } from "./things";
 
 const minutes = (count: number) => Date.now() - count * 60_000;
@@ -27,6 +28,24 @@ media.url = (feature, method, body, peer) =>
 
 const params = new URLSearchParams(location.search);
 
+// ?slow and ?slow=900: everything a phone answers takes that long, and so does every picture, to look at what shows until then.
+const slow = params.has("slow") ? Number(params.get("slow")) || 2500 : 0;
+const slowly = (answer: (command: string, payload?: unknown) => unknown) =>
+  slow === 0
+    ? answer
+    : async (command: string, payload?: unknown) => {
+        if (command === "peers" || command === "call") await new Promise((done) => setTimeout(done, slow));
+        return answer(command, payload);
+      };
+if (slow) {
+  const now = media.url;
+  // vite.config.ts answers these. An address holds only so much, so a sound comes at once.
+  media.url = (...asked) => {
+    const address = now(...asked);
+    return !address || address.length > 8000 || address.startsWith("blob:") ? address : `/slow/${slow}?to=${encodeURIComponent(address)}`;
+  };
+}
+
 let peers: PeerStatus[] = [
   { id: "poco", device: { name: "POCO F7", kind: "phone" }, paired_at: Date.now() / 1000 - 86_400 * 30, online: true, route: "local", looks: looksOf("poco") },
   { id: "work", device: { name: "Galaxy A55", kind: "phone" }, paired_at: Date.now() / 1000 - 86_400 * 4, online: true, route: "internet", looks: looksOf("work") },
@@ -39,6 +58,7 @@ if (params.has("pair")) peers = [];
 if (params.get("trouble") === "kept_apart") peers = peers.map((peer) => (peer.id === "poco" ? { ...peer, route: "relay" } : peer));
 if (params.has("away") || params.has("removed")) peers = peers.map((peer) => (peer.id === "poco" ? { ...peer, online: false, route: null } : peer));
 let selected: string | null = "poco";
+if (shows) peers = peers.map((peer) => ({ ...peer, device: { ...peer.device, name: show.names[peer.id] ?? peer.device.name }, looks: { ...peer.looks, name: show.names[peer.id] ?? peer.looks.name, said: peer.looks.said && { ...peer.looks.said, maker: "Google", brand: "Google", model: "Pixel 9", code: "Pixel 9" } } }));
 
 const threads = [
   { id: 1, address: "+393331234567", name: "Marta Rinaldi", snippet: "Ci vediamo alle otto?", date: minutes(8), unread: 2, reply: true },
@@ -123,6 +143,11 @@ const replies: Record<string, unknown> = {
     label,
   })),
 };
+
+if (shows) {
+  Object.assign(replies, show.replies, { "sms.threads": show.threads, "sms.messages": show.messages, "whatsapp.chats": { allowed: true, chats: show.chats } });
+  Object.assign(notifications, show.notes);
+}
 
 const announcePeers = () => void emit("peers", peers);
 
@@ -271,7 +296,7 @@ function updates(method: string, body: Record<string, unknown>) {
 let firewall = { supported: params.has("firewall"), blocked: params.has("firewall"), fixable: params.get("firewall") !== "all" };
 
 mockIPC(
-  (command, payload) => {
+  slowly((command, payload) => {
     const args = (payload ?? {}) as { feature: string; method: string; body: Record<string, unknown>; peer?: string | null; id?: string };
     const phone = args.peer ?? selected ?? "poco";
     switch (command) {
@@ -402,7 +427,7 @@ mockIPC(
       default:
         return null;
     }
-  },
+  }),
   { shouldMockEvents: true },
 );
 
@@ -415,10 +440,10 @@ function changeDevice(id: string, now: object) {
 // Lets things happen while the page is watched, from the console or the address bar.
 const pretend = {
   smsArrives: () =>
-    emit("notice", { feature: "sms", method: "received", body: { name: null, address: "Intesa", body: "Il tuo codice di verifica è 482913." }, peer: "poco" }),
+    emit("notice", { feature: "sms", method: "received", body: shows ? show.code : { name: null, address: "Intesa", body: "Il tuo codice di verifica è 482913." }, peer: "poco" }),
   /** A notification comes, or an old one says something new. */
   noteComes: (key = `now${Date.now()}`, title = "Biglietto pronto", phone = "poco") =>
-    emit("notice", { feature: "notifications", method: "posted", body: { key, app: "it.trenitalia.app", label: "Trenitalia", title, text: "Il tuo treno parte dal binario 4", time: Date.now(), alert: false, quiet: false, picture: false, conversation: null }, peer: phone }),
+    emit("notice", { feature: "notifications", method: "posted", body: { key, app: "it.trenitalia.app", label: "Trenitalia", title, text: "Il tuo treno parte dal binario 4", time: Date.now(), alert: false, quiet: false, picture: false, conversation: null, ...(shows ? show.arrives : {}) }, peer: phone }),
   noteGoes: (key: string, phone = "poco") => emit("notice", { feature: "notifications", method: "removed", body: { key }, peer: phone }),
   /** The person reads them on the phone. */
   readsTexts: () => {
@@ -434,7 +459,7 @@ const pretend = {
     calls = {
       ...calls,
       [phone]: [
-        { id: "app:1", source: "app", app: "com.whatsapp", appLabel: "WhatsApp", name: "Marta Rinaldi", number: null, picture: true, video: false, state: "ringing", since: Date.now(), can: { answer: true, decline: true, hangup: false } },
+        { id: "app:1", source: "app", app: "com.whatsapp", appLabel: "WhatsApp", name: "Marta Rinaldi", number: null, picture: true, video: false, state: "ringing", since: Date.now(), can: { answer: true, decline: true, hangup: false }, ...(shows ? show.call : {}) },
       ],
     };
     void emit("notice", { feature: "calls", method: "changed", body: { calls: calls[phone] }, peer: phone });

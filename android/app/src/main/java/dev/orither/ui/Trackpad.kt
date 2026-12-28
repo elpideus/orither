@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +64,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.orither.R
+import dev.orither.feature.input.InputWay
 import dev.orither.feature.input.KeyCatcher
+import dev.orither.feature.input.OverLink
 import dev.orither.feature.input.RemoteInput
 import dev.orither.feature.input.Trackpad
 import dev.orither.feature.input.trackpad
@@ -88,11 +91,15 @@ internal fun modifiers(onWindows: Boolean): List<Pair<String, Int>> = listOf(
 /** This phone as one computer's trackpad, for as long as it shows somewhere. */
 internal class Remote(val input: RemoteInput, val trackpad: Trackpad)
 
+/** The way of what a finger does. Null outside a stage: then it is the link to the computer. */
+internal val LocalInputWay = staticCompositionLocalOf<InputWay?> { null }
+
 @Composable
 internal fun rememberRemote(peer: Peer): Remote {
     val view = LocalView.current
+    val way = LocalInputWay.current
     val remote = remember(peer.id) {
-        val input = RemoteInput(peer.id) { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
+        val input = RemoteInput(way ?: OverLink(peer.id)) { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
         Remote(input, Trackpad(input))
     }
     DisposableEffect(remote) { onDispose { remote.input.releaseKeys() } }

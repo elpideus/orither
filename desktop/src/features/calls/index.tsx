@@ -7,6 +7,7 @@ import { useNav } from "../../core/nav";
 import { OffNotice, OffPage, useOff } from "../../ui/Access";
 import { Avatar, Button, Empty, IconButton, Loaded, PageHead, Search, Segmented, when } from "../../ui/kit";
 import { menuOf } from "../../ui/Menu";
+import { Bone, filling, Skeleton, times, uneven, Words } from "../../ui/Skeleton";
 import { useAtLeast } from "../../ui/useAtLeast";
 import { index, query, rank } from "../search/rank";
 import { contactPicture, useContacts, useFollowNumbers, useWritten, type Contact } from "./contacts";
@@ -81,6 +82,34 @@ function Dialer({ disabled }: { disabled: boolean }) {
   );
 }
 
+/** Calls or people before they are there, in as many columns as they come in. */
+function CallBones({ people = false }: { people?: boolean }) {
+  const columns = people ? Math.max(1, Math.floor(window.innerWidth / 416)) : 1;
+  return (
+    <Skeleton className={people ? "page-body calls-list calls-contacts" : "page-body calls-list"} open="down">
+      {times(filling(52) * columns, (at) => (
+        <div key={at} className="calls-row">
+          {people ? <Bone round width={32} /> : <Bone round width={16} style={{ margin: "0 2px" }} />}
+          <div>
+            <strong>
+              <Words wide={`${uneven(at, 6, 13)}rem`} />
+            </strong>
+            <p>
+              <Words wide={`${uneven(at + 5, 7, 12)}rem`} />
+            </p>
+          </div>
+          {!people && (
+            <time>
+              <Words wide="2.5rem" />
+            </time>
+          )}
+          <Bone round width={16} style={{ margin: "calc((var(--control) - 16px) / 2)" }} />
+        </div>
+      ))}
+    </Skeleton>
+  );
+}
+
 const RECENT: Record<Recent["type"], [LucideIcon, string]> = {
   incoming: [PhoneIncoming, "Answered"],
   outgoing: [PhoneOutgoing, "Called"],
@@ -99,7 +128,7 @@ function Recents() {
   useNotice("calls", "changed", recents.reload);
   useNotice("access", "changed", recents.reload);
   return (
-    <Loaded remote={recents}>
+    <Loaded remote={recents} skeleton={<CallBones />}>
       {(list) =>
         list.length === 0 ? (
           <Empty title="No calls yet">
@@ -187,7 +216,7 @@ function Contacts({ search }: { search: string }) {
   const shown = useMemo(() => (search.trim() ? rank(query(search), indexed, indexed.length).map(({ item }) => item) : indexed.map(({ item }) => item)), [indexed, search]);
   if (off) return <OffPage access={off} />;
   return (
-    <Loaded remote={contacts}>
+    <Loaded remote={contacts} skeleton={<CallBones people />}>
       {() =>
         shown.length ? (
           <ContactList list={shown} sim={sim} away={contacts.away} />

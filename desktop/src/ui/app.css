@@ -605,8 +605,10 @@ input[type="search"]::-webkit-search-cancel-button {
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: 4px 24px 32px;
+  /* With the room of the scrollbar, which is there or not, both sides are the same, and nothing moves when it comes. */
+  padding: 4px 12px 32px 24px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   transition: opacity var(--pop) var(--ease-out);
 }
 
@@ -672,8 +674,10 @@ input[type="search"]::-webkit-search-cancel-button {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 2px 6px 6px;
+  /* The scrollbar has its room, as in `.page-body`. */
+  padding: 2px 0 6px 6px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 @media (width < 900px) {
@@ -815,6 +819,15 @@ button.row:active,
   object-fit: cover;
 }
 
+/* A picture that comes later than what it is on (`late.ts`). */
+img[data-late="coming"] {
+  opacity: 0;
+}
+
+img[data-late="here"] {
+  animation: fade var(--pop) var(--ease-out);
+}
+
 /* An icon has a shape of its own. Only the corners of one that fills its square are taken off. */
 .app-icon {
   display: block;
@@ -828,19 +841,21 @@ button.row:active,
   filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.32));
 }
 
-/* A picture from a phone comes in once it is here. Where it cannot, its place is a plain round. */
-:is(.app-icon, .note-picture)[data-coming] {
-  transition: opacity var(--fast) var(--ease-out);
-}
-
-:is(.app-icon, .note-picture)[data-coming="true"] {
-  opacity: 0;
-}
-
-:is(.app-icon, .note-picture):not(img) {
+/* A picture from a phone comes in once it is here. Until then, and where it cannot, its place is a plain round. */
+:is(.app-icon, .note-picture):is(:not(img), [data-coming="yes"]) {
   border-radius: 50%;
   background: var(--inset);
   transform: scale(0.92);
+}
+
+/* Nothing of it shows before its size is known. */
+:is(.app-icon, .note-picture)[data-coming="yes"] {
+  object-fit: none;
+  object-position: -100vw 0;
+}
+
+:is(.app-icon, .note-picture)[data-coming="here"] {
+  animation: fade var(--pop) var(--ease-out);
 }
 
 /* One calm line for what is off or away, with the one button that changes it */
@@ -958,34 +973,6 @@ button.row:active,
   }
 }
 
-.skeleton {
-  display: grid;
-  gap: 12px;
-  align-content: start;
-  padding: 8px 24px;
-}
-
-.skeleton {
-  animation:
-    fade var(--pop) var(--ease-out) backwards,
-    breathe 1.6s ease-in-out 0.4s infinite;
-}
-
-.skeleton > span {
-  height: 40px;
-  border-radius: var(--r-row);
-  background: var(--hover);
-}
-
-.skeleton[data-shape="tiles"] {
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-}
-
-.skeleton[data-shape="tiles"] > span {
-  height: auto;
-  aspect-ratio: 1;
-}
-
 /* A count, or a few words, whose next one comes where the last one goes. */
 .changes {
   display: inline-block;
@@ -1032,8 +1019,9 @@ button.row:active,
   flex-direction: column;
   gap: 3px;
   min-height: 0;
-  padding: 12px max(24px, 100% - 60rem) 24px 24px;
+  padding: 12px max(12px, 100% - 60rem) 24px 24px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .bubble-row {
@@ -1069,6 +1057,135 @@ button.row:active,
   color: var(--text-dim);
   font-size: var(--t-meta);
   font-variant-numeric: tabular-nums;
+}
+
+/* What is still on its way (`Skeleton.tsx`). Its shape is that of what comes, by the same classes, so this
+   comes after all of them here.
+
+   The light is one veil over all of it, in the colour of what it lies on: there it cannot be seen, and on the
+   places it dims them, but for a gap that goes across. In the light it is the other way round, and dims where it is. */
+.skeleton {
+  --ground: var(--bg);
+  --bone: color-mix(in oklab, var(--text) 10%, transparent);
+  --veil: color-mix(in oklab, var(--ground) 45%, transparent);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+  animation: awaited var(--pop) var(--ease-out) calc(var(--patience) + var(--since, 0ms)) backwards;
+}
+
+.skeleton[data-on="surface"] {
+  --ground: var(--surface);
+}
+
+.skeleton[data-on="group"] {
+  --ground: var(--group);
+}
+
+.skeleton[data-on="raised"] {
+  --ground: var(--raised);
+}
+
+/* Over a picture's place, which is there already. */
+.skeleton.over {
+  position: absolute;
+  inset: 0;
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 300%;
+  background: linear-gradient(100deg, var(--veil) 41%, transparent 50%, var(--veil) 59%);
+  transform: translateX(-66%);
+  animation: sheen var(--pass) linear calc(var(--patience) + var(--light, 0ms)) infinite;
+}
+
+[data-scheme="light"] .skeleton {
+  --bone: color-mix(in oklab, var(--text) 8%, transparent);
+  --veil: color-mix(in oklab, var(--ground) 60%, transparent);
+}
+
+[data-scheme="light"] .skeleton::after {
+  background: linear-gradient(100deg, transparent 41%, var(--veil) 50%, transparent 59%);
+}
+
+.skeleton[data-open]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to bottom, transparent 30%, var(--ground));
+}
+
+.skeleton[data-open="up"]::before {
+  background: linear-gradient(to top, transparent 30%, var(--ground));
+}
+
+/* Nothing of it scrolls yet, whatever it has the shape of. */
+.skeleton :is(.split-list, .conversation) {
+  overflow: hidden;
+}
+
+span.skeleton {
+  display: block;
+}
+
+/* One that is all there is in its column. */
+.skeleton.whole {
+  flex: 1;
+}
+
+.bone {
+  display: block;
+  flex: none;
+  border-radius: var(--r-row);
+}
+
+.skeleton .bone {
+  background: var(--bone);
+}
+
+.bone[data-round="true"] {
+  border-radius: 50%;
+}
+
+.bone-words {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  height: 1.45em;
+  height: 1lh;
+}
+
+.bone-words::before {
+  content: "";
+  flex: 1;
+  height: 0.64em;
+  border-radius: 3px;
+  background: var(--bone);
+}
+
+/* What was said is a shape by itself. The newest is where the newest will be. */
+.skeleton.conversation,
+.skeleton .conversation,
+.skeleton.wa-rows,
+.skeleton .wa-rows {
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.skeleton .bubble,
+.skeleton .bubble[data-mine="true"] {
+  border-color: transparent;
+  background: var(--bone);
+}
+
+.skeleton .bubble .bone-words {
+  visibility: hidden;
 }
 
 /* Settings: groups of rows, each a label, a line about it, and its control */
@@ -1311,7 +1428,7 @@ button.option:hover > .lucide:last-child {
   * {
     scroll-behavior: auto !important;
   }
-  .skeleton {
+  .skeleton::after {
     animation: none;
   }
   .waiting {

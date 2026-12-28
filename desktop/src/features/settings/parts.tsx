@@ -5,6 +5,7 @@ import { call, useCall, useNotice, usePhone } from "../../core/link";
 import { useSetting } from "../../core/settings";
 import { Button, Group, Keys, Option, Toggle } from "../../ui/kit";
 import { Logo } from "../../ui/Logo";
+import { OptionBones, SwitchBone } from "../../ui/Skeleton";
 import { viewScreen, useScreenOff } from "../apps/screen";
 import { useIntegrated } from "../apps/shared";
 import { MicrophoneSettings, TalkSwitch } from "../calls/SoundSwitch";
@@ -16,17 +17,17 @@ import { MakeReady, useDevices } from "./MakeReady";
 import { Setting } from "./Setting";
 
 export function General() {
-  const [starts, setStarts] = useState(false);
+  const [starts, setStarts] = useState<boolean>();
   const [collapsed, setCollapsed] = useSetting("sidebar.collapsed", false);
   const { state, share } = useClipboard();
-  useEffect(() => void isEnabled().then(setStarts, () => {}), []);
+  useEffect(() => void isEnabled().then(setStarts, () => setStarts(false)), []);
   return (
     <Group>
       <Setting id="autostart" detail="Orither waits in the tray, so your phones stay connected.">
-        <Toggle on={starts} label="Start with this computer" onChange={(on) => void (on ? enable() : disable()).then(() => setStarts(on))} />
+        {starts === undefined ? <SwitchBone /> : <Toggle on={starts} label="Start with this computer" onChange={(on) => void (on ? enable() : disable()).then(() => setStarts(on))} />}
       </Setting>
       <Setting id="clipboard" detail="Copy on one device, paste on the other.">
-        <Toggle on={state.data?.enabled ?? false} label="Share the clipboard" disabled={!state.data} onChange={share} />
+        {state.loading && !state.data ? <SwitchBone /> : <Toggle on={state.data?.enabled ?? false} label="Share the clipboard" disabled={!state.data} onChange={share} />}
       </Setting>
       <Setting id="sidebar-names" detail="A narrow window shows icons only, whatever you choose.">
         <Toggle on={!collapsed} label="Show names in the sidebar" onChange={(on) => setCollapsed(!on)} />
@@ -36,12 +37,12 @@ export function General() {
 }
 
 export function Notifications() {
-  const [on, setOn] = useState(true);
-  useEffect(() => void call<{ enabled: boolean }>("notifications", "state").then((state) => setOn(state.enabled), () => {}), []);
+  const [on, setOn] = useState<boolean>();
+  useEffect(() => void call<{ enabled: boolean }>("notifications", "state").then((state) => setOn(state.enabled), () => setOn(true)), []);
   return (
     <Group>
       <Setting id="phone-notifications" detail="They pop up like this computer's own, and a click opens the app in a window.">
-        <Toggle on={on} label="Show phone notifications on this computer" onChange={(next) => void call("notifications", "enable", { on: next }).then(() => setOn(next))} />
+        {on === undefined ? <SwitchBone /> : <Toggle on={on} label="Show phone notifications on this computer" onChange={(next) => void call("notifications", "enable", { on: next }).then(() => setOn(next))} />}
       </Setting>
     </Group>
   );
@@ -72,6 +73,7 @@ export function SoundAndCamera() {
   const phone = usePhone();
   const devices = useCall<Device[]>("hardware", "devices");
   const { busy, problem, ask } = useDevices(devices);
+  if (!devices.data && devices.loading && !devices.away) return <OptionBones of={[[1, "switch"], [1, "switch"], [1, "switch"]]} />;
   if (!devices.data) return <p className="dim">{phone?.online ? devices.error : `This shows once ${phone?.device.name} is connected.`}</p>;
   return (
     <Group>
@@ -104,7 +106,7 @@ export function KeyboardAndTrackpad() {
   const [state, setState] = useState<Remote>();
   useEffect(() => void call<Remote>("input", "state").then(setState, () => {}), []);
   useNotice<Remote>("input", "state", setState, { everyPhone: true });
-  if (!state) return null;
+  if (!state) return <OptionBones of={[[1, "none"]]} />;
   const how = state.asks === false ? "Open Trackpad in Orither on the phone. Programs run as administrator ignore it." : "Open Trackpad in Orither on the phone. This computer asks once whether to allow it.";
   return (
     <Group>
@@ -128,6 +130,7 @@ const BLUETOOTH: Partial<Record<Audio["state"], string>> = {
 export function Calls() {
   const phone = usePhone();
   const sound = useCallSound(phone?.id);
+  if (sound === undefined) return <OptionBones of={[[2, "places"], [1, "none"]]} />;
   if (!sound) return <p className="dim">This shows once {phone?.device.name} is connected.</p>;
   const bluetooth = BLUETOOTH[sound.state];
   return (

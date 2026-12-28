@@ -8,6 +8,19 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
             android:taskAffinity="dev.orither.stage" />
         <activity
+            android:name=".stage.StartActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:taskAffinity="dev.orither.stage.start"
+            android:theme="@style/Theme.Orither.Start" />
+        <activity
+            android:name=".stage.PickerActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Orither.Picker" />
+        <activity
             android:name=".stage.PageActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"

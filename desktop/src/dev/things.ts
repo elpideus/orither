@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 
 import clip from "./clip.webm?url";
 import { picture, silence } from "./made";
+import { photo, PHOTOS, show, shows, sizeOfPhoto } from "./showcase";
 import { manyFiles } from "./states";
 
 const minutes = (count: number) => Date.now() - count * 60_000;
@@ -43,6 +44,7 @@ let things: Thing[] = [
 const params = new URLSearchParams(location.search);
 if (params.has("many")) things = manyFiles;
 if (params.has("empty")) things = [];
+if (shows) things = [...["DCIM", "DCIM/Camera", "Documents", "Download", "Music", "Pictures"].map((path) => folder(path, 900)), ...show.files.map(([name, mime, size, age]) => file(name, mime, size, age))];
 
 const inside = (path: string, folder: string) => path.startsWith(`${folder}/`);
 const isIn = (path: string, folder: string) => inside(path, folder) && !path.slice(folder.length + 1).includes("/");
@@ -117,13 +119,13 @@ export async function dragged(method: string, wanted: { size: number | null }[] 
   return wanted.length;
 }
 
-const TOTAL = params.has("many") ? 9_000 : 300;
+const TOTAL = params.has("many") ? 9_000 : shows ? PHOTOS : 300;
 const SHAPES = [[4000, 3000], [3000, 4000], [4000, 2250], [1080, 2400], [3000, 3000], [4000, 3000], [12000, 2400]];
-const isVideo = (id: number) => id % 11 === 3;
-const shapeOf = (id: number) => SHAPES[id % SHAPES.length];
+const isVideo = (id: number) => !shows && id % 11 === 3;
+const shapeOf = (id: number) => (shows ? sizeOfPhoto(id) : SHAPES[id % SHAPES.length]);
 /** One the computer cannot read itself, and one nobody can. */
-const isHeic = (id: number) => id % 11 === 5;
-const isBroken = (id: number) => id === 8;
+const isHeic = (id: number) => !shows && id % 11 === 5;
+const isBroken = (id: number) => !shows && id === 8;
 
 const deleted = new Set<number>();
 
@@ -155,6 +157,7 @@ export function pictureOf(feature: string, method: string, body: Record<string, 
     const id = Number(body.id);
     const [width, height] = shapeOf(id);
     if (method !== "thumbnail" && (isBroken(id) || (method === "original" && isHeic(id)))) return NOTHING;
+    if (shows) return photo(id);
     const scale = method === "thumbnail" ? 360 / Math.max(width, height) : 1;
     return picture(`photo ${id}`, Math.round(width * scale), Math.round(height * scale));
   }

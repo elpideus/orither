@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The spring of ui/Orbit.kt over one second: a damping of 0.72, a stiffness of 60, and a little speed to begin with. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M0,0 C0.042,0.029 0.083,0.183 0.125,0.329 C0.167,0.475 0.208,0.618 0.25,0.725 C0.292,0.832 0.333,0.905 0.375,0.952 C0.417,0.999 0.458,1.021 0.5,1.031 C0.542,1.041 0.583,1.04 0.625,1.036 C0.667,1.032 0.708,1.026 0.75,1.02 C0.792,1.015 0.833,1.01 0.875,1.007 C0.917,1.003 0.958,1.001 1,1" />

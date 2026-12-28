@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { call, useNotice } from "../../core/link";
 import { Button, CopyButton, Group, Option, Select, Toggle, when } from "../../ui/kit";
+import { OptionBones } from "../../ui/Skeleton";
 import { Setting } from "../settings/Setting";
 import { AI, type Choice, type Entry, type State } from "./types";
 import "./ai.css";
@@ -18,10 +19,11 @@ const SHOWN = 12;
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function Log() {
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [entries, setEntries] = useState<Entry[]>();
   const [all, setAll] = useState(false);
-  useEffect(() => void call<Entry[]>(AI, "log").then(setEntries, () => {}), []);
-  useNotice<Entry>(AI, "logged", (entry) => setEntries((shown) => [entry, ...shown]), { everyPhone: true });
+  useEffect(() => void call<Entry[]>(AI, "log").then(setEntries, () => setEntries([])), []);
+  useNotice<Entry>(AI, "logged", (entry) => setEntries((shown = []) => [entry, ...shown]), { everyPhone: true });
+  if (!entries) return null;
   return (
     <Group title="Activity">
       <Setting id="ai-log" detail={entries.length ? undefined : "Nothing yet."}>
@@ -50,7 +52,7 @@ function Log() {
 export function AiSettings() {
   const [state, setState] = useState<State>();
   useEffect(() => void call<State>(AI, "state").then(setState, () => {}), []);
-  if (!state) return null;
+  if (!state) return <OptionBones of={[[2, "switch"]]} />;
   const change = (method: string, body: object) => void call<State>(AI, method, body).then(setState, () => {});
   const areas = [...new Set(state.tools.map(({ area }) => area))];
   const add = `claude mcp add orither -- ${state.command}`;

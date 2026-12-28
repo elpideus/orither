@@ -6,10 +6,20 @@ import { usePhone } from "../../core/link";
 import { OffNotice, OffPage, useOff } from "../../ui/Access";
 import { Empty, Loaded, Notice, PageHead, Search, Segmented } from "../../ui/kit";
 import { index, query, rank } from "../search/rank";
-import { AppTile } from "./AppTile";
+import { filling, Skeleton } from "../../ui/Skeleton";
+import { AppTile, TileBones } from "./AppTile";
 import { launch, useApps, useIntegrated, useMostUsed } from "./shared";
 import { names } from "../files/sort";
 import "./apps.css";
+
+/** The window full of them, in columns of 96 and rows of 104. */
+const appBones = () => (
+  <Skeleton className="page-body" open="down">
+    <div className="apps-grid">
+      <TileBones count={Math.ceil(window.innerWidth / 96) * filling(104)} />
+    </div>
+  </Skeleton>
+);
 
 /** Moves between tiles as they lie on the page, up and down included. */
 function moveInGrid(event: React.KeyboardEvent<HTMLElement>) {
@@ -75,7 +85,7 @@ function Page() {
       </PageHead>
       {windows && integrated && <OffNotice access={windows} />}
       {apps.away && apps.data && <Notice>{phone?.device.name} is not connected. Its apps open again as soon as it is back.</Notice>}
-      <Loaded remote={apps} shape="tiles">
+      <Loaded remote={apps} skeleton={appBones()}>
         {() =>
           shown.length ? (
             <div className="page-body">

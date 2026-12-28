@@ -396,6 +396,11 @@ internal fun NavRow(
     }
 }
 
+/** The place of a [NavRow] with a picture of [size], as high as that one is where each of its texts takes one line. */
+@Composable
+internal fun RowBones(size: Dp, title: Float, about: Float) =
+    ListItem({}, enabled = false, leadingContent = { Bone(Modifier.size(size)) }, supportingContent = { BoneLine(about) }, shapes = rowShapes(), colors = rowColors()) { BoneLine(title) }
+
 /** A row about something with a button of its own, which comes under the words when those are large or have little room. */
 @Composable
 internal fun ActionRow(title: String, about: String?, @DrawableRes icon: Int, action: String, modifier: Modifier = Modifier, main: Boolean = false, onAction: () -> Unit) {

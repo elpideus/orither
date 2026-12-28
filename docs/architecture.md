@@ -2082,7 +2082,7 @@ GTK theme's name, the portal's `SettingChanged` and the two registry keys. A cha
 No other colour shows while Orither starts. `theme.rs` reads the colours first and makes the
 window in the desktop's background, and a script gives it to the page before the page's own
 files run. WebKitGTK's first picture is sometimes an empty, black one, so on Linux the web view
-stays transparent until the page says that it has drawn (`main.tsx`).
+stays transparent until the page says that it has drawn (`index.html`).
 
 `theme.rs` reports the colours as the desktop has them. The UI (`core/palette.ts`) makes the
 layers from them: the window's colour is the background, the view's the columns, the button's

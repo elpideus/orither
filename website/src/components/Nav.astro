@@ -1,0 +1,56 @@
+---
+import Wordmark from "./Wordmark.astro";
+import { REPO } from "../data/site";
+import { address, copy, type Which } from "../i18n";
+interface Props { locale: string; which?: Which }
+const { locale, which } = Astro.props;
+const t = copy(locale).nav;
+const links = [
+  { label: t.features, href: address(locale, "features"), here: which === "features" },
+  { label: t.brand, href: address(locale, "brand"), here: which === "brand" },
+  { label: t.source, href: REPO, here: false },
+];
+---
+<header class="nav wrap" data-nav>
+  <a class="home" href={address(locale)} aria-label={t.home}><Wordmark /></a>
+  <nav aria-label={t.main}>
+    <ul>
+      {links.map(({ label, href, here }) => <li><a class="link" href={href} aria-current={here ? "page" : undefined}><span>{label}</span></a></li>)}
+      <li><a class="get" href={which === "home" ? "#download" : `${address(locale)}#download`}><i aria-hidden="true"></i><span>{t.download}</span></a></li>
+    </ul>
+  </nav>
+</header>
+
+<style>
+  .nav { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding-block: 18px; pointer-events: none; }
+  /* What scrolls under it fades out before it gets there. */
+  .nav::before { content: ""; position: absolute; z-index: -1; inset: 0 0 -30px; background: linear-gradient(var(--page) 66%, transparent); opacity: 0; transition: opacity 0.4s; }
+  :global(html[data-lit]) .nav::before { opacity: 0.97; }
+  .nav > * { pointer-events: auto; }
+  .home { display: block; padding: 8px; margin: -8px; --dot: var(--ink); }
+  /* No green before the visitor knows whose it is. */
+  :global(html[data-lit]) .home { --dot: var(--green); }
+  .home :global(.wordmark) { height: 25px; width: auto; overflow: visible; }
+  .home :global(.letter) { transition: opacity 0.35s var(--land), translate 0.6s var(--land); transition-delay: calc(var(--i) * 18ms); }
+  .home :global(.dot) { transition: translate 0.8s var(--land), fill 0.8s; }
+  /* Folded: the letters leave, and the dot lands in its place round the O. */
+  :global(html[data-scrolled]) .home:not(:hover, :focus-visible) :global(.letter) { opacity: 0; translate: -10px 0; transition-delay: calc((6 - var(--i)) * 14ms); }
+  :global(html[data-scrolled]) .home:not(:hover, :focus-visible) :global(.dot) { translate: -34.3px 3px; }
+  /* Whole, its dot hops. */
+  :global(html:not([data-scrolled])) .home:is(:hover, :focus-visible) :global(.dot) { translate: 0 -5px; }
+  ul { display: flex; align-items: center; gap: clamp(14px, 2vw, 30px); font-size: 0.9375rem; }
+  a { text-decoration: none; }
+  .link { position: relative; display: block; padding: 8px 0; }
+  .link::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; opacity: 0; translate: 0 -14px; transition: translate 0.5s var(--land), opacity 0.2s; }
+  .link:hover::after, .link:focus-visible::after, .link[aria-current]::after { opacity: 1; translate: 0 0; }
+  .link[aria-current]::after { background: var(--green); }
+  .link[aria-current]:is(:hover, :focus-visible)::after { translate: 0 -4px; }
+  .get { position: relative; display: block; overflow: hidden; padding: 9px 18px; border-radius: 99px; background: var(--ink); color: var(--night); font-weight: 560; isolation: isolate; }
+  .get i { position: absolute; z-index: -1; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--green); scale: 0; transition: scale 0.6s var(--land); }
+  .get:hover i, .get:focus-visible i { scale: 16; }
+  .get:active { scale: 0.97; }
+  .home { flex: none; }
+  /* On a phone there is room for the first one, if it is not a narrow one; the others are at the end of the page. */
+  @media (max-width: 640px) { li:has(.link):not(:first-child) { display: none; } ul { gap: 14px; font-size: 0.875rem; } .get { padding: 9px 15px; } }
+  @media (max-width: 389px) { li:has(.link) { display: none; } }
+</style>

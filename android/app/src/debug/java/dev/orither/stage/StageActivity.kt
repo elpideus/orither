@@ -1,15 +1,23 @@
 package dev.orither.stage
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.lifecycleScope
 import dev.orither.feature.access.Item
 import dev.orither.feature.access.Need
@@ -17,9 +25,11 @@ import dev.orither.feature.access.State
 import dev.orither.feature.access.Use
 import dev.orither.feature.access.What
 import dev.orither.feature.hardware.Stop
+import dev.orither.feature.input.InputWay
 import dev.orither.ui.Finding
 import dev.orither.ui.Alone
 import dev.orither.ui.LocalBackend
+import dev.orither.ui.LocalInputWay
 import dev.orither.ui.LocalLooks
 import dev.orither.ui.LocalMemory
 import dev.orither.ui.Memory
@@ -27,6 +37,7 @@ import dev.orither.ui.OritherTheme
 import dev.orither.ui.Plug
 import dev.orither.ui.edgeToEdge
 import dev.orither.ui.Root
+import dev.orither.ui.ShareSheet
 import dev.orither.ui.Thing
 import dev.orither.ui.guide.BLUETOOTH
 import dev.orither.ui.guide.Brand
@@ -35,6 +46,9 @@ import dev.orither.ui.guide.LocalBrand
 import dev.orither.ui.guide.NOTICES
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** States a phone and its computers can be in, by name. */
 internal val scenes: Map<String, FakeBackend.(Brand) -> Unit> = mapOf(
@@ -42,6 +56,18 @@ internal val scenes: Map<String, FakeBackend.(Brand) -> Unit> = mapOf(
     "busy" to {
         busy()
         access.value = FakeBackend.phone(setOf(Need.BATTERY))
+    },
+    "showcase" to { showcase() },
+    "showcase-busy" to {
+        showcase()
+        uses.value = listOf(
+            Use(What.SCREEN, "studio", SystemClock.elapsedRealtime() - 250_000),
+            Use(What.CAMERA, "studio", SystemClock.elapsedRealtime() - 70_000),
+        )
+    },
+    "showcase-first" to {
+        showcase()
+        computers.value = emptyList()
     },
     "stopped" to {
         uses.value = listOf(Use(What.CAMERA, "a", SystemClock.elapsedRealtime() - 250_000))
@@ -108,18 +134,23 @@ internal val scenes: Map<String, FakeBackend.(Brand) -> Unit> = mapOf(
  *     adb shell am start -S -n dev.orither/.stage.StageActivity --es scene left --es brand xiaomi
  *
  * `scene` is one of [scenes], `brand` a maker, `found` what a check of the connection finds, `calm true`
- * leaves the phone's own colours out, `comes 2000` has the first computer answer after so long, `forgetful true` brings the person back from every page with nothing
- * done, `new true` shows a computer that was just linked, `setup true` plays a cable being plugged in and
+ * leaves the phone's own colours out, `comes 2000` has the first computer answer after so long, `ready 2000` is a phone that
+ * knows nothing for so long, `forgetful true` brings the person back from every page with nothing done, `new true` shows a computer that was just linked, `setup true` plays a cable being plugged in and
  * the setup after it, and `cabled true` is a phone that a cable has set up before.
+ *
+ * The scenes that begin with `showcase` are for pictures of the app: one computer, and nothing that nobody
+ * would have. In every scene the trackpad finds a computer that obeys, and files or photos are picked by
+ * themselves and take a moment to go.
  */
-class StageActivity : ComponentActivity() {
+open class StageActivity : ComponentActivity() {
+    internal val backend = FakeBackend()
     private val brand get() = intent.getStringExtra("brand").orEmpty()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         edgeToEdge()
         val scene = intent.getStringExtra("scene") ?: "ready"
-        val backend = FakeBackend().apply { requireNotNull(scenes[scene]) { "no scene $scene, only ${scenes.keys}" }(Brand.of(brand)) }
+        backend.apply { requireNotNull(scenes[scene]) { "no scene $scene, only ${scenes.keys}" }(Brand.of(brand)) }
         intent.getStringExtra("found")?.let { backend.found = Finding.valueOf(it.uppercase()) }
         backend.forgetful = intent.getBooleanExtra("forgetful", false)
         getSharedPreferences(MEMORY, MODE_PRIVATE).edit().clear().commit()
@@ -133,11 +164,25 @@ class StageActivity : ComponentActivity() {
                 backend.comes()
             }
         }
+        intent.getIntExtra("ready", 0).takeIf { it > 0 }?.let { after ->
+            backend.ready.value = false
+            lifecycleScope.launch {
+                delay(after.toLong())
+                backend.ready.value = true
+            }
+        }
         if (intent.getBooleanExtra("setup", false)) lifecycleScope.launch { backend.setUp(memory) }
         var guide by mutableStateOf(intent.hasExtra("guide"))
         var thing by mutableStateOf(intent.getStringExtra("guide")?.let(Thing::of))
         setContent {
-            CompositionLocalProvider(LocalBackend provides backend, LocalMemory provides memory, LocalLooks provides looks, LocalBrand provides Brand.of(brand)) {
+            CompositionLocalProvider(
+                LocalBackend provides backend,
+                LocalMemory provides memory,
+                LocalLooks provides looks,
+                LocalBrand provides Brand.of(brand),
+                LocalInputWay provides Obeys,
+                LocalActivityResultRegistryOwner provides picks,
+            ) {
                 OritherTheme(isSystemInDarkTheme(), dynamic = !intent.getBooleanExtra("calm", false)) {
                     if (guide) {
                         Guide(thing, open = { startActivity(Intent(this, PageActivity::class.java)) }) { guide = false }
@@ -147,7 +192,23 @@ class StageActivity : ComponentActivity() {
                             guide = true
                         })
                     }
+                    val lot by backend.lot.collectAsState()
+                    lot?.let { ShareSheet(it, going = true, files = 0, link = false, computers = null, before = 0, chosen = null, onPick = {}, onCancel = backend::cancel) { backend.lot.value = null } }
                 }
+            }
+        }
+    }
+
+    /** Whoever is to pick files or photos has picked these at once. Android's other questions get no answer. */
+    private val picks = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                val names = when (contract) {
+                    is ActivityResultContracts.OpenMultipleDocuments -> listOf("Tickets.pdf")
+                    is ActivityResultContracts.PickMultipleVisualMedia -> listOf("Harbour.jpg", "Old town.jpg", "Sunset.jpg")
+                    else -> return
+                }
+                window.decorView.post { dispatchResult(requestCode, names.map { Uri.Builder().scheme("stage").path(it).build() }) }
             }
         }
     }
@@ -155,4 +216,10 @@ class StageActivity : ComponentActivity() {
     private companion object {
         const val MEMORY = "stage"
     }
+}
+
+/** A computer that takes whatever the trackpad and the keys send. */
+internal object Obeys : InputWay {
+    override suspend fun ask(method: String, body: JsonObject) = buildJsonObject { put("ready", true) }
+    override fun tell(method: String, body: JsonObject) = Unit
 }

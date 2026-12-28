@@ -1,0 +1,49 @@
+---
+import Anywhere from "../components/chapters/Anywhere.astro";
+import Apps from "../components/chapters/Apps.astro";
+import Calls from "../components/chapters/Calls.astro";
+import Chats from "../components/chapters/Chats.astro";
+import Code from "../components/chapters/Code.astro";
+import Download from "../components/chapters/Download.astro";
+import Film from "../components/chapters/Film.astro";
+import Faq from "../components/chapters/Faq.astro";
+import Photos from "../components/chapters/Photos.astro";
+import Pickup from "../components/chapters/Pickup.astro";
+import Plain from "../components/chapters/Plain.astro";
+import Setup from "../components/chapters/Setup.astro";
+import Gate from "../components/Gate.astro";
+import Story from "../components/Story.astro";
+import film from "../../film/film.json";
+import { address, base, copy } from "../i18n";
+import Page from "../layouts/Page.astro";
+const { locale } = Astro.props;
+const t = copy(locale);
+const full = (path: string) => new URL(path, Astro.site).href;
+const about = [{
+  "@type": "VideoObject", name: `Orither: ${t.film.title}`, description: t.film.description, thumbnailUrl: full(`${base}film/poster.jpg`), uploadDate: "2026-12-28T12:00:00+01:00", duration: `PT${Math.round(film.length)}S`,
+  contentUrl: full(`${base}film/orither.mp4`), url: `${full(address(locale))}#film`, inLanguage: "en", caption: full(`${base}film/${locale}.vtt`), width: 1920, height: 1080,
+}, { "@type": "FAQPage", mainEntity: t.faq.items.map(({ q, a }) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) }];
+---
+<Page {locale} which="home" {about}>
+  <Gate {locale} slot="gate" />
+  <Story {locale} />
+  <Code {locale} />
+  <Chats {locale} />
+  <Calls {locale} />
+  <Apps {locale} />
+  <Photos {locale} />
+  <Pickup {locale} />
+  <Anywhere {locale} />
+  <Film {locale} />
+  <Setup {locale} />
+  <Plain {locale} />
+  <Faq {locale} />
+  <Download {locale} />
+</Page>
+
+<script>
+  import { land } from "../motion/land";
+  import { thread } from "../motion/thread";
+  land();
+  thread();
+</script>

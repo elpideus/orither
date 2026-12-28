@@ -1,6 +1,19 @@
-<p align="center"><img src="desktop/src-tauri/icons/icon.svg" width="96" alt=""></p>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/svg/wordmark-on-dark.svg">
+    <img src="brand/svg/wordmark-on-light.svg" width="300" alt="Orither">
+  </picture>
+</h1>
 
-<h1 align="center">Orither</h1>
+<p align="center">Your phone buzzes. Leave it there.</p>
+
+<p align="center">
+  <b><a href="https://elpideus.github.io/orither/">Website</a></b> ·
+  <a href="#download">Download</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#status">What it can't do yet</a>
+</p>
 
 <p align="center">
   <a href="https://github.com/elpideus/orither/releases/latest"><img src="https://img.shields.io/github/v/release/elpideus/orither?label=release" alt="Latest release"></a>
@@ -8,12 +21,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/elpideus/orither" alt="GNU General Public License v3"></a>
 </p>
 
-Your phone, on your computer. Orither is an open source alternative to Phone
-Link and KDE Connect: link an Android phone once, and its messages, photos,
-files, apps, screen, microphone, speaker and camera are a click away, at home or
-across the world.
+Orither puts your Android phone on your computer. It is an open source alternative
+to Phone Link and KDE Connect, for Linux and Windows: link the phone once, and its
+messages, calls, photos, files, apps, screen, microphone, speaker and camera are a
+click away, at home or across the world. No account, no ads, no tracking.
 
-![Orither's home page, with sample data: search, the phone's apps, notifications and chats](docs/screenshot.webp)
+See it in [a film of one minute](https://elpideus.github.io/orither/#film), or on
+[the website](https://elpideus.github.io/orither/), which is in ten languages.
+
+![Orither's home page, with made-up people and apps: search, the phone's apps, notifications and chats](docs/screenshot.webp)
 
 ## Download
 
@@ -81,25 +97,42 @@ before 0.6 cannot do that yet, so plug that phone in once.
 
 ## What it does
 
+### Talking to people
+
 | | |
 | --- | --- |
-| **Linking** | Plug the phone in once: Orither installs its app there, links it and turns everything on. The link needs no cable afterwards. It survives restarts and changing networks, and moves onto the USB cable whenever the phone is plugged in with USB debugging on: the quickest way, for the screen above all. |
 | **Messages** | Read SMS threads, and answer a text while its notification is on the phone, or once you have read it here. One-time codes get a copy button, and pop up as they arrive. |
-| **Search** | Press Ctrl+K, or just type on the home page, and open any app, chat, person or setting with Enter. |
-| **Several phones** | Link as many of your phones as you like. One is in focus, and the others are a click away at the top of the sidebar. Calls and notifications come in from all of them. |
 | **WhatsApp** | Orither's own WhatsApp client, as a page of Orither: chats drawn by Orither, linked to your phone as a device of its own, with no browser behind them. It is not WhatsApp's own program, and WhatsApp's terms name unofficial apps among the things that can get an account banned, so it says so and asks before it links. WhatsApp Web, WhatsApp's own, is one click away instead. The home page shows the latest chats either way. |
 | **Calls** | Answer, decline and make calls from the computer: phone calls, and WhatsApp, Telegram, Signal and other apps' calls. A ringing phone shows on the computer even while Orither's window is closed. The call can use the computer's microphone and speakers or headphones, over Orither's link. |
-| **Gallery and files** | Browse the phone's photos and storage, and move files both ways. |
-| **Clipboard** | Copy on one device, paste on the other. Text and files both work. |
-| **Screen** | See and control the phone from a window, even with its screen off. |
+| **Notifications** | The phone's notifications show up on the computer. A click opens the app in a window of its own, on the page the notification leads to, as a tap on the phone would. WhatsApp's open the chat in Orither's WhatsApp page instead. Dismiss one on either device and it goes from both. |
+
+### Using the phone from here
+
+| | |
+| --- | --- |
 | **Apps** | Every phone app is listed in Orither and opens with one click. |
 | **Integrated Mode** | A phone app opens in a resizable window of its own, with its own icon and name, as if it were installed on the computer. |
+| **Screen** | See and control the phone from a window, even with its screen off. |
 | **Send to computer** | A Quick Settings button moves the app you're using on the phone to a window on the computer, where you left off. A tap sends it to the computer you used last, and a long press lets you choose. Closing the window gives it back to the phone. |
-| **Notifications** | The phone's notifications show up on the computer. A click opens the app in a window of its own, on the page the notification leads to, as a tap on the phone would. WhatsApp's open the chat in Orither's WhatsApp page instead. Dismiss one on either device and it goes from both. |
-| **Hardware** | The phone's speaker and microphone appear as audio devices on the computer, and its camera as a webcam, with the picture the right way up however you hold the phone. On Windows, the phone plays what the computer plays, and its microphone needs a virtual sound cable. |
+| **Search** | Press Ctrl+K, or just type on the home page, and open any app, chat, person or setting with Enter. |
+| **Gallery and files** | Browse the phone's photos and storage, and move files both ways. |
+| **Clipboard** | Copy on one device, paste on the other. Text and files both work. |
+| **Several phones** | Link as many of your phones as you like. One is in focus, and the others are a click away at the top of the sidebar. Calls and notifications come in from all of them. |
+
+### Using the phone for the computer
+
+| | |
+| --- | --- |
 | **Trackpad and keyboard** | The phone becomes the computer's trackpad and keyboard: the keyboard stays up, suggesting words as it types, and the space above it is the trackpad. Ctrl, Shift, Alt and Super stay pressed for as long as you hold them, so Super alone opens the start menu and Super with another key is a shortcut. With **Zoom** on, pinching zooms the computer's screen, or on Windows the program under the pointer. |
 | **Second screen** | The phone becomes another monitor of the computer: windows move onto it, and touch works on it. Over Wi-Fi, and smoothest over a USB cable. KDE Plasma 6 and GNOME. On KDE, the display settings offer it in several resolutions, and turning it upright there turns the phone's picture too. |
 | **The computer's screens** | See the computer's monitors on the phone, one at a time, pick another with its number, and control the computer with the phone as its trackpad, the keyboard a tap away. |
+| **Speaker, microphone and webcam** | The phone's speaker and microphone appear as audio devices on the computer, and its camera as a webcam, with the picture the right way up however you hold the phone. On Windows, the phone plays what the computer plays, and its microphone needs a virtual sound cable. |
+
+### Underneath
+
+| | |
+| --- | --- |
+| **Linking** | Plug the phone in once: Orither installs its app there, links it and turns everything on. The link needs no cable afterwards. It survives restarts and changing networks, and moves onto the USB cable whenever the phone is plugged in with USB debugging on: the quickest way, for the screen above all. |
 | **Looks** | Orither takes on the desktop's colours, light or dark, and changes with them while it is open: KDE's colour scheme, GTK colours such as matugen's, a GTK theme, or GNOME's and Windows' light or dark and accent. |
 | **AI tools** | Claude Code, Demido Studio or any AI tool that speaks MCP can use Orither: read the phone's notifications, texts, calls and files, and act on them each time you allow it. Off until you turn it on. |
 
@@ -118,7 +151,7 @@ Android's restricted settings and Play Protect's checks on downloaded apps don't
 get in the way. Orither carries Android's `adb` tool itself, so there is nothing
 else to install, on Windows too.
 
-Coming from Orither 0.6 or older? This version starts afresh, once, and forgets
+Coming from Orither 0.6 or older? Since 0.7.0 Orither starts afresh, once, and forgets
 the phones that were linked. Plug each one in all the same: Orither updates its
 app, links it and sets it up again.
 
@@ -209,8 +242,8 @@ that two devices are talking and from which addresses.
 
 ## Status
 
-This is an early version. It has been tested on a Xiaomi POCO F7 on Android 16
-with a Linux computer running KDE Plasma. Setup by cable and the main features
+Orither has not been tried on many phones yet. It has been tested on a Xiaomi POCO F7
+on Android 16 with a Linux computer running KDE Plasma. Setup by cable and the main features
 were also tried on emulators with Android 10, 13, 16 and 17 and a Linux computer,
 and with Android 16 and a Windows 11 virtual machine.
 
@@ -316,6 +349,7 @@ to let phones in, which asks for an administrator's password once.
   icon beside the clock while one does.
 - **Xiaomi phones:** HyperOS may stop Orither in the background unless **Autostart**
   is on. The app shows a shortcut to that setting on these phones.
+- **Language:** Orither speaks English only, for now. Its website speaks ten languages.
 - **Also untested:** viewing a locked phone, and pasting copied files into a file
   manager.
 
@@ -399,6 +433,14 @@ cd android
 adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
 ```
 
+The website is a project of its own, see [website/README.md](website/README.md):
+
+```bash
+cd website
+pnpm install
+pnpm dev
+```
+
 Tests:
 
 ```bash
@@ -434,14 +476,23 @@ the Android app, signs them, and publishes them as a release with the update
 manifest installed copies read. [docs/releasing.md](docs/releasing.md) has the
 details, pre-releases, and the signing keys.
 
+The website goes online by itself when it changes on `main`
+([website.yml](.github/workflows/website.yml)). Its download buttons always lead to the
+newest release.
+
 ## Project layout
 
 ```
 crates/orither-link     The encrypted link: identity, pairing, routes, sessions
 crates/orither-viewer   The window that decodes a phone screen and takes input
+crates/orither-monitor  The phone as another monitor, and the computer's screens for the phone
+crates/orither-camera   The phone's camera as a webcam on Windows
 crates/orither-ffi      The link, as the Android app calls it
+helpers/whatsapp        The helper behind Orither's own WhatsApp client
 scripts                 Versions and releases, see docs/releasing.md
 tools/testbed           An Android emulator, an isolated Linux session and a Windows VM, see docs/testing.md
+brand                   The logo, its colours and the files to download, see brand/README.md
+website                 The website and its film, see website/README.md
 desktop/src             The UI: React, with one folder per feature
 desktop/src-tauri       The desktop app: Tauri, with one module per feature
 android                 The Android app: Compose, with one package per feature

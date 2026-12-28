@@ -35,7 +35,8 @@ private const val QUICK_MS = 350L
 
 /**
  * Sending to a computer, over the app it was shared from: first which computer takes it, then, while it is
- * [going], how far [lot] is. [computers] is null until they are known.
+ * [going], how far [lot] is. [computers] is null until they are known, and there were
+ * so many [before].
  */
 @Composable
 internal fun ShareSheet(
@@ -44,6 +45,7 @@ internal fun ShareSheet(
     files: Int,
     link: Boolean,
     computers: List<Peer>?,
+    before: Int,
     chosen: String?,
     onPick: (Peer) -> Unit,
     onCancel: () -> Unit,
@@ -71,8 +73,9 @@ internal fun ShareSheet(
     Sheet(title, onClose) {
         when {
             going -> lot?.let { Going(it, onCancel, onClose) }
-            computers != null && computers.isEmpty() -> Text(stringResource(R.string.handoff_none), Modifier.padding(horizontal = 8.dp))
-            computers != null -> ComputerChoice(computers, chosen, onPick, away = stringResource(R.string.share_away))
+            computers == null -> ComputersComing(before)
+            computers.isEmpty() -> Text(stringResource(R.string.handoff_none), Modifier.padding(horizontal = 8.dp))
+            else -> ComputerChoice(computers, chosen, onPick, away = stringResource(R.string.share_away))
         }
     }
 }

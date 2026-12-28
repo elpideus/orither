@@ -7,6 +7,7 @@ import { useNav } from "../../core/nav";
 import { Back } from "../../ui/Back";
 import { Button, Empty } from "../../ui/kit";
 import { choose, useClient, wantChat, type Client } from "./client";
+import { ChatListBones } from "./native/ChatList";
 import { NativePage } from "./native/Page";
 import { useWeb } from "./shared";
 import "./whatsapp.css";
@@ -98,7 +99,13 @@ const NOT_AFFILIATED = "This is WhatsApp Web, from WhatsApp itself. Orither is n
 /** Orither's own client, or WhatsApp Web for who chose it. */
 function Page() {
   const client = useClient();
-  if (!client) return <section className="pane whatsapp-page" />;
+  if (!client) {
+    return (
+      <div className="split wa">
+        <ChatListBones />
+      </div>
+    );
+  }
   return client.mode === "native" ? <NativePage client={client} /> : <WebPage client={client} />;
 }
 

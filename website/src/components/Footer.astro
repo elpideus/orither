@@ -1,0 +1,47 @@
+---
+import Wordmark from "./Wordmark.astro";
+import { REPO } from "../data/site";
+import { address, copy, locales, type Which } from "../i18n";
+interface Props { locale: string; which?: Which }
+const { locale, which } = Astro.props;
+const { footer, nav } = copy(locale);
+const links = [
+  { label: nav.features, href: address(locale, "features") },
+  { label: nav.brand, href: address(locale, "brand") },
+  { label: footer.source, href: REPO },
+  { label: footer.releases, href: `${REPO}/releases` },
+  { label: footer.problem, href: `${REPO}/issues` },
+  { label: footer.sounds, href: `${REPO}/blob/main/website/SOUNDS.md` },
+];
+---
+<footer class="foot wrap">
+  {/* Only where there is a phone to leave alone. */}
+  {which === "home" && <p class="count" data-picked>{footer.never}</p>}
+  <ul>{links.map(({ label, href }) => <li><a href={href}>{label}</a></li>)}</ul>
+  <nav aria-label={nav.language}><ul class="tongues">{Object.entries(locales).map(([id, { lang, name }]) => <li><a href={address(id, which ?? "home")} lang={lang} hreflang={lang} aria-current={id === locale ? "page" : undefined}>{name}</a></li>)}</ul></nav>
+  <div class="word"><Wordmark /></div>
+</footer>
+
+<style>
+  .foot { padding-block: clamp(36px, 7vh, 100px) var(--edge); overflow: clip; }
+  .count { font: 560 var(--title) / 1 var(--display); letter-spacing: -0.035em; }
+  ul { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 28px; font-size: 0.9375rem; color: var(--muted); }
+  .tongues { margin-top: 14px; font-size: var(--small); gap: 2px 22px; }
+  li a { display: block; padding: 6px 0; text-decoration-color: transparent; transition: color 0.2s, text-decoration-color 0.2s; }
+  li a:hover { color: var(--ink); text-decoration-color: currentColor; }
+  li a[aria-current] { color: var(--ink); }
+  .word { margin-top: clamp(60px, 10vh, 140px); }
+  .word :global(.wordmark) { width: 100%; height: auto; overflow: visible; }
+</style>
+
+<script>
+  import { times, words } from "../i18n/words";
+  import { still, touch } from "../motion/clock";
+  import { onPicked } from "../motion/picked";
+  // The dot comes home: it is the i's.
+  const home = document.querySelector<SVGCircleElement>(".foot .dot")!;
+  if (!still() && document.querySelector("[data-stop]")) Object.assign(home.dataset, { stop: "", size: "fit" });
+  const { never, once, many } = words.footer;
+  // Whoever reads this on a phone has it in the hand.
+  onPicked((n) => { for (const at of document.querySelectorAll("[data-picked]")) at.textContent = n || !touch() ? times(n, never, once, many) : words.hero.touch; });
+</script>

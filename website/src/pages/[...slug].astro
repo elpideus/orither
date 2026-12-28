@@ -1,0 +1,10 @@
+---
+import { address, base, pages, type Which } from "../i18n";
+import Brand from "../views/Brand.astro";
+import Features from "../views/Features.astro";
+import Home from "../views/Home.astro";
+
+export const getStaticPaths = () => pages().map(({ locale, which }) => ({ params: { slug: address(locale, which).slice(base.length, -1) || undefined }, props: { locale, which } }));
+const { locale, which } = Astro.props as { locale: string; which: Which };
+---
+{which === "home" ? <Home {locale} /> : which === "features" ? <Features {locale} /> : <Brand {locale} />}

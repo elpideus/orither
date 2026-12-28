@@ -3,6 +3,8 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { useNav } from "../../../core/nav";
 import { bytes, clock } from "../../../ui/kit";
+import { late } from "../../../ui/late";
+import { Skeleton } from "../../../ui/Skeleton";
 import { fileOf, type Media, type Message } from "../client";
 import { attempt } from "./act";
 import { UNSHOWABLE, forAnotherApp, needsFiles, useFile, useNear } from "./files";
@@ -92,7 +94,21 @@ export function Picture({ message, media, room, small, children }: { message: Me
     <div className="wa-picture" ref={box} data-id={message.id} style={room ?? sizeOf(media)} data-state={state} data-missing={Boolean(missing)}>
       {state !== "shown" && <Thumb media={media} />}
       {!moving && held === "here" && state !== "broken" && (
-        <img className="wa-photo" src={fileOf(chat, message)} alt="" decoding="async" draggable={false} onLoad={() => setState("shown")} onError={() => setState("broken")} />
+        <img
+          className="wa-photo"
+          src={fileOf(chat, message)}
+          alt=""
+          decoding="async"
+          draggable={false}
+          ref={late.ref}
+          onLoad={(event) => {
+            late.onLoad(event);
+            if (!event.currentTarget.dataset.late) setState("shown");
+          }}
+          // The soft one stays under it until it is all there.
+          onAnimationEnd={() => setState("shown")}
+          onError={() => setState("broken")}
+        />
       )}
       <button className="wa-picture-open" aria-label={`Open the ${what} from ${message.from}`} onClick={() => open(message.id)} />
       {missing ? (
@@ -115,7 +131,7 @@ export function Picture({ message, media, room, small, children }: { message: Me
           </span>
         </>
       ) : (
-        held === "fetching" && !media.thumb && <span className="waiting" aria-label="Loading" />
+        held === "fetching" && !media.thumb && <Skeleton className="over" />
       )}
       {children}
     </div>

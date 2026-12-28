@@ -4,9 +4,234 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Orither</title>
+    <!-- Tauri gives this one a nonce, and with it no other style counts but the app's own file. The one that Motion
+         adds gets the same (`main.tsx`). -->
+    <style>
+      /* Orither's mark, moving, from the window's first picture until the app is there. All of it is here, since
+         nothing else is loaded yet. Each part that moves is a layer of its own, moved by transform and opacity
+         alone, so that it goes on evenly while the app starts. For that no part has two of them for its transform,
+         and none goes by a share of its own box: a browser would do those between the app's own work. Its lengths are
+         shares of the 48 the mark is drawn on (`Logo.tsx`), and of twice as much for the part that is cut. */
+      #splash {
+        --size: clamp(88px, 12vmin, 160px);
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: grid;
+        place-items: center;
+        /* What the window's own background is, and what the accent is, if theme.rs knew them. They stay while it shows. */
+        background: var(--splash, #171717);
+        color: var(--mark, #3ddc84);
+      }
+
+      .splash-mark {
+        position: relative;
+        width: var(--size);
+        height: var(--size);
+        opacity: 0;
+      }
+
+      .splash-mark * {
+        position: absolute;
+        inset: 0;
+      }
+
+      .splash-mark svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+
+      /* Around the ring's middle. The ring is the same all around, so only the dot and its gap are seen to turn. */
+      .splash-round,
+      .splash-turn,
+      .splash-wave {
+        transform-origin: 47.9167% 52.0833%;
+      }
+
+      /* The ring stops short of the dot, by a hole that is cut out of it and comes in with the dot. What is cut goes
+         out as far as the hole comes in, so the ring itself stays where it is. */
+      .splash-mark .splash-cut {
+        inset: -50%;
+        mask-image: radial-gradient(8.3333% 8.3333% at 65.1042% 34.8958%, transparent calc(100% - 0.6px), #000 100%);
+      }
+
+      .splash-mark .splash-ring {
+        inset: 25%;
+        width: 50%;
+        height: 50%;
+      }
+
+      .splash-wave {
+        opacity: 0;
+      }
+
+      #splash[data-on] .splash-mark {
+        opacity: 1;
+        animation: splash-come 240ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+      }
+
+      /* A spring with a push, damped to 0.72, as the phone's moment of linking has it (Orbit.kt). */
+      #splash[data-on] .splash-turn {
+        animation: splash-turn 1100ms ease-out backwards;
+        animation-timing-function: linear(0, 0.048 3%, 0.1329 6%, 0.2389 9%, 0.3536 12%, 0.5051 16%, 0.6428 20%, 0.7596 24%, 0.853 28%, 0.9235 32%, 0.9736 36%, 1.0067 40%, 1.0263 44%, 1.036 48%, 1.0386 52%, 1.0367 56%, 1.0322 60%, 1.025 65%, 1.0178 70%, 1.0115 75%, 1.0066 80%, 1.0025 86%, 1 92%, 1);
+      }
+
+      /* Then round after round, for as long as something is still waited for. */
+      #splash[data-on] .splash-round {
+        animation: splash-round 1600ms cubic-bezier(0.77, 0, 0.175, 1) 1100ms infinite;
+      }
+
+      /* The same spring, without the push. The three of them have to keep one time. */
+      #splash[data-on] :is(.splash-cut, .splash-ring, .splash-near) {
+        animation: splash-out 1100ms ease-out backwards;
+        animation-timing-function: linear(0, 0.0289 3%, 0.1016 6%, 0.2008 9%, 0.3129 12%, 0.4655 16%, 0.6075 20%, 0.7301 24%, 0.8297 28%, 0.9061 32%, 0.9615 36%, 0.9988 40%, 1.0218 44%, 1.0339 48%, 1.0382 52%, 1.0374 56%, 1.0335 60%, 1.0266 65%, 1.0193 70%, 1.0128 75%, 1.0075 80%, 1.0031 86%, 1.0004 92%, 1);
+      }
+
+      #splash[data-on] .splash-ring {
+        animation-name: splash-back;
+      }
+
+      #splash[data-on] .splash-dot {
+        animation: splash-fade 200ms linear backwards;
+      }
+
+      /* It fades evenly, so that something is left of it once it comes out from under the ring. */
+      #splash[data-on] .splash-wave {
+        animation:
+          splash-spread 700ms cubic-bezier(0.23, 1, 0.32, 1) 460ms,
+          splash-ebb 700ms linear 460ms;
+      }
+
+      /* The app is there, and is what a click is for. */
+      #splash[data-leaving] {
+        pointer-events: none;
+        animation: splash-leave 280ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+      }
+
+      #splash[data-leaving] .splash-mark {
+        animation: splash-grow 280ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+      }
+
+      @keyframes splash-come {
+        from {
+          opacity: 0;
+          transform: scale(0.92);
+        }
+      }
+
+      @keyframes splash-fade {
+        from {
+          opacity: 0;
+        }
+      }
+
+      /* 200 degrees before its place, and half as far again from the middle. */
+      @keyframes splash-turn {
+        from {
+          transform: rotate(-200deg);
+        }
+      }
+
+      @keyframes splash-out {
+        from {
+          transform: translate(calc(var(--size) * 0.161458), calc(var(--size) * -0.161458));
+        }
+      }
+
+      @keyframes splash-back {
+        from {
+          transform: translate(calc(var(--size) * -0.161458), calc(var(--size) * 0.161458));
+        }
+      }
+
+      /* It rests a moment at its place. */
+      @keyframes splash-round {
+        88%,
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @keyframes splash-spread {
+        to {
+          transform: scale(1.42);
+        }
+      }
+
+      @keyframes splash-ebb {
+        from {
+          opacity: 0.5;
+        }
+      }
+
+      @keyframes splash-grow {
+        to {
+          transform: scale(1.08);
+        }
+      }
+
+      @keyframes splash-leave {
+        to {
+          opacity: 0;
+        }
+      }
+
+      /* The finished mark, still. */
+      @media (prefers-reduced-motion: reduce) {
+        #splash[data-on] .splash-mark {
+          animation-name: splash-fade;
+        }
+
+        #splash[data-on] .splash-mark *,
+        #splash[data-leaving] .splash-mark {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="Orither is starting">
+      <div class="splash-mark" aria-hidden="true">
+        <svg class="splash-wave" viewBox="0 0 48 48"><circle cx="23" cy="25" r="16.5" fill="none" stroke="currentColor" /></svg>
+        <div class="splash-round">
+          <div class="splash-turn">
+            <div class="splash-cut">
+              <svg class="splash-ring" viewBox="0 0 48 48"><circle cx="23" cy="25" r="16.5" fill="none" stroke="currentColor" stroke-width="7" /></svg>
+            </div>
+            <div class="splash-near">
+              <svg class="splash-dot" viewBox="0 0 48 48"><circle cx="38.5" cy="9.5" r="6.5" fill="currentColor" /></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Runs before any of the app is there. `ui/splash.ts` lets the splash go.
+      (() => {
+        const splash = document.getElementById("splash");
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        // A page that is loaded again, as after it failed, is no start of the window. It has the ground alone.
+        if (sessionStorage.getItem("orither.started")) splash.remove();
+        sessionStorage.setItem("orither.started", "yes");
+        // Two frames on, the first is on the screen. That lets the page be seen on Linux (theme/linux.rs), and
+        // shows the window on Windows (first_show). The mark comes after that, so that all of it is seen.
+        let moving;
+        splash.moves = new Promise((done) => (moving = done));
+        splash.arrived = (async () => {
+          await frame();
+          await frame();
+          const told = window.__TAURI_INTERNALS__?.invoke("plugin:event|emit", { event: "drawn" });
+          await Promise.race([Promise.resolve(told).catch(() => {}), wait(200)]);
+          await frame();
+          splash.dataset.on = "";
+          void frame().then(frame).then(moving);
+          await wait(matchMedia("(prefers-reduced-motion: reduce)").matches ? 500 : 900);
+        })();
+      })();
+    </script>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

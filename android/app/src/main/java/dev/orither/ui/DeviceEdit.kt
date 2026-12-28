@@ -26,7 +26,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -348,7 +347,7 @@ private fun CropPage(uri: Uri, onBack: () -> Unit, onProblem: (Int) -> Unit, onU
             val shown = picture
             BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.Center) {
                 val side = minOf(maxWidth, if (lowScreen()) 220.dp else 360.dp)
-                if (shown == null) Box(Modifier.size(side), Alignment.Center) { CircularProgressIndicator() } else Stage(shown, view, side) { view = it }
+                if (shown == null) Skeleton(stringResource(R.string.crop_opening)) { Bone(Modifier.size(side), MaterialTheme.shapes.large) } else Stage(shown, view, side) { view = it }
             }
             Text(stringResource(R.string.crop_about), Modifier.fillMaxWidth().padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
         }

@@ -1,0 +1,48 @@
+---
+import { copy } from "../../i18n";
+const { title, text, routes, seal, slider } = copy(Astro.props.locale).anywhere;
+---
+<section class="chapter anywhere" data-anywhere>
+  <div class="words"><h2 data-land>{title}</h2><p class="text" data-land>{text}</p></div>
+  <div class="line">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="16.5" fill="none" stroke="currentColor" stroke-width="7" /></svg>
+    <i class="thumb" data-stop data-size="34"></i>
+    <input type="range" min="0" max={routes.length - 1} step="0.01" value="0" aria-label={slider} aria-valuetext={routes[0].name} />
+  </div>
+  <ol>{routes.map(({ name, when }, i) => <li data-on={i === 0 ? "" : undefined}><strong>{name}</strong><span class="muted">{when}</span></li>)}</ol>
+  <p class="text seal" data-land>{seal}</p>
+</section>
+
+<style>
+  .words { display: grid; gap: 24px; }
+  .line { --from: calc(clamp(54px, 7vw, 104px) - 6px); position: relative; display: flex; align-items: center; gap: 0; margin-top: clamp(50px, 11vh, 120px); }
+  .thumb { position: absolute; left: calc(var(--from) + 17px + var(--at, 0) * (100% - var(--from) - 34px)); top: 50%; width: 0; height: 0; }
+  .line svg { width: clamp(54px, 7vw, 104px); flex: none; }
+  input { appearance: none; flex: 1; min-width: 0; height: 56px; margin: 0 0 0 -6px; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; cursor: grab; }
+  input:active { cursor: grabbing; }
+  input::-webkit-slider-thumb { appearance: none; width: 34px; height: 34px; border-radius: 50%; background: var(--green); transition: scale 0.4s var(--land); }
+  input::-moz-range-thumb { width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--green); transition: scale 0.4s var(--land); }
+  :global(html[data-thread]) input::-webkit-slider-thumb { opacity: 0.001; }
+  :global(html[data-thread]) input::-moz-range-thumb { opacity: 0.001; }
+  input:hover::-webkit-slider-thumb { scale: 1.2; }
+  input:hover::-moz-range-thumb { scale: 1.2; }
+  ol { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; margin-top: 26px; }
+  li { display: grid; gap: 4px; align-content: start; color: var(--muted); translate: 0 10px; transition: color 0.3s, translate 0.6s var(--land); }
+  li[data-on] { color: var(--ink); translate: 0 0; }
+  strong { font: 560 clamp(1.15rem, 1.7vw, 1.6rem) / 1.1 var(--display); letter-spacing: -0.02em; }
+  li span { font-size: var(--small); }
+  .seal { margin-top: clamp(44px, 9vh, 90px); }
+  @media (orientation: portrait) { ol { grid-template-columns: 1fr; } }
+</style>
+
+<script>
+  const at = document.querySelector<HTMLElement>("[data-anywhere]")!;
+  const range = at.querySelector("input")!;
+  const routes = [...at.querySelectorAll("li")];
+  range.addEventListener("input", () => {
+    const now = Math.round(range.valueAsNumber);
+    at.querySelector<HTMLElement>(".thumb")!.style.setProperty("--at", String(range.valueAsNumber / (routes.length - 1)));
+    routes.forEach((route, i) => route.toggleAttribute("data-on", i === now));
+    range.setAttribute("aria-valuetext", routes[now].querySelector("strong")!.textContent!);
+  });
+</script>

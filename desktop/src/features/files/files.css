@@ -77,7 +77,7 @@
 }
 
 .files .collection {
-  padding: 4px 14px 72px;
+  padding: 4px 2px 72px 14px;
 }
 
 .files-head {
@@ -167,6 +167,12 @@
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.skeleton .files-card-name {
+  display: grid;
+  align-content: start;
+  justify-items: center;
 }
 
 .files-views {

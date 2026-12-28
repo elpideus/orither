@@ -11,6 +11,7 @@ import { OffNotice, useOff } from "../../ui/Access";
 import { Button, CopyButton, IconButton, when } from "../../ui/kit";
 import { menuOf } from "../../ui/Menu";
 import { PhonePicture } from "../../ui/PhonePicture";
+import { Bone, RowBones, Skeleton } from "../../ui/Skeleton";
 import { findCode } from "../messages/code";
 import "./notifications.css";
 
@@ -34,8 +35,17 @@ export interface Kept extends Shown {
 const kept = store<Kept[]>([]);
 const change = (next: (all: Kept[]) => Kept[]) => kept.set(next(kept.get()));
 
+/** The phones that have said what they have, or that they cannot. */
+const heard = store<string[]>([]);
+
+export interface Notifications {
+  all: Kept[];
+  /** Nothing is known of them yet. */
+  loading: boolean;
+}
+
 /** Every phone's notifications, kept current as they come and go. For Home alone, which is there once. */
-export function useNotifications(): Kept[] {
+export function useNotifications(): Notifications {
   const peers = usePeers() ?? [];
   const online = peers.filter((peer) => peer.online).map((peer) => peer.id);
   const linked = peers.map(({ id }) => id).join(",");
@@ -44,10 +54,9 @@ export function useNotifications(): Kept[] {
   useEffect(() => change((all) => all.filter((entry) => linked.includes(entry.peer))), [linked]);
   useEffect(() => {
     for (const peer of online) {
-      call<Shown[]>("notifications", "list", {}, peer).then(
-        (list) => change((all) => [...all.filter((entry) => entry.peer !== peer), ...(list ?? []).map((shown) => ({ ...shown, peer }))]),
-        () => {},
-      );
+      call<Shown[]>("notifications", "list", {}, peer)
+        .then((list) => change((all) => [...all.filter((entry) => entry.peer !== peer), ...(list ?? []).map((shown) => ({ ...shown, peer }))]), () => {})
+        .then(() => heard.set([...new Set([...heard.get(), peer])]));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -60,7 +69,9 @@ export function useNotifications(): Kept[] {
   );
   useNotice<{ key: string }>("notifications", "removed", ({ key: gone }, peer) => change((all) => all.filter((entry) => !(entry.key === gone && entry.peer === peer))), { everyPhone: true });
 
-  return useStore(kept);
+  const all = useStore(kept);
+  const known = useStore(heard);
+  return { all, loading: all.length === 0 && online.some((peer) => !known.includes(peer)) };
 }
 
 /** One app's notifications on one phone, newest first. */
@@ -73,6 +84,9 @@ function bundled(all: Kept[]): Bundle[] {
   const groups = Map.groupBy([...all].sort((a, b) => b.time - a.time), ({ peer, app }) => `${peer}/${app}`);
   return [...groups].map(([id, entries]) => ({ id, entries }));
 }
+
+/** How many places there are while they load. */
+const EXPECTED = 4;
 
 /** How long a reason one did not open stays on screen. */
 const PROBLEM_LASTS = 12_000;
@@ -135,7 +149,7 @@ function Row({ entry, at = 0, from, rest = [], onMore, ref }: { entry: Kept; /**
 }
 
 /** The phones' notifications on Home, one row for each app; a click opens each where it leads. */
-export function NotificationList({ all }: { all: Kept[] }) {
+export function NotificationList({ notes: { all, loading } }: { notes: Notifications }) {
   const bundles = useMemo(() => bundled(all), [all]);
   const [opened, setOpened] = useState<string[]>([]);
   const phones = usePeers() ?? [];
@@ -156,8 +170,16 @@ export function NotificationList({ all }: { all: Kept[] }) {
         )}
       </div>
       {off && !isTurnedOff(off) && <OffNotice access={off} />}
-      {bundles.length === 0 && (!off || isTurnedOff(off)) && <p className="home-none">{off ? "Turned off on the phone." : "Nothing new."}</p>}
-      <motion.ul layout transition={spring.glide}>
+      {bundles.length === 0 &&
+        (!off || isTurnedOff(off)) &&
+        (loading && !off ? (
+          <Skeleton className="home-rows" on="group">
+            <RowBones count={EXPECTED} picture={<Bone className="note-picture" />} />
+          </Skeleton>
+        ) : (
+          <p className="home-none">{off ? "Turned off on the phone." : "Nothing new."}</p>
+        ))}
+      <motion.ul layout transition={spring.glide} className="home-rows">
         <AnimatePresence initial={false} mode="popLayout">
           {bundles.flatMap(({ id, entries: [first, ...rest] }, at) => {
             const spread = opened.includes(id);

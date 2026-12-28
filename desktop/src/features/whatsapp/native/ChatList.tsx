@@ -3,6 +3,7 @@ import { memo, useMemo, useState, type ReactNode, type Ref } from "react";
 
 import { Back } from "../../../ui/Back";
 import { Empty, IconButton, Search, when } from "../../../ui/kit";
+import { Bone, filling, RowBones, Skeleton } from "../../../ui/Skeleton";
 import { Unread } from "../../../ui/Unread";
 import { useRows } from "../../../ui/useRows";
 import { dialled } from "../../calls/number";
@@ -93,6 +94,20 @@ function FoundRow({ found, onOpen, ...row }: { found: Found; onOpen: () => void;
   );
 }
 
+const chatBones = () => <RowBones className="row wa-chat-row" count={filling(62)} picture={<Bone round width={44} />} />;
+
+/** The whole column, before it is known whose WhatsApp the page is. */
+export const ChatListBones = () => (
+  <Skeleton className="pane wa-list" on="surface" open="down">
+    <div className="pane-head messages-search">
+      <Bone round width={16} style={{ margin: "0 8px 0 0" }} />
+      <Bone width="auto" height="var(--control)" style={{ flex: 1, borderRadius: "var(--r-control)" }} />
+      <Bone round width={16} style={{ margin: "0 8px" }} />
+    </div>
+    <div className="split-list wa-chats">{chatBones()}</div>
+  </Skeleton>
+);
+
 /** The row that leads to the archived chats, or back from them. */
 const ARCHIVED = "archived";
 const foundId = ({ chat, id }: Found) => `${chat}/${id}`;
@@ -129,35 +144,41 @@ export function ChatList({ ref, chats, open, onOpen, onMenu, onNew }: { ref: Ref
         <Search value={search} onChange={setSearch} placeholder="Search WhatsApp" />
         <IconButton icon={SquarePen} label="Write to someone" onClick={onNew} />
       </div>
-      <nav ref={ref} className="split-list wa-chats" aria-label="Chats" {...list}>
-        {folder &&
-          (archive ? (
-            <button className="row wa-folder" {...row(ARCHIVED)} onClick={() => setArchive(false)}>
-              <ArrowLeft size={18} />
-              <strong>Archived</strong>
-            </button>
-          ) : (
-            <button className="row wa-folder" {...row(ARCHIVED)} onClick={() => setArchive(true)}>
-              <Archive size={18} />
-              <strong>Archived</strong>
-              {waiting > 0 && <span className="meta num">{waiting}</span>}
-            </button>
-          ))}
-        {shown?.map((chat) => (
-          <ChatRow key={chat.id} chat={chat} open={chat.id === open} tabIndex={row(chat.id).tabIndex} onOpen={onOpen} onMenu={onMenu} />
-        ))}
-        {words && found && found.length > 0 && (
-          <>
-            <h3 className="wa-list-title">Messages</h3>
-            {found.map((one) => (
-              <FoundRow key={foundId(one)} {...row(foundId(one))} found={one} onOpen={() => onOpen(one.chat, one.id)} />
+      {chats ? (
+        <nav ref={ref} className="split-list wa-chats" aria-label="Chats" {...list}>
+          {folder &&
+            (archive ? (
+              <button className="row wa-folder" {...row(ARCHIVED)} onClick={() => setArchive(false)}>
+                <ArrowLeft size={18} />
+                <strong>Archived</strong>
+              </button>
+            ) : (
+              <button className="row wa-folder" {...row(ARCHIVED)} onClick={() => setArchive(true)}>
+                <Archive size={18} />
+                <strong>Archived</strong>
+                {waiting > 0 && <span className="meta num">{waiting}</span>}
+              </button>
             ))}
-          </>
-        )}
-        {shown?.length === 0 && !(words && found?.length) && (
-          <Empty title={words ? "Nothing found" : archive ? "Nothing archived" : "No chats yet"}>{!words && !archive && <p>Your chats come from your phone in a minute or two, the first time.</p>}</Empty>
-        )}
-      </nav>
+          {shown?.map((chat) => (
+            <ChatRow key={chat.id} chat={chat} open={chat.id === open} tabIndex={row(chat.id).tabIndex} onOpen={onOpen} onMenu={onMenu} />
+          ))}
+          {words && found && found.length > 0 && (
+            <>
+              <h3 className="wa-list-title">Messages</h3>
+              {found.map((one) => (
+                <FoundRow key={foundId(one)} {...row(foundId(one))} found={one} onOpen={() => onOpen(one.chat, one.id)} />
+              ))}
+            </>
+          )}
+          {shown?.length === 0 && !(words && found?.length) && (
+            <Empty title={words ? "Nothing found" : archive ? "Nothing archived" : "No chats yet"}>{!words && !archive && <p>Your chats come from your phone in a minute or two, the first time.</p>}</Empty>
+          )}
+        </nav>
+      ) : (
+        <Skeleton className="split-list wa-chats" on="surface" open="down">
+          {chatBones()}
+        </Skeleton>
+      )}
     </>
   );
 }

@@ -11,10 +11,11 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  /* The bar of the selection lies over the end. */
-  padding: 0 24px 72px;
+  /* The bar of the selection lies over the end, and the scrollbar has its room, as in `.page-body`. */
+  padding: 0 12px 72px 24px;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overflow-anchor: none;
 }
 
@@ -33,6 +34,16 @@
   z-index: 2;
   padding: 8px 0;
   background: var(--bg);
+}
+
+/* Before the list is there, its first heading lies with the rest. */
+.skeleton h2 {
+  position: static;
+  background: none;
+}
+
+.collection.skeleton > .collection-inner {
+  height: 100%;
 }
 
 .slot {

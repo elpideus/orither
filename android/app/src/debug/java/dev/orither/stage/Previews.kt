@@ -1,9 +1,12 @@
 package dev.orither.stage
 
 import android.content.res.Configuration
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -12,15 +15,20 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import dev.orither.R
 import dev.orither.link.Peer
+import dev.orither.ui.Bone
 import dev.orither.ui.CableDrawing
 import dev.orither.ui.ComputerCard
+import dev.orither.ui.ComputerChoice
+import dev.orither.ui.ComputersComing
 import dev.orither.ui.Group
 import dev.orither.ui.LocalBackend
 import dev.orither.ui.LocalLooks
@@ -33,6 +41,7 @@ import dev.orither.ui.Orbit
 import dev.orither.ui.OritherTheme
 import dev.orither.ui.PlainButton
 import dev.orither.ui.QuietButton
+import dev.orither.ui.Skeleton
 import dev.orither.ui.SwitchRow
 import dev.orither.ui.guide.Brand
 import dev.orither.ui.guide.Drawing
@@ -112,6 +121,19 @@ private fun Linking() = Shown {
     CableDrawing(plugged = true)
     Orbit(160.dp)
 }
+
+/** What has not come yet, over what it will be: both are as high. */
+@Looks
+@Composable
+private fun Waiting() = Shown {
+    ComputersComing(before = 2)
+    ComputerChoice(listOf(FakeBackend.peer("studio", "Studio PC", "local"), FakeBackend.peer("laptop", "Travel laptop", "internet")), "studio", {})
+    Skeleton("Starting the picture…", Modifier.fillMaxWidth().aspectRatio(16 / 9f)) { Bone(Modifier.fillMaxSize(), RectangleShape) }
+}
+
+@Looks
+@Composable
+private fun Splash() = Shown { Image(painterResource(R.drawable.splash_mark), null) }
 
 private class Brands : PreviewParameterProvider<Brand> {
     override val values = Brand.entries.asSequence()

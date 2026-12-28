@@ -254,7 +254,7 @@ fn first_show(app: &AppHandle) {
     #[cfg(windows)]
     if let Some(window) = app.get_webview_window("main") {
         let (drew, drawn) = tokio::sync::oneshot::channel::<()>();
-        // The page says so after its second frame (`main.tsx`).
+        // The page says so after its second frame (`index.html`).
         window.once("drawn", move |_| {
             let _ = drew.send(());
         });

@@ -91,12 +91,17 @@
   flex-direction: column;
   gap: 2px;
   min-height: 100%;
-  padding: 10px 14px 14px;
+  /* The scrollbar has its room beside it. */
+  padding: 10px 2px 14px 14px;
 }
 
 /* The first one takes the room left over, so that a short chat sits at the bottom. */
 .wa-rows > :first-child {
   margin-top: auto;
+}
+
+:is(.wa-rows.skeleton, .skeleton .wa-rows) {
+  height: 100%;
 }
 
 .wa-message[data-drawn] {
@@ -510,6 +515,7 @@
   width: 300px;
   padding-bottom: 14px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border-left: 1px solid var(--line);
   background: var(--surface);
   transition:

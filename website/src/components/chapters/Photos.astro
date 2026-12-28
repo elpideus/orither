@@ -1,0 +1,30 @@
+---
+import { Image } from "astro:assets";
+import { copy } from "../../i18n";
+const files = Object.entries(import.meta.glob<{ default: ImageMetadata }>("../../assets/photos/*.webp", { eager: true })).sort(([a], [b]) => a.localeCompare(b)).map(([, { default: photo }]) => photo);
+const rows = [files.slice(0, 9), files.slice(9, 18)];
+const { title, text } = copy(Astro.props.locale).files;
+---
+<section class="chapter photos" data-photos>
+  <div class="rows" aria-hidden="true">{rows.map((row) => <div class="row">{row.map((photo) => <Image src={photo} alt="" height={300} loading="lazy" />)}</div>)}</div>
+  <div class="words"><h2 data-land>{title}</h2><p class="text" data-land>{text}</p></div>
+</section>
+
+<style>
+  .photos { padding-inline: 0; overflow: clip; }
+  .rows { display: grid; gap: 14px; }
+  .row { display: flex; gap: 14px; width: max-content; will-change: transform; }
+  .row :global(img) { height: clamp(150px, 26vh, 290px); width: auto; border-radius: 8px; }
+  .words { padding: clamp(34px, 6vh, 70px) var(--edge) 0; display: flex; justify-content: space-between; align-items: end; gap: 30px 80px; flex-wrap: wrap; }
+  h2 { max-width: 12ch; }
+  @media (orientation: portrait) { h2 { max-width: 9ch; } }
+</style>
+
+<script>
+  import { gsap, still } from "../../motion/land";
+  const at = document.querySelector<HTMLElement>("[data-photos]")!;
+  if (!still()) at.querySelectorAll<HTMLElement>(".row").forEach((row, i) => {
+    const over = () => -Math.max(0, row.scrollWidth - innerWidth);
+    gsap.fromTo(row, { x: () => (i ? over() : 0) }, { x: () => (i ? 0 : over()), ease: "none", scrollTrigger: { trigger: at, start: "top bottom", end: "bottom top", scrub: 0.7, invalidateOnRefresh: true } });
+  });
+</script>

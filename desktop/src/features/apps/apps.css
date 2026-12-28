@@ -25,7 +25,8 @@
   border-radius: var(--r-card);
   font-size: var(--t-small);
   content-visibility: auto;
-  contain-intrinsic-size: auto 96px auto 96px;
+  /* As high as it is with its icon and name, so that nothing under it moves once it is drawn. */
+  contain-intrinsic-size: auto 84px auto calc(56px + 1lh);
 }
 
 .app-tile:hover {
@@ -67,13 +68,9 @@
   color: var(--text-dim);
 }
 
-.app-ghost {
-  justify-self: center;
-  width: 44px;
-  height: 44px;
-  margin: 14px 0 36px;
-  border-radius: 50%;
-  background: var(--hover);
+/* Its words are in the middle, as wide as they are. */
+.app-tile .bone-words {
+  margin: 0 auto;
 }
 
 .apps-search {

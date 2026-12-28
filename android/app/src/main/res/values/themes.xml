@@ -7,6 +7,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <!-- What Android shows while the app starts from nothing, until ui/Splash.kt takes it away. -->
+    <style name="Theme.Orither.Start">
+        <item name="android:windowBackground">@drawable/splash</item>
+    </style>
+
     <!-- Over the app being sent, which stays as it is behind. -->
     <style name="Theme.Orither.Picker">
         <item name="android:windowIsTranslucent">true</item>

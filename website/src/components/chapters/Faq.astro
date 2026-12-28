@@ -1,0 +1,31 @@
+---
+import { copy } from "../../i18n";
+const { title, items } = copy(Astro.props.locale).faq;
+---
+<section class="chapter faq" id="faq">
+  <h2 data-land>{title}</h2>
+  <div class="list">{items.map(({ q, a }) => <details name="faq"><summary><h3>{q.replaceAll("-", "\u2060-\u2060")}</h3><i aria-hidden="true"></i></summary><p>{a}</p></details>)}</div>
+</section>
+
+<style>
+  .faq { display: grid; grid-template-columns: 4fr 8fr; gap: 40px 5vw; align-items: start; }
+  h2 { position: sticky; top: 110px; max-width: 9ch; font-size: clamp(2.2rem, 4.4vw, 5rem); }
+  details { border-top: 1px solid var(--line); }
+  details:last-child { border-bottom: 1px solid var(--line); }
+  summary { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 22px 0; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  h3 { font-size: clamp(1.2rem, 1.8vw, 1.7rem); line-height: 1.15; letter-spacing: -0.025em; transition: translate 0.6s var(--land); }
+  summary:hover h3 { translate: 10px 0; }
+  /* A ring that the dot goes into. */
+  i { flex: none; position: relative; width: 20px; height: 20px; border: 1.5px solid var(--muted); border-radius: 50%; }
+  i::after { content: ""; position: absolute; inset: 4.5px; border-radius: 50%; background: var(--green); scale: 0; transition: scale 0.5s var(--land); }
+  summary:hover i::after { scale: 0.6; }
+  details[open] i::after { scale: 1; }
+  details p { max-width: 60ch; padding: 0 60px 26px 0; color: var(--muted); }
+  @supports (interpolate-size: allow-keywords) {
+    details { interpolate-size: allow-keywords; }
+    details::details-content { height: 0; overflow: clip; transition: height 0.55s var(--land), content-visibility 0.55s allow-discrete; }
+    details[open]::details-content { height: auto; }
+  }
+  @media (max-width: 800px) { .faq { grid-template-columns: minmax(0, 1fr); } h2 { position: static; } details p { padding-right: 0; } }
+</style>

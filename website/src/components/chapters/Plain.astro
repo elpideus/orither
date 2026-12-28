@@ -1,0 +1,16 @@
+---
+import { address, copy } from "../../i18n";
+const { lines, text, link } = copy(Astro.props.locale).plain;
+---
+<section class="chapter plain">
+  <h2>{lines.map((line, i) => <span data-land>{i === lines.length - 1 ? <>{line.slice(0, -1)}<i class="stop" data-stop data-lane data-size="fit">.</i></> : line}</span>)}</h2>
+  <p class="text" data-land>{text}</p>
+  <p data-land><a href={`${address(Astro.props.locale, "features")}#limits`}>{link}</a></p>
+</section>
+
+<style>
+  .plain { display: grid; gap: 28px; }
+  h2 { font-size: clamp(3.4rem, 12.5vw, 15rem); }
+  h2 span { display: block; }
+  .stop { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.05em; color: transparent; line-height: 0; border-radius: 50%; background: var(--ink); overflow: hidden; }
+</style>

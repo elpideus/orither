@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Orither's mark, inside the circle that Android leaves of a splash's icon: two thirds of its width. As it lies
+  here it is finished; splash_arrival moves its groups. The ring lies still while the round turns and moves out,
+  so what goes round is only the dot and the gap that it keeps clear, which is a hole.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:name="round" android:pivotX="53" android:pivotY="55">
+        <group android:name="away">
+            <group>
+                <clip-path android:pathData="M-108,-108H216V216H-108ZM60.5,39.5a8,8 0 1,0 16,0a8,8 0 1,0 -16,0Z" />
+                <group android:name="still">
+                    <group android:name="wave_size" android:pivotX="53" android:pivotY="55">
+                        <path android:name="wave" android:strokeColor="@color/mark" android:strokeWidth="0.75" android:strokeAlpha="0"
+                            android:pathData="M36.5,55a16.5,16.5 0 1,0 33,0a16.5,16.5 0 1,0 -33,0Z" />
+                    </group>
+                    <group android:name="ring_size" android:pivotX="53" android:pivotY="55">
+                        <path android:name="ring" android:strokeColor="@color/mark" android:strokeWidth="7"
+                            android:pathData="M36.5,55a16.5,16.5 0 1,0 33,0a16.5,16.5 0 1,0 -33,0Z" />
+                    </group>
+                </group>
+            </group>
+            <path android:name="dot" android:fillColor="@color/mark"
+                android:pathData="M62,39.5a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0Z" />
+        </group>
+    </group>
+</vector>

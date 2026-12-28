@@ -52,7 +52,9 @@ export function Home() {
   const off = useOff("notifications");
   // On a large screen the apps are a column of their own, beside what is new.
   const wide = useAtLeast(2200);
-  const quiet = notes.length === 0 && newest.chats.length === 0 && !newest.loading && newest.allowed && !off;
+  const quiet = notes.all.length === 0 && !notes.loading && newest.chats.length === 0 && !newest.loading && newest.allowed && !off;
+  // What is under a notice glides when it comes and goes. Nothing else moves it, least of all what loads.
+  const glides = { layout: "position", layoutDependency: `${phone?.id}/${phone?.online}/${removed}/${quiet}`, transition: spring.glide } as const;
   return (
     <div className="page home" data-searching={searching} data-wide={wide}>
       <h1 className="unseen">Home</h1>
@@ -88,8 +90,7 @@ export function Home() {
             </Notice>
           )}
           {phone && <KeptApart key={phone.id} phone={phone} />}
-          {/* What is under a notice glides when it comes and goes. */}
-          <motion.div layout="position" transition={spring.glide} className="home-apps">
+          <motion.div {...glides} className="home-apps">
             {wide && <h2>Apps</h2>}
             <AppGrid rows={wide ? 6 : quiet ? 4 : 2} />
           </motion.div>
@@ -98,8 +99,8 @@ export function Home() {
               <p>Notifications and chats show here as they arrive.</p>
             </Empty>
           ) : (
-            <motion.div layout="position" transition={spring.glide} className="home-columns">
-              <NotificationList all={notes} />
+            <motion.div {...glides} className="home-columns">
+              <NotificationList notes={notes} />
               <ChatList newest={newest} />
             </motion.div>
           )}

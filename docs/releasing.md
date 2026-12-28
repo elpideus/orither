@@ -46,6 +46,9 @@ node scripts/version.mjs --check
 
 The Android version code follows from the version: 1.2.3 is 1002003.
 
+The [website](../.github/workflows/website.yml) shows the version too. It goes online again by itself when
+the release's commit reaches `main`, and its download buttons always lead to the newest release.
+
 ## What the workflow does
 
 1. **Checks**: the whole of [CI](../.github/workflows/ci.yml) runs on the tag.

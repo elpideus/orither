@@ -16,6 +16,11 @@
   background: var(--group);
 }
 
+/* Only its edge, before it is there: its ground is that of the page then. */
+.skeleton .clip {
+  border-color: var(--bone);
+  background: none;
+}
 
 .clip > p {
   display: -webkit-box;

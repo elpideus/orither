@@ -27,6 +27,9 @@ import dev.orither.R
 import dev.orither.link.Peer
 import kotlinx.coroutines.launch
 
+/** How large a computer is drawn in a list. */
+private val PICTURE = 40.dp
+
 /** A linked computer in a list. [chosen] marks the one in use, where one of several is picked. */
 @Composable
 internal fun ComputerRow(computer: Peer, chosen: Boolean = false, enabled: Boolean = true, about: String = routeOf(computer), onClick: () -> Unit) {
@@ -34,7 +37,7 @@ internal fun ComputerRow(computer: Peer, chosen: Boolean = false, enabled: Boole
         computer.device.name,
         enabled = enabled,
         about = about,
-        picture = { ComputerPicture(computer, 40.dp) },
+        picture = { ComputerPicture(computer, PICTURE) },
         trailing = if (chosen) ({ Glyph(R.drawable.ic_check, tint = MaterialTheme.colorScheme.primary) }) else null,
         onClick = onClick,
     )
@@ -53,6 +56,15 @@ internal fun ComputerChoice(computers: List<Peer>, chosen: String?, onPick: (Pee
                 ComputerRow(computer, computer.id == chosen, enabled = computer.online || away != null, about = about) { onPick(computer) }
             }
         }
+    }
+}
+
+/** The place of that choice until the computers are known: as many rows as there were computers [before]. */
+@Composable
+internal fun ComputersComing(before: Int) {
+    if (before == 0) return
+    Skeleton(stringResource(R.string.computers_coming)) {
+        Group { repeat(before) { at -> row { RowBones(PICTURE, title = if (at % 2 == 0) 0.4f else 0.5f, about = 0.6f) } } }
     }
 }
 

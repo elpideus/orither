@@ -196,10 +196,16 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  transition: opacity var(--pop) var(--ease-out);
 }
 
 .look-picture > img[data-coming="true"] {
   opacity: 0;
+}
+
+/* Before it is known how large it is, it has no place yet, so this takes the middle. */
+:is(.look-place, .look-coming) {
+  grid-area: 1 / 1;
 }
 
 /* A video or a sound */
@@ -395,6 +401,7 @@
 .pages {
   height: 100%;
   overflow: auto;
+  scrollbar-gutter: stable;
   border-radius: var(--r-card);
   outline-offset: -2px;
   background: var(--surface);
@@ -432,6 +439,7 @@
   height: 100%;
   padding: 20px max(24px, 50% - 34rem);
   overflow: auto;
+  scrollbar-gutter: stable;
   border-radius: var(--r-card);
   outline-offset: -2px;
   background: var(--surface);

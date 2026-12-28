@@ -91,7 +91,7 @@ function useSources(): Source[] {
   const contacts = useContacts().data;
   const written = useWritten();
   const { chats: whatsapp } = useWhatsAppChats();
-  const texts = useTextChats();
+  const { chats: texts } = useTextChats();
   const online = phone?.online ?? false;
 
   // Names are taken apart only when they change, not on every key.

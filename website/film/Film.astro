@@ -1,0 +1,107 @@
+---
+// The film's stage, 1920 by 1080. It is only there while developing: tools/film.mjs draws it one frame at a time.
+import "../src/styles/global.css";
+import shapes from "../../brand/shapes.json";
+import { en } from "../src/i18n/en";
+const { letters, dot, wide, top, base } = shapes.wordmark;
+const photos = Object.values(import.meta.glob<{ default: { src: string } }>("../src/assets/photos/*.webp", { eager: true })).map((one) => one.default.src);
+const src = (name: string) => shots[`../src/assets/${name}.webp`].default.src;
+const shots = import.meta.glob<{ default: { src: string } }>(["../src/assets/{shots,phone,parts,apps}/*.webp"], { eager: true });
+const { film, story, gate, hero, reveal, plain, code } = en;
+const windows = [["files", "Files"], ["clock", "Clock"], ["phone", "Phone"], ["timers", "Clock"]];
+---
+<!doctype html>
+<html lang="en" style="--page: #000">
+  <head><meta charset="utf-8" /><title>The film</title></head>
+  <body>
+    <div class="film" data-film data-home={src("shots/home")}>
+      <canvas data-canvas width="1920" height="1080"></canvas>
+      <p class="night" data-night>{gate.when}</p>
+      {Object.entries(story).map(([name, line]) => <p class={`line ${name}`} data-line={name}><span>{line}</span></p>)}
+      <div class="reveal" data-reveal><h1><span>{reveal.title}</span></h1></div>
+      <img class="home" data-home-window src={src("shots/home")} alt="" />
+
+      <div class="lit" data-lit-part>
+        <i class="glow" data-glow></i>
+        <div class="world" data-world>
+          <section class="scene code" style="--x:0;--y:0"><h2><span>{film.things[0]}</span></h2>
+            <p class="digits" data-digits>{[..."482 913"].map((d) => d === " " ? <b class="gap" /> : <b><i>{d}</i></b>)}</p>
+            <p class="copy" data-copy><span data-copy-word>{code.button}</span><span data-copied>{"Copied"}</span></p></section>
+          <section class="scene chats" style="--x:2300;--y:0"><h2><span>{film.things[1]}</span></h2><div class="tilt"><img class="window" data-chats src={src("shots/whatsapp")} alt="" /></div></section>
+          <section class="scene calls" style="--x:2300;--y:1800"><h2><span>{film.things[2]}</span></h2>
+            <div class="bar" data-bar>{["ringing", "talking"].map((name) => <div data-talking={name === "talking" ? "" : undefined} style={`--bar:url(${src(`parts/${name}`)})`}><i /><i /></div>)}</div></section>
+          <section class="scene apps" style="--x:4600;--y:1800"><h2><span>{film.things[3]}</span></h2>
+            {windows.map(([id, name]) => <figure class={`app of-${id}`} data-app><figcaption>{name}<i></i></figcaption><img src={src(`apps/${id}`)} alt="" /></figure>)}</section>
+          <section class="scene photos" style="--x:4600;--y:0"><div class="wall" data-wall>{photos.map((one) => <img data-photo src={one} alt="" />)}</div><h2><span>{film.things[4]}</span></h2></section>
+          <section class="scene pick" style="--x:6900;--y:0"><h2><span>{film.pick}</span></h2>
+            <div class="far"><img class="window" src={src("shots/photos")} alt="" /><svg class="pointer" data-pointer viewBox="0 0 24 24"><path d="M4 2l15 11-7 1.2L8.4 21z" fill="#fff" stroke="#000" stroke-width="1.3" stroke-linejoin="round" /></svg></div>
+            <div class="hand" data-hand><img src={src("phone/control")} alt="" /></div></section>
+          <section class="scene plain" style="--x:6900;--y:1800">{plain.lines.map((line) => <h2 data-plain><span>{line}</span></h2>)}</section>
+          <section class="scene end" style="--x:9200;--y:1800">
+            <svg class="word" data-word viewBox={`0 ${top} ${wide} ${base - top + 0.5}`}>{letters.map((d, i) => <path data-letter={i} d={d} fill="#ebebeb" fill-rule="evenodd" />)}<circle data-place cx={dot.x} cy={dot.y} r={dot.r} fill="#3ddc84" opacity="0" /></svg>
+            <p data-end>{film.end}<br /><span>github.com/elpideus/orither</span></p></section>
+          <i class="wave" data-wave></i><i class="dot" data-dot></i>
+        </div>
+      </div>
+      <p class="line last" data-last><span>{hero.replies[0]}</span></p>
+      <div class="black" data-black></div>
+    </div>
+    <script>
+      import "./film";
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  html, body { background: #000; overflow: hidden; }
+  .film { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #0b0b0b; font-family: var(--text); color: #ebebeb; }
+  .film > * { position: absolute; }
+  canvas { inset: 0; width: 1920px; height: 1080px; max-width: none; }
+  .night { left: 0; right: 0; top: 500px; text-align: center; font: 560 52px/1.2 var(--display); letter-spacing: -0.03em; }
+  .line, .film h2, .reveal h1 { font: 560 190px/0.9 var(--display); letter-spacing: -0.055em; text-wrap: balance; }
+  .line { left: 92px; top: 120px; max-width: 1000px; }
+  :is(.line, .scene h2, .reveal h1) { overflow: clip; overflow-clip-margin: 0; padding: 0.06em 0.06em 0.2em; margin: -0.06em -0.06em -0.2em; }
+  :is(.line, .scene h2, .reveal h1) > span { display: block; will-change: transform; }
+  .line.code, .line.know { top: auto; bottom: 90px; }
+  .line.code { max-width: 1500px; }
+  .line.call { max-width: 760px; }
+  .line.let { max-width: 900px; }
+  .line.last { font-size: 230px; }
+  .reveal { left: 0; right: 0; top: 96px; display: grid; justify-items: center; text-align: center; }
+  .reveal h1 { font-size: 100px; max-width: 1500px; }
+  .home { left: 0; top: 0; width: 1130px; height: auto; max-width: none; border-radius: 10px; }
+  .lit { inset: 0; background: #171717; }
+  .world, .lit > .glow { position: absolute; left: 0; top: 0; }
+  .glow { width: 1900px; height: 1900px; margin: -950px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 26%, transparent), color-mix(in srgb, var(--tint) 9%, transparent) 42%, transparent); }
+  .scene { position: absolute; left: calc(var(--x) * 1px); top: calc(var(--y) * 1px); width: 1920px; height: 1080px; }
+  .scene > * { position: absolute; }
+  .scene > h2 { left: 92px; top: 92px; }
+  .digits { left: 70px; top: 370px; display: flex; font: 560 505px/0.86 var(--display); letter-spacing: -0.06em; }
+  .digits b { font-weight: inherit; display: block; overflow: clip; padding-right: 0.03em; } .digits i { display: block; font-style: normal; } .digits .gap { width: 0.2em; }
+  .copy { left: 92px; top: 880px; display: grid; font: 560 44px/1 var(--text); background: #ebebeb; color: #171717; border-radius: 99px; padding: 32px 58px; }
+  .copy span { grid-area: 1/1; text-align: center; }
+  .tilt { left: 170px; top: 300px; perspective: 2600px; }
+  .window { width: 1760px; max-width: none; border-radius: 16px; box-shadow: 0 0 0 1px #2e2e2e, 0 80px 160px -40px #000; }
+  /* Orither's own bar, both its ends at half as much again: between them it is empty. */
+  .bar { left: 92px; top: 480px; width: 1736px; height: 174px; border-radius: 24px; box-shadow: 0 40px 120px -30px #000; }
+  .bar div { position: absolute; inset: 0; display: grid; grid-template-columns: 915px 821px; border-radius: 24px; overflow: hidden; } .bar div + div { grid-template-columns: 836px 900px; } .bar i { background: var(--bar) left / 2993px 174px no-repeat; } .bar i + i { background-position: right; }
+  .app { background: #202020; border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px #303030, 0 70px 140px -30px #000; }
+  .app figcaption { display: flex; align-items: center; height: 46px; padding: 0 18px; font-size: 19px; color: #d6d6d6; }
+  .app figcaption i { margin-left: auto; width: 13px; height: 13px; background: linear-gradient(45deg, #0000 45%, #a3a3a3 45% 55%, #0000 55%), linear-gradient(-45deg, #0000 45%, #a3a3a3 45% 55%, #0000 55%); }
+  .app img { width: 100%; }
+  .of-files { left: 440px; top: 300px; width: 1080px; } .of-clock { left: 92px; top: 360px; width: 400px; } .of-phone { left: 1440px; top: 210px; width: 400px; } .of-timers { left: 1010px; top: 70px; width: 372px; }
+  .wall { left: -220px; top: -130px; width: 2360px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 18px; rotate: -7deg; }
+  .wall img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 14px; }
+  .photos h2 { z-index: 2; top: auto; bottom: 84px; text-shadow: 0 0 90px #000a, 0 0 30px #0006; }
+  .pick h2 { font-size: 132px; max-width: 900px; }
+  .far { left: 92px; top: 560px; width: 1010px; height: 430px; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 1px #2e2e2e; } .far .window { width: 100%; box-shadow: none; }
+  .pointer { position: absolute; left: 0; top: 0; width: 46px; filter: drop-shadow(0 4px 8px #0009); }
+  .hand { left: 1290px; top: 70px; width: 450px; padding: 11px; border-radius: 62px; background: #050505; box-shadow: 0 0 0 2px #3a3a3a, 0 90px 170px -40px #000; }
+  .hand img { width: 100%; border-radius: 52px; }
+  .plain h2 { left: 92px; font-size: 250px; } .plain h2:nth-child(1) { top: 110px; } .plain h2:nth-child(2) { top: 390px; } .plain h2:nth-child(3) { top: 670px; }
+  .word { left: 410px; top: 330px; width: 1100px; max-width: none; overflow: visible; }
+  .end p { left: 0; right: 0; top: 770px; text-align: center; font-size: 42px; line-height: 1.6; color: #a3a3a3; } .end p span { color: #ebebeb; }
+  .dot, .wave { position: absolute; left: 0; top: 0; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: #3ddc84; }
+  .wave { background: none; border: 3px solid #3ddc84; }
+  .black { inset: 0; background: #000; }
+</style>

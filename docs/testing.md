@@ -143,7 +143,11 @@ whose words and drawings to use, `guide` what to open the guide for (`all`, or a
 `touch`), `found` what "Check the connection" finds (a name of `Finding`), and `--ei comes 2000`
 has the computer answer after two seconds. These are `--ez … true`: `new` (just linked),
 `cabled` (set up by a cable before), `setup` (plays a setup), `calm` (without the phone's own colours), and `forgetful`, which comes back
-from every page of Settings with nothing done. `Previews.kt` has every part in light, dark and large text
+from every page of Settings with nothing done. The scenes `showcase`, `showcase-busy` and `showcase-first` are for pictures of
+the app, with one computer and nothing private. Two more activities stand beside the stage: `.stage.StartActivity` is the same
+behind the splash, which shows after `am force-stop dev.orither`, and `.stage.PickerActivity` is the choice of a computer over
+whatever app is in front. In both, and on the stage, `--ei ready 2000` is a phone that knows nothing yet for two seconds: the splash
+stays that long, and the sheet has its skeleton. `Previews.kt` has every part in light, dark and large text
 for Android Studio. The accessibility checks of every screen (names, target sizes,
 contrast, text at 200%) run on an emulator:
 
@@ -324,6 +328,7 @@ linked. The address picks what is pretended, and flags combine (`?light&many`):
 | --- | --- |
 | `dark`, `light`, `pink`, `scheme=<name>` | A desktop's colours, by the names in `schemes.json`. Without one, Orither's own. |
 | `one`, `away`, `empty`, `many` | One phone; the phone away; nothing on it but apps (`empty=all`: no apps either); crowded lists with long names. |
+| `slow`, `slow=<ms>` | Answers and pictures that take 2.5 s, or as long as it says: the splash while it waits, and every skeleton. The splash shows once in a tab, so open another to see it again. |
 | `fleet` | A phone of every form and brand that is drawn differently, from `looks.ts`: with and without a cut-out, foldables, a tablet, and one that has said nothing. |
 | `off`, `turnedoff`, `basic`, `old` | What the phone allows: much switched off; switched off by the person; the downloaded app; an app that does not know `access`. |
 | `pair`, `cable=<state>`, `brand=<maker>` | The linking screen; what the cable sees, by the names in `cable-states.json`. |

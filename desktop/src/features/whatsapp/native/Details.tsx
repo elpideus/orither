@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "../../../core/link";
 import { IconButton, Toggle } from "../../../ui/kit";
 import { menuOf, onEscape } from "../../../ui/Menu";
+import { Bone, RowBones, Skeleton, Words } from "../../../ui/Skeleton";
 import { useLeaving } from "../../../ui/useLeaving";
 import { dialled } from "../../calls/number";
 import type { NativeChat } from "../client";
@@ -56,7 +57,15 @@ export function Details({ chat, about, onAbout, onPerson, onClose }: { chat: Nat
         {chat.number && <p className="selectable num">{chat.number}</p>}
         {group && people.length > 0 && <p>{people.length === 1 ? "1 member" : `${people.length} members`}</p>}
       </div>
-      {(about?.about || asking) && <p className="wa-details-about selectable">{about?.about ? formatted(about.about, { links: true }) : <span className="waiting" aria-label="Loading" />}</p>}
+      {about?.about ? (
+        <p className="wa-details-about selectable">{formatted(about.about, { links: true })}</p>
+      ) : (
+        asking && (
+          <Skeleton className="wa-details-about" on="surface">
+            <Words lines={2} />
+          </Skeleton>
+        )
+      )}
       {about !== undefined && about.disappears > 0 && <p className="wa-details-about dim">New messages disappear after {staying(about.disappears)}.</p>}
       <div className="settings-options">
         {(
@@ -74,6 +83,14 @@ export function Details({ chat, about, onAbout, onPerson, onClose }: { chat: Nat
           </div>
         ))}
       </div>
+      {group && !about && (
+        <Skeleton className="wa-members" on="surface">
+          <h3>
+            <Words wide="4.5rem" />
+          </h3>
+          <RowBones count={6} picture={<Bone round width={36} />} time={false} />
+        </Skeleton>
+      )}
       {group && people.length > 0 && (
         <section className="wa-members" aria-label="Members">
           <h3>Members</h3>

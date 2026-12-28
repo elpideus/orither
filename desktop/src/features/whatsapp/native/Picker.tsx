@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { call } from "../../../core/link";
 import { Button, Dialog, Search } from "../../../ui/kit";
+import { Bone, filling, RowBones, Skeleton } from "../../../ui/Skeleton";
 import { dialled } from "../../calls/number";
 import { useNativeChats } from "../client";
 import { readable } from "../readable";
@@ -20,15 +21,18 @@ interface Someone {
 /** WhatsApp forwards a message to this many at once. */
 const MOST = 5;
 
-function useEveryone(): Someone[] {
+type Known = Omit<Someone, "group">;
+
+function useEveryone(): { everyone: Someone[]; loading: boolean } {
   const chats = useNativeChats();
-  const [people, setPeople] = useState<{ id: string; title: string; number: string | null }[]>([]);
-  useEffect(() => void call<{ people: typeof people }>("whatsapp", "people").then(({ people }) => setPeople(readable(people)), () => {}), []);
-  return useMemo(() => {
+  const [people, setPeople] = useState<Known[]>();
+  useEffect(() => void call<{ people: Known[] }>("whatsapp", "people").then(({ people }) => setPeople(readable(people)), () => setPeople([])), []);
+  const everyone = useMemo(() => {
     const written = (chats ?? []).map(({ id, title, number, kind }) => ({ id, title, number, group: kind === "group" }));
     const known = new Set((chats ?? []).flatMap(({ ids }) => ids));
-    return [...written, ...people.filter(({ id }) => !known.has(id)).map((person) => ({ ...person, group: false }))];
+    return [...written, ...(people ?? []).filter(({ id }) => !known.has(id)).map((person) => ({ ...person, group: false }))];
   }, [chats, people]);
+  return { everyone, loading: !chats || !people };
 }
 
 interface Picking {
@@ -47,7 +51,7 @@ export function Picker({ open, title, onClose, ...picking }: Picking & { open: b
 }
 
 function Choosing({ several, onPick }: Picking) {
-  const everyone = useEveryone();
+  const { everyone, loading } = useEveryone();
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const words = plain(search.trim());
@@ -72,7 +76,14 @@ function Choosing({ several, onPick }: Picking) {
             <p className="num">{group ? "Group" : number}</p>
           </button>
         ))}
-        {shown.length === 0 && <p className="dim">Nobody by that name</p>}
+        {shown.length === 0 &&
+          (loading ? (
+            <Skeleton on="raised" open="down">
+              <RowBones count={filling(104)} picture={<Bone round width={36} />} time={false} />
+            </Skeleton>
+          ) : (
+            <p className="dim">Nobody by that name</p>
+          ))}
       </div>
       {several && (
         <footer>

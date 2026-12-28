@@ -7,6 +7,7 @@ import { linkEntries } from "../../../ui/anywhere";
 import { foot } from "../../../ui/foot";
 import { Button, Empty, IconButton, Loaded, Search } from "../../../ui/kit";
 import { closeMenu, moveFocus, onEscape, openMenu, under, type Entry, type Point } from "../../../ui/Menu";
+import { Bone, BubbleBones, Skeleton, Words } from "../../../ui/Skeleton";
 import { Unread } from "../../../ui/Unread";
 import type { Message, NativeChat } from "../client";
 import { DELETE_WITHIN, EDIT_WITHIN, attempt, save } from "./act";
@@ -36,6 +37,36 @@ const FOUND_FOR = 1_600;
 const MOST_COMING = 6;
 
 const viewable = ({ media, deleted }: Message) => !deleted && (media?.kind === "image" || media?.kind === "gif" || (media?.kind === "video" && !media.round));
+
+/** The messages before they are there, and a whole chat before the chats are. */
+const bubbles = <BubbleBones row="bubble-row wa-message" bubble="bubble wa-bubble" />;
+const messageBones = (
+  <Skeleton className="wa-rows" open="up">
+    {bubbles}
+  </Skeleton>
+);
+export const conversationBones = (
+  <Skeleton className="pane whole">
+    <div className="pane-head wa-head">
+      <div className="wa-head-who">
+        <Bone round width={36} />
+        <span>
+          <h2>
+            <Words wide="9rem" />
+          </h2>
+          <p>
+            <Words wide="6rem" />
+          </p>
+        </span>
+      </div>
+    </div>
+    <div className="wa-body">
+      <div className="conversation wa-conversation">
+        <div className="wa-rows">{bubbles}</div>
+      </div>
+    </div>
+  </Skeleton>
+);
 
 function Subtitle({ chat, disappears }: { chat: NativeChat; disappears: number }) {
   const typing = useTyping(chat.id);
@@ -311,7 +342,7 @@ export function Conversation({ chat, front, wanted, onWanted, onPerson, onMenu }
       {finding && <FindBar chat={chat.id} onJump={talk.jump} onClose={() => setFinding(false)} />}
       <div className="wa-body" ref={setBody}>
         <div className="conversation wa-conversation" ref={scroller} onScroll={scrolled} tabIndex={-1}>
-          <Loaded remote={loading}>
+          <Loaded remote={loading} skeleton={messageBones}>
             {(lines) =>
               lines.length === 0 ? (
                 <Empty icon={MessageCircle} title="No messages here yet">

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { IconButton } from "../../../ui/kit";
 import { openMenu } from "../../../ui/Menu";
+import { Bone, Skeleton } from "../../../ui/Skeleton";
 import { fileOf, type Message } from "../client";
 import { formatted } from "../format";
 import { save } from "./act";
@@ -26,6 +27,9 @@ function Room({ message, children }: { message: Message; children: ReactNode }) 
     </div>
   );
 }
+
+/** A soft picture says itself what comes, and a sign on it that something does. Without one there is only its place. */
+const Coming = ({ thumb }: { thumb: unknown }) => (thumb ? <span className="waiting" aria-label="Loading" /> : <Skeleton className="over"><Bone width="100%" height="100%" /></Skeleton>);
 
 function Still({ message }: { message: Message }) {
   const { chat } = useTalk();
@@ -52,7 +56,7 @@ function Still({ message }: { message: Message }) {
           onError={() => setState("broken")}
         />
       )}
-      {why ? <Missing id={message.id} why={why} onAgain={() => (setState("coming"), file.fetch())} /> : state === "coming" && <span className="waiting" aria-label="Loading" />}
+      {why ? <Missing id={message.id} why={why} onAgain={() => (setState("coming"), file.fetch())} /> : state === "coming" && <Coming thumb={message.media?.thumb} />}
     </Room>
   );
 }
@@ -84,7 +88,7 @@ function Film({ message }: { message: Message }) {
           onError={() => failed(UNPLAYABLE)}
         />
       )}
-      {problem ? <Missing id={message.id} why={problem} onAgain={() => void load()} /> : !ready && <span className="waiting" aria-label="Loading" />}
+      {problem ? <Missing id={message.id} why={problem} onAgain={() => void load()} /> : !ready && <Coming thumb={message.media?.thumb} />}
     </Room>
   );
 }

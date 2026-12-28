@@ -1,0 +1,58 @@
+---
+import { Image } from "astro:assets";
+import keyboard from "../../assets/phone/control-keyboard.webp";
+import { copy } from "../../i18n";
+const { title, text, roles, alt } = copy(Astro.props.locale).pickup;
+---
+<section class="chapter pickup" data-pickup>
+  <div class="words">
+    <h2 data-land>{title}</h2>
+    <p class="text" data-land>{text}</p>
+    <dl>{roles.map(({ name, text }) => <div data-land="24"><dt>{name}</dt><dd class="muted">{text}</dd></div>)}</dl>
+  </div>
+  <div class="hold"><div class="phone" data-phone><Image src={keyboard} width={760} alt={alt} /><div class="pad" data-pad data-stop="0.5,0.32" data-size="20"></div></div></div>
+  <svg class="cursor" data-cursor viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l15 11.5-7 .9L8.2 21z" fill="var(--ink)" stroke="var(--night)" stroke-width="1.4" stroke-linejoin="round" /></svg>
+</section>
+
+<style>
+  .pickup { display: grid; grid-template-columns: 7fr 5fr; gap: 6vw; align-items: center; perspective: 1600px; overflow: clip; }
+  .words { display: grid; gap: 24px; }
+  h2 { font-size: var(--huge); max-width: 6ch; }
+  dl { display: grid; margin-top: 20px; }
+  dl div { display: grid; grid-template-columns: minmax(170px, 5fr) 7fr; gap: 6px 24px; padding: 15px 0; border-top: 1px solid var(--line); }
+  dt { font-weight: 560; }
+  .hold { justify-self: center; width: min(100%, 370px, 40svh); }
+  .phone { position: relative; }
+  .pad { position: absolute; inset: 9% 6% 44%; touch-action: none; cursor: none; border-radius: 24px; }
+  .cursor { position: absolute; left: 0; top: 0; width: 30px; pointer-events: none; visibility: hidden; }
+  @media (orientation: portrait) { .pickup { grid-template-columns: 1fr; gap: 60px; } .hold { width: min(72vw, 340px); } dl div { grid-template-columns: 1fr; } }
+</style>
+
+<script>
+  import { gsap, still } from "../../motion/land";
+  const at = document.querySelector<HTMLElement>("[data-pickup]")!;
+  const phone = at.querySelector<HTMLElement>("[data-phone]")!;
+  const pad = at.querySelector<HTMLElement>("[data-pad]")!;
+  const cursor = at.querySelector<SVGElement>("[data-cursor]")!;
+  // It gets up from the desk and turns to you.
+  if (!still()) gsap.fromTo(phone, { rotationX: 78, rotationZ: -24, y: 260, scale: 0.86 }, { rotationX: 0, rotationZ: 0, y: 0, scale: 1, ease: "power1.out", scrollTrigger: { trigger: at, start: "top 70%", end: "top 5%", scrub: 0.6 } });
+
+  // Its trackpad works: what a finger does here, the arrow does out there.
+  const where = { x: 0, y: 0 };
+  let last: { x: number; y: number } | undefined;
+  pad.addEventListener("pointerenter", () => {
+    if (where.x) return;
+    where.x = at.clientWidth * 0.46;
+    where.y = at.clientHeight * 0.4;
+    gsap.set(cursor, { ...where, autoAlpha: 1 });
+  });
+  pad.addEventListener("pointermove", ({ clientX: x, clientY: y }) => {
+    if (last) {
+      where.x = gsap.utils.clamp(0, at.clientWidth - 30, where.x + (x - last.x) * 2.6);
+      where.y = gsap.utils.clamp(0, at.clientHeight - 30, where.y + (y - last.y) * 2.6);
+      gsap.to(cursor, { ...where, duration: 0.12, ease: "none", overwrite: "auto" });
+    }
+    last = { x, y };
+  });
+  for (const name of ["pointerleave", "pointercancel"] as const) pad.addEventListener(name, () => { last = undefined; });
+</script>

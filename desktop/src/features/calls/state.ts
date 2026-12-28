@@ -55,7 +55,7 @@ function talkOnPhone(title: string, detail?: string) {
 /** Before a call is answered or dialled here: brings its sound where the person talks then, and says whether that is here. */
 const talk = (peer: string | undefined) => call<boolean>("calls", "talk", { peer }).catch(() => false);
 
-/** Where a phone's calls sound, and whether they can sound here. */
+/** Where a phone's calls sound, and whether they can sound here. Null where the phone does not say, and undefined until it does. */
 export function useCallSound(peer: string | undefined) {
   const audio = useCall<Audio>("calls", "audio", { peer }, peer);
   useNotice("calls", "audio", audio.reload, { everyPhone: true });
@@ -63,7 +63,7 @@ export function useCallSound(peer: string | undefined) {
   useAgainInFront(audio);
   // What the phone allows decides whether it can hand the sound over.
   useNotice("access", "changed", audio.reload, { everyPhone: true });
-  if (!audio.data) return undefined;
+  if (!audio.data) return audio.loading && !audio.away ? undefined : null;
   const move = (to: "computer" | "phone") =>
     void call("calls", "route", { to, peer })
       .catch((reason: unknown) => talkOnPhone(to === "computer" ? "The call's sound is on your phone" : "The call's sound did not move", String(reason)))
@@ -161,8 +161,15 @@ export function useSims(): { sims: Sim[]; sim: string | undefined; pick: (id: st
   const phone = focusedId();
   const listed = useCall<Sims>("calls", "sims");
   const [picked, pick] = useSetting<string | null>(`calls.sim.${phone}`, null);
-  const sims = listed.data?.sims ?? [];
-  const sim = sims.find(({ id }) => id === picked)?.id ?? listed.data?.preferred ?? sims[0]?.id;
+  // As they were, until the phone says them again: with two of them there is a choice over the button that calls.
+  const [kept, keep] = useSetting<Sims | null>(`calls.sims.${phone}`, null);
+  const { data } = listed;
+  useEffect(() => {
+    if (data && JSON.stringify(data) !== JSON.stringify(kept)) keep(data);
+  }, [data, kept, keep]);
+  const known = data ?? kept;
+  const sims = known?.sims ?? [];
+  const sim = sims.find(({ id }) => id === picked)?.id ?? known?.preferred ?? sims[0]?.id;
   return { sims, sim, pick };
 }
 

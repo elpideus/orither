@@ -4,4 +4,6 @@
     <!-- Round a picture of a screen, in either theme. -->
     <color name="around_screen">#171717</color>
     <color name="window">#F3F3F3</color>
+    <!-- Orither's mark on the window, before the app's own colours are known. -->
+    <color name="mark">#11743D</color>
 </resources>

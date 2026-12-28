@@ -1,8 +1,10 @@
 import { File, FileArchive, FileAudio, FileImage, FileText, FileVideo, Folder, type LucideIcon, Play, Smartphone } from "lucide-react";
-import type { PointerEvent } from "react";
+import type { PointerEvent, ReactNode } from "react";
 
 import { media } from "../../core/link";
 import { bytes, when } from "../../ui/kit";
+import { late } from "../../ui/late";
+import { Bone, uneven, Words } from "../../ui/Skeleton";
 import { useBroken } from "../../ui/useBroken";
 import { rem, type TileProps } from "../collection/Collection";
 import type { Shape } from "../collection/layout";
@@ -67,7 +69,7 @@ function Card({ item, picked }: TileProps<Row>) {
   return (
     <div className="files-card" data-picked={picked} data-grip {...place(item)}>
       <span className="files-picture" data-plain={!picture || undefined}>
-        {picture ? <img src={picture} alt="" loading="lazy" decoding="async" draggable={false} onError={failed} /> : <Icon item={item} size={48} />}
+        {picture ? <img src={picture} alt="" loading="lazy" decoding="async" draggable={false} onError={failed} {...late} /> : <Icon item={item} size={48} />}
         {picture && kindOf(item) === "video" && <Play size={15} fill="currentColor" />}
       </span>
       <span className="files-card-name" {...whole(item.name)}>
@@ -78,6 +80,48 @@ function Card({ item, picked }: TileProps<Row>) {
 }
 
 export const TILES = { grid: Card, list: Line, details: Details };
+
+const NameBones = ({ at }: { at: number }) => (
+  <span className="files-name">
+    <Bone width={18} style={{ borderRadius: 4 }} />
+    <span>
+      <Words wide={`${uneven(at, 6, 17)}rem`} />
+    </span>
+  </span>
+);
+
+/** The same before it is known what they are, by their place in the list. */
+export const TILE_BONES: Record<View, (at: number) => ReactNode> = {
+  grid: (at) => (
+    <div className="files-card">
+      <span className="files-picture">
+        <Bone width="76%" height="88%" style={{ borderRadius: 4 }} />
+      </span>
+      <span className="files-card-name">
+        <Words wide={uneven(at, 46, 86)} />
+      </span>
+    </div>
+  ),
+  list: (at) => (
+    <div className="files-line">
+      <NameBones at={at} />
+    </div>
+  ),
+  details: (at) => (
+    <div className="files-row">
+      <NameBones at={at} />
+      <span>
+        <Words wide="3.25rem" />
+      </span>
+      <span>
+        <Words wide="3.25rem" />
+      </span>
+      <span>
+        <Words wide={`${uneven(at, 2.5, 4.5)}rem`} />
+      </span>
+    </div>
+  ),
+};
 
 /** The room of each. A card is as wide as the person likes, and has two lines for its name. */
 export function shapeOf(view: View, size: number): Shape {

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -194,6 +196,28 @@ class ScreensTest {
             first(R.string.route_over_wifi).assertExists()
             assertEquals(before, places(), "text x$large")
         }
+    }
+
+    /** Whatever is waited for in a sheet comes where its skeleton was, and until then a screen reader is told what that is. */
+    @Test
+    fun computersAreAsLargeAsTheirSkeleton() {
+        val computers = listOf(FakeBackend.peer("studio", "Studio PC", null), FakeBackend.peer("laptop", "Laptop", null))
+        val waits = hasContentDescription(rule.activity.getString(R.string.computers_coming))
+        var known by mutableStateOf(false)
+        fun size() = rule.onNodeWithTag("choice").fetchSemanticsNode().size
+        show("ready") { Box(Modifier.testTag("choice")) { if (known) ComputerChoice(computers, null, {}) else ComputersComing(computers.size) } }
+        rule.waitUntilExactlyOneExists(waits, 5_000)
+        check("the computers' skeleton")
+        for (large in listOf(1f, 2f)) {
+            scale = large
+            known = false
+            rule.waitUntilExactlyOneExists(waits, 5_000)
+            val before = size()
+            known = true
+            rule.onNodeWithText("Studio PC").assertExists()
+            assertEquals(before, size(), "text x$large")
+        }
+        done()
     }
 
     private val isTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)

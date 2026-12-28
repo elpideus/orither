@@ -60,8 +60,9 @@
 
 .settings-main {
   min-height: 0;
-  padding: 0 24px 32px;
+  padding: 0 12px 32px 24px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 /* Beside its menu, however wide the window is. */
@@ -123,6 +124,18 @@
 
 .phone-head p {
   color: var(--text-dim);
+}
+
+/* What the phone adds to it takes a second line here, which has its room before it is there. */
+@media (width < 900px) {
+  .phone-head p[data-long="true"] {
+    min-height: 2lh;
+  }
+}
+
+/* What lies under all that a phone does waits for it, or its buttons would move away under the pointer. */
+.skeleton.settings-group ~ .settings-group {
+  visibility: hidden;
 }
 
 /* On the line of the words beside it. */

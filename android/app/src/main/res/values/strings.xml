@@ -42,6 +42,7 @@
     <string name="handoff_offline">Your computer isn\'t connected</string>
     <string name="handoff_offline_short">Not connected</string>
     <string name="handoff_pick">Send to</string>
+    <string name="computers_coming">Getting your computers…</string>
     <string name="handoff_none">No computer is linked yet</string>
     <string name="handoff_nothing">Open the app you want to send first</string>
 

@@ -1,0 +1,33 @@
+---
+import { Image } from "astro:assets";
+import linked from "../../assets/phone/linked.webp";
+import plugged from "../../assets/phone/first-plugged.webp";
+import link from "../../assets/shots/link.webp";
+import { copy } from "../../i18n";
+const { title, steps, alts } = copy(Astro.props.locale).setup;
+---
+<section class="chapter setup">
+  <h2 data-land>{title}</h2>
+  <ol>{steps.map(({ name, text }) => <li data-land="30"><h3>{name}</h3><p class="muted">{text}</p></li>)}</ol>
+  <div class="scene"><div class="shot" data-land="80"><Image src={link} widths={[720, 1440]} sizes="(orientation: portrait) 200vw, 70vw" alt={alts.computer} /></div><div class="phone one" data-drift="8"><Image src={plugged} width={520} alt={alts.plugged} /></div><div class="phone two" data-drift="16"><Image src={linked} width={520} alt={alts.linked} /></div></div>
+</section>
+
+<style>
+  ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px clamp(24px, 4vw, 70px); margin-top: clamp(40px, 7vh, 80px); counter-reset: step; }
+  li { display: grid; gap: 10px; align-content: start; }
+  h3 { font-size: clamp(1.3rem, 1.9vw, 1.9rem); line-height: 1.05; letter-spacing: -0.03em; }
+  .scene { position: relative; margin-top: clamp(50px, 10vh, 110px); padding-bottom: 5vw; }
+  .shot { width: 67%; }
+  .phone { position: absolute; width: 17%; }
+  .one { right: 14.5%; bottom: 0; }
+  .two { right: -1%; bottom: 7%; }
+  @media (orientation: portrait) {
+    ol { grid-template-columns: 1fr; }
+    /* The list of what is turned on, then the two phones under it. */
+    .scene { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 20px; padding: 0 6vw; }
+    .shot { grid-column: 1 / -1; width: auto; margin-inline: -6vw; aspect-ratio: 1175 / 824; }
+    .shot :global(img) { width: 217.9%; max-width: none; margin: -8.4% 0 0 -117.5%; }
+    .phone { position: relative; inset: auto; width: 100%; }
+    .two { margin-top: 24%; }
+  }
+</style>

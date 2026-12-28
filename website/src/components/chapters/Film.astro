@@ -1,0 +1,72 @@
+---
+import data from "../../../film/film.json";
+import { base, copy, locales } from "../../i18n";
+const { locale } = Astro.props;
+const { title, play, alt } = copy(locale).film;
+const { lang, name } = locales[locale];
+const minutes = `${Math.floor(data.length / 60)}:${String(Math.round(data.length % 60)).padStart(2, "0")}`;
+---
+<section class="chapter film" id="film" data-film>
+  <h2 data-land>{title}</h2>
+  <div class="stage" data-stage>
+    <video data-video preload="none" playsinline width="1920" height="1080" poster={`${base}film/poster.webp`} aria-label={alt}>
+      <source src={`${base}film/orither-720.mp4`} type="video/mp4" media="(max-width: 800px)" />
+      <source src={`${base}film/orither.mp4`} type="video/mp4" />
+      <track kind="subtitles" src={`${base}film/${locale}.vtt`} srclang={lang} label={name} default={locale !== "en"} />
+    </video>
+    <button type="button" data-play><i data-stop data-size="22" aria-hidden="true"></i><span>{play}</span><small>{minutes}</small></button>
+  </div>
+</section>
+
+<style>
+  .film { display: grid; gap: clamp(34px, 6vh, 64px); padding-inline: 0; overflow: clip; }
+  h2 { max-width: 20ch; margin-inline: var(--edge); }
+  /* It comes in like a window on the page and is as wide as the page by the time it is in the middle. */
+  .stage { position: relative; aspect-ratio: 16/9; background: #000; overflow: hidden; }
+  video { width: 100%; height: 100%; object-fit: cover; }
+  button { position: absolute; inset: 0; display: grid; grid-template-columns: auto auto; align-content: center; align-items: center; justify-content: start; gap: 0 22px; padding: clamp(18px, 3.4vw, 60px) calc(var(--edge) + 4vw); text-align: left; }
+  button::before { content: ""; position: absolute; inset: 0 50% 0 0; background: linear-gradient(90deg, #000a, #0000); }
+  button > * { position: relative; }
+  /* The ring from the logo: the dot comes down the page and into it. */
+  button i { grid-row: span 2; width: clamp(62px, 7vw, 108px); aspect-ratio: 1; border-radius: 50%; border: clamp(5px, 0.6vw, 9px) solid var(--ink); transition: scale 0.6s var(--land); }
+  button i::after { content: ""; position: absolute; inset: 0; margin: auto; width: 0; height: 0; translate: 12% 0; border-style: solid; border-width: 9px 0 9px 15px; border-color: transparent transparent transparent var(--ink); }
+  :global(html[data-thread]) button i::after { opacity: 0; }
+  button:hover i { scale: 1.1; }
+  button:active i { scale: 0.94; }
+  button span { align-self: end; font: 560 clamp(1.3rem, 2.4vw, 2.4rem)/1.1 var(--display); letter-spacing: -0.035em; }
+  button small { align-self: start; font-size: var(--small); color: #cfcfcf; font-variant-numeric: tabular-nums; }
+  button:focus-visible { outline-offset: -8px; }
+  .stage[data-playing] button { visibility: hidden; }
+  /* The dot steps aside while the film is on. */
+  :global(html[data-watching] .thread) { opacity: 0 !important; }
+  @media (max-width: 800px) {
+    .stage { aspect-ratio: auto; }
+    video { aspect-ratio: 16/9; height: auto; }
+    h2 { max-width: 12ch; }
+    button { position: static; width: 100%; padding: 22px var(--edge); background: var(--ground); }
+    button::before { content: none; }
+    .stage[data-playing] button { height: 0; padding-block: 0; overflow: hidden; }
+  }
+</style>
+
+<script>
+  import { gsap, still } from "../../motion/land";
+  import { hush } from "../../motion/sound";
+  const at = document.querySelector<HTMLElement>("[data-film]")!;
+  const stage = at.querySelector<HTMLElement>("[data-stage]")!;
+  const video = at.querySelector("video")!;
+  at.querySelector("[data-play]")!.addEventListener("click", () => {
+    stage.toggleAttribute("data-playing", true);
+    video.controls = true;
+    video.focus();
+    void video.play();
+  });
+  // The page is quiet while the film is heard.
+  const watching = (on: boolean) => { hush(on); document.documentElement.toggleAttribute("data-watching", on); };
+  video.addEventListener("play", () => watching(true));
+  for (const end of ["pause", "ended"]) video.addEventListener(end, () => watching(false));
+  video.addEventListener("ended", () => { if (document.fullscreenElement) void document.exitFullscreen(); video.controls = false; stage.removeAttribute("data-playing"); video.load(); });
+  // Out of sight, it waits.
+  new IntersectionObserver(([{ isIntersecting }]) => { if (!isIntersecting && !document.fullscreenElement && !document.pictureInPictureElement) video.pause(); }).observe(stage);
+  if (!still()) gsap.fromTo(stage, { clipPath: () => `inset(0px ${innerWidth * 0.14}px round 26px)` }, { clipPath: "inset(0px 0px round 0px)", ease: "none", scrollTrigger: { trigger: stage, start: "top bottom", end: "center center", scrub: 0.6, invalidateOnRefresh: true } });
+</script>

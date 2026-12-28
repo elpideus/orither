@@ -3,10 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 
 import { call, diagnose, routeWords, select, unpair, useCall, useHere, useNotice, usePeers, usePhone, useRemoved, type PeerStatus } from "../../core/link";
 import { useNav } from "../../core/nav";
-import { AccessList } from "../../ui/Access";
+import { AccessBones, AccessList } from "../../ui/Access";
 import { Button, bytes, Dialog, Group, Option, when } from "../../ui/kit";
 import { menuOf } from "../../ui/Menu";
 import { phoneEntries } from "../../ui/phoneEntries";
+import { LineBone } from "../../ui/Skeleton";
 import { DevicePicture } from "../devices/DevicePicture";
 import { editLook } from "../devices/editing";
 import { besides, lookOf } from "../devices/look";
@@ -43,6 +44,7 @@ const UPDATE_STEPS: Record<string, string> = {
 /** The phone's app version, and updating it to this computer's over the link, with or without a cable. */
 function usePhoneApp(phone: PeerStatus) {
   const [app, setApp] = useState<PhoneApp>();
+  const [asking, setAsking] = useState(phone.online);
   const [step, setStep] = useState<string>();
   /** How much of the app is on the phone, while it is sent. */
   const [percent, setPercent] = useState<number>();
@@ -55,7 +57,7 @@ function usePhoneApp(phone: PeerStatus) {
         if (found.updating) setStep((now) => now ?? "install");
       },
       () => setApp(undefined),
-    );
+    ).finally(() => setAsking(false));
   }, [phone.id, phone.online]);
   useEffect(load, [load]);
   /** Hears what the computer says about this phone's app only. */
@@ -84,7 +86,7 @@ function usePhoneApp(phone: PeerStatus) {
       setProblem(String(error));
     });
   };
-  return { app, step, percent, problem, update };
+  return { app, asking: asking && phone.online, step, percent, problem, update };
 }
 
 /** Said while an update goes through a relay, or could: about 50 KB a second make it long. */
@@ -92,7 +94,7 @@ const SLOW = "This connection is slow: the update takes 20 minutes or more. With
 const HALF_DONE = "If it stops halfway, the phone keeps the version it has.";
 
 function AppVersion({ phone, removed }: { phone: PeerStatus; removed: boolean }) {
-  const { app, step, percent, problem, update } = usePhoneApp(phone);
+  const { app, asking, step, percent, problem, update } = usePhoneApp(phone);
   const { go } = useNav();
   const version = removed ? "It was removed. Setting the phone up again puts it back." : app?.installed ? `Version ${app.installed}` : app ? "An older version" : "Shows when the phone is connected";
   const words = step ? [UPDATE_STEPS[step] ?? "Updating…", percent && `${percent}%`].filter(Boolean).join(" ") : app?.newer ? `${version}, newer than this computer's ${app.ours}. Update Orither here.` : removed ? version : app && !app.outdated ? `${version}, up to date` : app ? `${version}. This computer has ${app.ours}.` : version;
@@ -107,7 +109,7 @@ function AppVersion({ phone, removed }: { phone: PeerStatus; removed: boolean })
     words
   );
   return (
-    <Option title="Orither on the phone" detail={problem ? <span className="problem">{problem}</span> : said}>
+    <Option title="Orither on the phone" detail={problem ? <span className="problem">{problem}</span> : asking && !app && !step && !removed ? <LineBone wide="11rem" /> : said}>
       {removed ? <Button onClick={() => go("link/cable")}>Set it up again</Button> : step ? <span className="waiting" aria-label="Updating" /> : app?.newer ? <Button onClick={() => go("settings/updates")}>Look for the update</Button> : app?.outdated && phone.online && <Button onClick={update}>Update</Button>}
     </Option>
   );
@@ -163,7 +165,7 @@ function PhonePage({ phone }: { phone: PeerStatus }) {
         <DevicePicture phone={phone} size={160} snug />
         <div>
           <h2 className="selectable">{phone.device.name}</h2>
-          <p className="num">
+          <p className="num" data-long={phone.online && what !== ""}>
             {/* A drawing has it on its screen. */}
             {look.picture && <BrandMark brand={look.brand} maker={look.maker} size={15} />}
             {facts ?? [what, `Linked ${when(phone.paired_at * 1000)}`].filter(Boolean).join(" · ")}
@@ -180,7 +182,7 @@ function PhonePage({ phone }: { phone: PeerStatus }) {
           </Option>
         )}
       </Group>
-      {(devices.data || devices.error) && <AccessList phone={phone} notHere={notReady(devices.data).map(({ id }) => id)} />}
+      {!devices.data && devices.loading ? <AccessBones /> : <AccessList phone={phone} notHere={notReady(devices.data).map(({ id }) => id)} />}
       <NotReady devices={devices} />
       <Group>
         <ScreensAllowed peer={phone.id} />

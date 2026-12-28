@@ -1,0 +1,211 @@
+---
+import { getImage } from "astro:assets";
+import tallDesk from "../assets/desk/tall.webp";
+import wideDesk from "../assets/desk/wide.webp";
+import home from "../assets/shots/home.webp";
+import { copy } from "../i18n";
+const { hero, story, reveal } = copy(Astro.props.locale);
+/** "Android-Handy" and "Laissez-le" stay in one piece. */
+const whole = (words: string) => words.replaceAll("-", "\u2060-\u2060");
+const picture = await getImage({ src: home, width: 2048, format: "webp", quality: 86 });
+---
+<section class="story" data-story data-picture={picture.src} aria-label={hero.label}>
+  <div class="stage" data-stage>
+    <h1 class="first" data-line="hero"><span class="on-desk">{whole(hero.desk)}</span><span class="on-touch">{whole(hero.touch)}</span></h1>
+    <button class="cue small" data-cue type="button"><i aria-hidden="true"></i><span class="on-desk">{hero.scroll}</span><span class="on-touch">{hero.swipe}</span></button>
+    {Object.entries(story).map(([name, line]) => <p class="line" data-line={name}>{whole(line)}</p>)}
+
+    {/* The desk where nothing moves. Hidden, it is never fetched. */}
+    <picture class="night" aria-hidden="true"><source media="(orientation: portrait)" srcset={tallDesk.src} /><img src={wideDesk.src} width={wideDesk.width} height={wideDesk.height} alt="" loading="lazy" /></picture>
+    <canvas data-desk aria-hidden="true"></canvas>
+    <button class="grip" data-grip type="button" aria-label={hero.grip}></button>
+    <p class="reply" data-reply role="status"></p>
+
+    <div class="says" data-says>
+      <h2>{whole(reveal.title)}</h2>
+      <p class="muted">{reveal.text}</p>
+    </div>
+    <div class="window" data-window data-stop="0.0268,0.098" data-size="6"><img src={picture.src} width={picture.attributes.width} height={picture.attributes.height} alt={reveal.alt} loading="lazy" /></div>
+
+    <div class="hud wrap small">
+      <p data-times><span class="on-desk">{hero.pickedNever}</span><span class="on-touch">{hero.held}</span></p>
+      <p><button data-sound type="button" aria-pressed="false">{hero.soundOff}</button><button data-feel type="button" class="on-touch" hidden>{hero.feel}</button></p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .story { position: relative; height: 350vh; }
+  .stage { position: sticky; top: 0; height: 100svh; overflow: clip; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 1.2s; }
+  :global(html[data-desk]) canvas { opacity: 1; }
+  /* The light on the desk goes over into the page under it. */
+  :global(html[data-lit]) canvas { mask: linear-gradient(#000 78%, #0000); }
+  .first, .line { position: absolute; left: var(--edge); top: 14svh; margin-left: -0.04em; font: 560 calc(var(--huge) * var(--fit, 1)) / 0.88 var(--display); letter-spacing: -0.055em; max-width: 47vw; text-wrap: balance;
+    /* The phone lights the words. Without its light they are still well over what can be read. */
+    color: color-mix(in srgb, var(--ink) calc(var(--light, 1) * 100%), #8c8c8c); }
+  /* See-through until its turn, and never in the hand's way. */
+  .line, .says, .window { opacity: 0; pointer-events: none; }
+  .line { font-size: calc(clamp(3.4rem, 10.4vw, 12rem) * var(--fit, 1)); }
+  .grip { position: absolute; left: 0; top: 0; width: 0; height: 0; cursor: grab; touch-action: pan-y; border-radius: 40px; }
+  .grip:active { cursor: grabbing; }
+  .grip:disabled { visibility: hidden; }
+  .reply { position: absolute; left: var(--edge); bottom: 15svh; font: 560 var(--title) / 1 var(--display); letter-spacing: -0.03em; visibility: hidden; }
+  /* It shows what to do: the dot goes down the line and lands. On a phone it goes up, as the thumb does. */
+  .cue { position: absolute; z-index: 1; left: 50%; bottom: 20px; translate: -50% 12px; display: grid; justify-items: center; gap: 12px; padding: 10px 18px; visibility: hidden; opacity: 0; transition: opacity 0.5s, translate 0.9s var(--land), visibility 0s 0.5s; }
+  .cue[data-on] { visibility: visible; opacity: 1; translate: -50% 0; transition-delay: 0s; }
+  .cue i { position: relative; width: 21px; height: 78px; background: linear-gradient(#fff0, #ffffff4d) center top / 1px calc(100% - 21px) no-repeat; }
+  .cue i::before { content: ""; position: absolute; inset: auto 0 0; height: 21px; border: 1.5px solid var(--ink); border-radius: 50%; }
+  .cue i::after { content: ""; position: absolute; left: 6.5px; bottom: 6.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+  .cue[data-on] i::before { animation: caught 2.1s infinite; }
+  .cue[data-on] i::after { animation: falls 2.1s infinite; }
+  .cue:hover i { translate: 0 4px; }
+  .cue i { transition: translate 0.6s var(--land); }
+  @media (hover: none) { .cue i { rotate: 180deg; } .cue { bottom: 58px; } }
+  @keyframes falls {
+    0% { translate: 0 -64px; opacity: 0; animation-timing-function: linear; }
+    14% { translate: 0 -64px; opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5); }
+    46% { translate: 0 0; opacity: 1; }
+    84% { translate: 0 0; opacity: 1; }
+    100% { translate: 0 0; opacity: 0; }
+  }
+  @keyframes caught { 0%, 44% { scale: 1; animation-timing-function: ease-out; } 52% { scale: 1.3; animation-timing-function: var(--land); } 84%, 100% { scale: 1; } }
+  .hud { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; align-items: end; padding-block: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hud p { display: flex; line-height: 1.5; }
+  .hud button { padding: 8px 0 8px 18px; margin: -8px 0; white-space: nowrap; }
+  .hud button { background: linear-gradient(currentColor, currentColor) calc(50% + 9px) calc(100% - 7px) / 0 1px no-repeat; transition: background-size 0.5s var(--land), color 0.2s; }
+  .hud button:hover { color: var(--ink); background-size: calc(100% - 18px) 1px; }
+  .says { position: absolute; inset: 11svh var(--edge) auto; display: grid; gap: 14px; justify-items: center; text-align: center; }
+  .says h2 { font-size: clamp(2.4rem, min(4.7vw, 7.8svh), 5.6rem); max-width: 26ch; }
+  .says p { max-width: 46ch; }
+  /* The computer's screen ends up exactly here. */
+  .window { position: absolute; left: 50%; top: 41svh; height: min(78svh, calc((100vw - 2 * var(--edge)) / 1.6)); aspect-ratio: 1.6; translate: -50% 0; border-radius: 10px; overflow: hidden; }
+  /* It goes over into the page as the desk's light does. */
+  @media (orientation: landscape) { :global(html:not([data-still])) .window { mask: linear-gradient(#000 37svh, #0000 59svh); } }
+  .window img { width: 100%; height: 100%; object-fit: cover; }
+
+  @media (orientation: portrait) {
+    .first, .line { top: 12svh; font-size: calc(clamp(3.9rem, 20.5vw, 9rem) * var(--fit, 1)); max-width: none; right: var(--edge); }
+    .line { font-size: calc(clamp(3rem, 14.4vw, 7rem) * var(--fit, 1)); max-width: none; }
+    .says { inset-block-start: 14svh; }
+    .window { top: auto; bottom: 27svh; }
+  }
+
+  .night { display: none; }
+  /* Whoever comes in without the gate sees the desk's picture until the desk itself is there. */
+  .night img { width: 100%; height: 100%; object-fit: cover; }
+  :global(html:not([data-gated], [data-desk], [data-still])) .night { display: block; position: absolute; z-index: -1; inset: 0; }
+
+  /* Without motion, or without WebGL, it is read as a page: the desk with its first words, the others in the colours of their lights, and the window. */
+  :global(html[data-still]) .story { height: auto; }
+  :global(html[data-still]) .stage { position: relative; height: auto; display: grid; padding: 0 var(--edge) 12svh; }
+  :global(html[data-still]) .stage > * { position: relative; z-index: 1; inset: auto; opacity: 1; translate: none; }
+  :global(html[data-still]) .stage > :is(canvas, .grip, .reply, .hud) { display: none; }
+  :global(html[data-still]) .stage > .night { display: block; position: absolute; z-index: 0; inset: 0 0 auto; height: 100svh; mask: linear-gradient(#000 70%, #0000); }
+  :global(html[data-still]) .first { margin-top: 14svh; color: var(--ink); }
+  :global(html[data-still]) .stage > .cue { position: absolute; z-index: 1; top: calc(100svh - 150px); bottom: auto; left: 50%; translate: -50% 0; opacity: 1; }
+  :global(html[data-still]) .line { font-size: clamp(2.6rem, 6.4vw, 7.4rem); line-height: 1; max-width: none; color: var(--ink); }
+  :global(html[data-still]) .line[data-line="message"] { color: var(--message); margin-top: max(12svh, calc(100svh - 14svh - 1.76 * var(--huge) + 6svh)); }
+  :global(html[data-still]) .line[data-line="code"] { color: var(--code); }
+  :global(html[data-still]) .line[data-line="call"] { color: var(--call); }
+  :global(html[data-still]) .line[data-line="know"] { margin-top: 0.6em; }
+  :global(html[data-still]) .says { margin-top: 20svh; }
+  :global(html[data-still]) .window { width: 100%; height: auto; margin-top: 7svh; }
+</style>
+
+<script>
+  import { times as many, words } from "../i18n/words";
+  import { go, gsap, hold, ScrollTrigger, still, touch } from "../motion/clock";
+  import { needs, whenPlayed } from "../motion/gate";
+  import { onPicked } from "../motion/picked";
+  import { walk } from "../motion/steps";
+  import { onSound, setLight, setSound, soundOn } from "../motion/sound";
+
+  const { hero } = words;
+  const root = document.documentElement;
+  const story = document.querySelector<HTMLElement>("[data-story]")!;
+  const find = <E extends HTMLElement>(name: string) => story.querySelector<E>(`[data-${name}]`)!;
+  const draws = () => { try { return Boolean(document.createElement("canvas").getContext("webgl2")); } catch { return false; } };
+
+  const asStills = () => {
+    root.toggleAttribute("data-still", true);
+    root.toggleAttribute("data-lit", true);
+    root.style.setProperty("--page", "var(--ground)");
+    find("cue").addEventListener("click", () => story.querySelector(".line")!.scrollIntoView({ block: "center" }));
+  };
+
+  async function direct() {
+    // The words are on the page already; the desk comes after them.
+    const { MARKS, STEP, STOPS, tell } = await import("../scene/story");
+    const on = { scrollTrigger: { trigger: story, start: "top top", end: "bottom bottom", scrub: 0.4 } };
+    const words = gsap.timeline(on);
+    const order = ["hero", "message", "code", "call", "know", "let"] as const;
+    // Every language's words stay clear of the phone and within three rows: those that do not are set a little smaller.
+    const fit = () => story.querySelectorAll<HTMLElement>("[data-line]").forEach((line) => {
+      for (let size = 1; size > 0.7; size -= 0.03) {
+        line.style.setProperty("--fit", String(size));
+        const { fontSize, lineHeight } = getComputedStyle(line);
+        const row = lineHeight === "normal" ? parseFloat(fontSize) : parseFloat(lineHeight);
+        if (line.scrollWidth <= line.clientWidth + 1 && line.offsetHeight < row * 3.5) break;
+      }
+    });
+    fit();
+    void document.fonts.ready.then(fit);
+    addEventListener("resize", fit);
+
+    // On the way from one stop to the next, the one line goes in the first half and the other comes in the second.
+    order.forEach((name, i) => {
+      const line = story.querySelector(`[data-line="${name}"]`);
+      if (i) words.fromTo(line, { opacity: 0, yPercent: 18 }, { opacity: 1, yPercent: 0, duration: STEP * 0.42, ease: "power2.out" }, STOPS[name] - STEP * 0.45);
+      words.to(line, { opacity: 0, yPercent: -14, duration: STEP * 0.36, ease: "power2.in" }, name === "let" ? MARKS.cross + 0.05 : STOPS[name] + STEP * 0.14);
+    });
+    words
+      .to(root, { "--page": "#171717", duration: 0.06, ease: "none" }, MARKS.lit - 0.01)
+      .to(story.querySelector(".hud"), { autoAlpha: 0, duration: 0.02 }, MARKS.cross)
+      .fromTo(find("says"), { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.05, ease: "power2.out" }, 0.92)
+      .set(find("window"), { opacity: 1 }, 0.985)
+      .set({}, {}, 1);
+    ScrollTrigger.create({ trigger: story, start: () => `top+=${(MARKS.lit - 0.01) * (story.offsetHeight - innerHeight)} top`, end: () => ScrollTrigger.maxScroll(window) + 10, onToggle: ({ isActive }) => {
+      root.toggleAttribute("data-lit", isActive);
+      setLight(isActive);
+    } });
+
+    const { letGo } = await tell({ story, stage: find("stage"), canvas: find("desk") as unknown as HTMLCanvasElement, grip: find<HTMLButtonElement>("grip"), reply: find("reply"), window: find("window"), picture: story.dataset.picture!, replies: hero.replies, shake: (long) => {
+      const seen = [...story.querySelectorAll<HTMLElement>("[data-line]")].filter((line) => Number(getComputedStyle(line).opacity) > 0.5);
+      gsap.fromTo(seen, { x: -1.6 }, { x: 1.6, duration: 0.026, ease: "none", repeat: Math.round(long / 0.026), yoyo: true, onComplete: () => void gsap.set(seen, { x: 0 }) });
+    } });
+    root.toggleAttribute("data-desk", true);
+
+    // Whoever stays still for a while is shown how to go on, and a press goes on for them.
+    const cue = find<HTMLButtonElement>("cue");
+    const all = () => story.offsetHeight - innerHeight;
+    const { next } = walk(() => order.map((name) => Math.round(story.offsetTop + STOPS[name] * all())), letGo);
+    cue.addEventListener("click", () => { if (!next()) go(story.offsetTop + all(), 3); });
+    whenPlayed(() => {
+      let [last, moved, patience] = [scrollY, gsap.ticker.time, 2.4];
+      gsap.ticker.add((time) => {
+        if (Math.abs(scrollY - last) > 1) [moved, patience] = [time, 4.5];
+        last = scrollY;
+        cue.toggleAttribute("data-on", time - moved > patience && scrollY < MARKS.cross * all());
+      });
+    });
+  }
+
+  if (still() || !draws()) asStills();
+  else needs(direct()).catch((error) => { console.error(error); hold(false); asStills(); });
+
+  const times = find("times");
+  onPicked((count) => { if (count || !touch()) times.textContent = many(count, hero.pickedNever, hero.pickedOnce, hero.pickedMany); });
+
+  const sound = find<HTMLButtonElement>("sound");
+  sound.addEventListener("click", () => void setSound(!soundOn()));
+  onSound((on) => {
+    sound.textContent = on ? hero.soundOn : hero.soundOff;
+    sound.setAttribute("aria-pressed", String(on));
+  });
+  const feel = find<HTMLButtonElement>("feel");
+  if (touch() && "vibrate" in navigator) {
+    feel.hidden = false;
+    feel.addEventListener("click", () => navigator.vibrate([220, 140, 300]));
+  }
+</script>

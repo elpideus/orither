@@ -219,16 +219,25 @@ The window answers: what is pressed gives, what comes comes from somewhere, what
 - **Numbers and short words that change** roll over (`ui/Changes.tsx`). What is chosen in a list or a switch glides to what is chosen next (`ui/Glider.tsx`).
 - **The search is instant.** So is anything done a hundred times a day.
 - Only `transform`, `opacity` and `clip-path` move, so that a slow computer keeps up.
-- Nothing moves by itself, apart from the spinner of something pending, the place of something that loads, and a phone that rings.
-- With reduced motion only fades are left.
+- Nothing moves by itself, apart from the spinner of something pending, the light over the place of something that loads, a phone that rings, and the mark while the window starts.
+- With reduced motion only fades are left. The light over what loads stands still, and so does the mark.
 
 The built app writes `220ms` as `.22s`. A script that needs a duration asks `ui/tokens.ts`.
+
+### The splash
+
+A cold start shows the mark, on the very colour the window has, from its first picture until there is something to show. It is one gesture of about 900ms: the ring is there, the dot comes round and settles in its gap, a thin wave leaves. What takes longer sends the dot round and round, with a rest at its place. Then the mark grows a little and fades with its ground, in 280ms, and the window under it can be used from the first moment of that.
+
+- It is all in `index.html`, so that it is there before the app is. `start.ts` runs the app once the mark moves, so that no part of its way is lost, and `ui/splash.ts` lets it go.
+- The mark is in the accent, if `theme.rs` knows it before the first picture, made clear enough to be seen on the window's colour. If not, it is Orither's green. It never changes while it shows.
+- It is there once for each start. A window that was only hidden, or a page that is loaded again, comes without it.
+- It never stands before an error: what went wrong shows as soon as it is known.
 
 ## States
 
 Every page has all of them:
 
-- **Loading**: nothing for 300ms, then a skeleton in the shape of what comes.
+- **Loading**: nothing for 300ms, then a skeleton in the shape of what comes (`ui/Skeleton.tsx`). It has the same elements and classes as the real thing, with bones where pictures and words will be, so nothing moves when that is there. A list keeps the room of its scrollbar, whether it has one or not. One light passes over all of it, by one clock for the whole page, and one skeleton that follows another goes on where that one was. Where there is more than fits, it fades out towards the end. A picture that comes later than what it is on fades in over its place (`ui/late.ts`). A spinner is only for something pending that has no shape: a button at work, a video that catches up. A switch does not show as off, or a list as empty, before that is known.
 - **Empty**: one sentence that says what will show here.
 - **Phone away**: what it had, dimmed. Where there was nothing yet, one sentence says that it shows once the phone is back.
 - **Off on the phone**: what is lost, and the one button that turns it on. What the person switched off there is said once, with no warning and no push.
@@ -255,6 +264,8 @@ The same language as the window, in Material 3: the same greys, the same words f
 
 - **It is there at once.** Home draws from what the phone knew the last time, says "Connecting…", and nothing on it moves when the computer comes.
 - **No sentence without a source.** "Check the connection" says only what the phone or the link knows for certain. When neither knows, it says so, and what helps most often.
+
+**The start** is Android's own splash, on the grey of the page: the dot comes in and settles at the ring, as when a computer is linked, and the mark goes as soon as there is something to see behind it. Nothing waits for it to arrive. It belongs to the app itself, not to the sheets that come up over another app. **What is still on its way** has its skeleton after 300ms, as large as what comes, so that nothing moves: the computers in a sheet, a photo that opens to be cropped, a screen of the computer. Home never needs one.
 
 **Control** is a trackpad that works at the first touch. **Send** has the three things people send, and what arrived. **Settings** has the rest; the words for how it works inside ("Orither's helper", "USB debugging") are on its page "Advanced" and nowhere else.
 

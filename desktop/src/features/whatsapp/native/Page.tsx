@@ -13,7 +13,7 @@ import { readable } from "../readable";
 import { Welcome } from "../Welcome";
 import { asked, attempt } from "./act";
 import { ChatList } from "./ChatList";
-import { Conversation } from "./Conversation";
+import { Conversation, conversationBones } from "./Conversation";
 import { forgetFailures } from "./files";
 import { useLive } from "./live";
 import { Picker } from "./Picker";
@@ -125,6 +125,8 @@ function Chats({ client }: { client: Client }) {
       <section className="pane wa-chat-pane">
         {selected ? (
           <Conversation key={selected.id} chat={selected} front={front} wanted={message} onWanted={() => setMessage(undefined)} onPerson={(id) => void write(id)} onMenu={selected === stranger ? undefined : menu} />
+        ) : open && !chats ? (
+          conversationBones
         ) : (
           <Empty icon={MessageCircle} title="Pick a chat">
             <p>Chats you open here are read on your phone too. Calls stay on your phone.</p>

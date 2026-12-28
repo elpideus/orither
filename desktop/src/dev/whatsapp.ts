@@ -8,6 +8,7 @@ import { emit } from "@tauri-apps/api/event";
 
 import type { Media, Message, NativeChat } from "../features/whatsapp/client";
 import { picture, silence } from "./made";
+import { show, shows } from "./showcase";
 
 const wanted = new URLSearchParams(location.search).get("wa");
 const many = wanted === "many";
@@ -62,6 +63,32 @@ function thumb(seed: number): string {
   paint.fillRect(0, 0, 24, 18);
   return canvas.toDataURL("image/jpeg", 0.6).split(",")[1];
 }
+/** A map of a place that is nowhere: a pool in a marsh, a lane along it, and the car park. */
+function map(): string {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 290 });
+  const draw = canvas.getContext("2d")!;
+  const fill = (color: string, shape: string) => { draw.fillStyle = color; draw.fill(new Path2D(shape)); };
+  const line = (color: string, width: number, shape: string) => Object.assign(draw, { strokeStyle: color, lineWidth: width, lineCap: "round", lineJoin: "round" }).stroke(new Path2D(shape));
+  fill("#ebe8e1", "M0 0H640V290H0Z");
+  fill("#cfe3c0", "M0 0H398C412 74 372 118 384 176 392 226 350 262 356 290H0Z");
+  fill("#bcd8ab", "M0 176C60 160 104 196 150 214 190 230 196 262 188 290H0Z");
+  fill("#a5cfe6", "M92 62C140 22 226 24 272 58 318 92 300 142 244 156 196 168 170 146 128 150 72 154 52 98 92 62Z");
+  line("#a5cfe6", 13, "M262 142C300 178 286 222 318 256 330 270 330 280 332 300");
+  for (const [x, y, wide, high] of [[452, 30, 44, 26], [508, 26, 30, 34], [556, 34, 52, 24], [460, 96, 28, 32], [506, 92, 54, 26], [580, 96, 34, 36], [452, 196, 36, 28], [508, 200, 28, 40], [560, 196, 56, 26], [474, 250, 40, 24]]) fill("#dcd7cc", `M${x} ${y}h${wide}v${high}h${-wide}Z`);
+  const roads = ["M432-10C440 70 404 120 416 176 424 224 392 262 396 300", "M408 160C480 148 560 164 650 150", "M428 74H650", "M540 74V300", "M414 236C330 214 250 214 176 236 110 254 60 232-10 246"];
+  for (const road of roads) line("#cbc5b8", 13, road);
+  for (const road of roads) line("#ffffff", 10, road);
+  line("#a78f62", 2.5, "M340 218C330 178 312 172 316 132 320 80 280 34 214 26 150 18 92 32 70 76");
+  Object.assign(draw, { fillStyle: "#6f6a60", font: "500 13px system-ui, sans-serif" }).fillText("Marsh Lane", 196, 252);
+  Object.assign(draw, { fillStyle: "#3f7d9c", font: "italic 500 15px system-ui, sans-serif" }).fillText("North pool", 148, 100);
+  fill("#4d79c7", "M352 176h24a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4h-24a4 4 0 0 1-4-4v-24a4 4 0 0 1 4-4Z");
+  Object.assign(draw, { fillStyle: "#ffffff", font: "700 19px system-ui, sans-serif" }).fillText("P", 358, 199);
+  fill("#00000033", "M364 173m-9 0a9 4 0 1 0 18 0a9 4 0 1 0-18 0Z");
+  fill("#e0443a", "M364 172C350 150 342 140 342 127a22 22 0 1 1 44 0c0 13-8 23-22 45Z");
+  fill("#7d1f19", "M364 127m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0Z");
+  return canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
+}
+
 const photo = (seed: number, width = 1600, height = 1200, more: Partial<Media> = {}): { media: Media } => ({ media: { kind: "image", mime: "image/jpeg", size: 480_000, width, height, thumb: thumb(seed), ...more } });
 const waveform = btoa(String.fromCharCode(...Array.from({ length: 64 }, (_, at) => Math.round(30 + 70 * Math.abs(Math.sin(at / 3) * Math.cos(at / 11))))));
 
@@ -101,7 +128,7 @@ const messages: Record<string, Message[]> = {
         { from: "Grace Hopper", mine: false, answers: ["The weir"] },
       ],
     }),
-    said("l1", grace, "", minutes(45), { media: { kind: "location", lat: 52.1, lng: 4.3, name: "North pool car park", address: "Marsh Lane 1", thumb: thumb(20) } }),
+    said("l1", grace, "", minutes(45), { media: { kind: "location", lat: 52.1, lng: 4.3, name: "North pool car park", address: "Marsh Lane 1", thumb: map() } }),
     said("c1", mary, "", minutes(44), { media: { kind: "contact", name: "Warden", contacts: [{ name: "Marsh Warden", numbers: ["+1 555 0100"] }] } }),
     said("w1", charles, "", minutes(43), { waiting: true }),
     said("k1", null, "Sorry, wrong group", minutes(42), { deleted: true }),
@@ -119,6 +146,8 @@ const messages: Record<string, Message[]> = {
   "15550007@s.whatsapp.net": [said("k2", null, "Thanks, see you Monday", minutes(3_000), { state: "delivered" })],
   "15550008@s.whatsapp.net": [said("d2", ["15550008@s.whatsapp.net", "Dentist Ferri"], "Your appointment is on Thursday at 9:30", minutes(7_000))],
 };
+
+if (shows) for (const [id, lines] of Object.entries(messages)) messages[id] = lines.filter((line) => !show.hidden.includes(line.id));
 
 const chat = (id: string, title: string, more: Partial<NativeChat> = {}): NativeChat => ({
   id, ids: [id], title, kind: id.endsWith("@g.us") ? "group" : "direct", unread: 0, marked: false, pinned: false, archived: false, muted: false, at: 0, last: null, draft: "",

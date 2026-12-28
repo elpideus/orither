@@ -1,0 +1,54 @@
+---
+import Mark from "../components/Mark.astro";
+import Wordmark from "../components/Wordmark.astro";
+import { copy } from "../i18n";
+import Page from "../layouts/Page.astro";
+const { locale } = Astro.props;
+const t = copy(locale).brand;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const files = [
+  { name: t.files.mark, of: ["mark.svg", "mark-white.svg", "mark-black.svg", "mark.png"] },
+  { name: t.files.wordmark, of: ["wordmark-on-dark.svg", "wordmark-on-light.svg", "wordmark-white.svg", "wordmark-black.svg", "wordmark-on-dark.png", "wordmark-on-light.png"] },
+  { name: t.files.icon, of: ["icon.svg", "icon-square.svg", "icon.png"] },
+];
+const values = ["#3ddc84", "#171717", "#ebebeb"];
+---
+<Page {locale} which="brand">
+  <header class="top wrap"><h1 class="unseen">{t.heading}</h1><Wordmark /></header>
+  <section class="idea wrap">
+    <div class="big"><Mark /></div>
+    <div><h2 data-land>{t.idea}</h2><p class="muted" data-land>{t.ideaText}</p></div>
+  </section>
+  <section class="wrap colours">{t.colours.map(({ name, text }, i) => <div style={`--c:${values[i]}`}><i></i><h3>{name}</h3><p><code>{values[i]}</code></p><p class="muted small">{text}</p></div>)}</section>
+  <section class="wrap type"><p class="sample" data-land lang="en">Funnel Display</p><p class="sample second" data-land lang="en">Funnel Sans</p><p class="muted">{t.type}</p></section>
+  <section class="wrap rules"><h2 data-land>{t.rulesTitle}</h2><ul>{t.rules.map((rule) => <li>{rule}</li>)}</ul></section>
+  <section class="wrap files"><h2 data-land>{t.filesTitle}</h2><dl>{files.map(({ name, of }) => <div><dt>{name}</dt><dd>{of.map((file) => <a href={`${base}brand/${file}`} download>{file}</a>)}</dd></div>)}</dl></section>
+</Page>
+
+<style>
+  .top { padding-top: 26svh; padding-bottom: 14svh; }
+  .top :global(.wordmark) { width: 100%; height: auto; overflow: visible; }
+  section { padding-block: clamp(50px, 10vh, 120px); }
+  h2 { font-size: var(--big); }
+  .idea { display: grid; grid-template-columns: 5fr 7fr; gap: 6vw; align-items: center; }
+  .idea p { margin-top: 24px; max-width: 40ch; }
+  .big :global(.mark) { width: 100%; overflow: visible; }
+  .big :global(.dot) { transform-origin: 23px 25px; animation: round 9s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+  .big :global(.ring) { transform-origin: 23px 25px; animation: round 9s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+  @keyframes round { 0%, 40% { rotate: 0deg; } 100% { rotate: 360deg; } }
+  .colours { display: grid; grid-template-columns: 2fr 5fr 3fr; gap: 14px; }
+  .colours i { display: block; height: 34svh; margin-bottom: 16px; border-radius: var(--radius); background: var(--c); box-shadow: inset 0 0 0 1px #fff1; }
+  h3 { font-size: 1.4rem; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .sample { font: 560 11vw / 0.95 var(--display); letter-spacing: -0.055em; }
+  .second { font-family: var(--text); font-weight: 400; letter-spacing: -0.045em; margin-bottom: 26px; }
+  .rules ul, .files dl { margin-top: 40px; }
+  .rules li, .files dl div { padding: 18px 0; border-top: 1px solid var(--line); }
+  .files dl div { display: grid; grid-template-columns: 3fr 9fr; gap: 12px; }
+  dd { display: flex; flex-wrap: wrap; gap: 8px 26px; }
+  @media (max-width: 800px) { .idea, .colours, .files dl div { grid-template-columns: 1fr; } .colours i { height: 16svh; } }
+</style>
+
+<script>
+  import { land } from "../motion/land";
+  land();
+</script>

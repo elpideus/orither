@@ -15,14 +15,18 @@ import dev.orither.ui.edgeToEdge
 import dev.orither.ui.RealBackend
 import dev.orither.ui.Root
 import dev.orither.ui.guide.GuideActivity
+import dev.orither.ui.splash
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The one it started with is for the splash.
+        setTheme(R.style.Theme_Orither)
         super.onCreate(savedInstanceState)
         edgeToEdge()
         LinkService.start(this)
         // Once: not again as the screen turns, nor from Recents.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) pick(intent)
+        splash(RealBackend.of(this).ready::value)
         setContent {
             CompositionLocalProvider(LocalBackend provides RealBackend.of(this), LocalMemory provides Memory.of(this)) {
                 OritherTheme {

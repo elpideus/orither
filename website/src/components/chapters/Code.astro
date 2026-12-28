@@ -1,0 +1,38 @@
+---
+import { copy } from "../../i18n";
+const number = "482 913";
+const { title, text, button, copied } = copy(Astro.props.locale).code;
+---
+<section class="chapter code" data-code={number.replace(" ", "")}>
+  <h2 data-land>{title}</h2>
+  <p class="number" role="img" aria-label={number}>{[...number].map((c, i) => c === " " ? <i class="gap"></i> : <span aria-hidden="true" style={`--i:${i}`}><b>{c}</b></span>)}</p>
+  <div class="row" data-land>
+    <button class="press" type="button" data-stop="0.5,0.5" data-size="0" data-tint="code">{button}</button>
+    <p class="text" data-said data-copied={copied} aria-live="polite">{text}</p>
+  </div>
+</section>
+
+<style>
+  .code { display: grid; gap: clamp(20px, 4vh, 44px); }
+  .number { display: flex; justify-content: space-between; font: 560 27.5vw / 0.8 var(--display); letter-spacing: -0.06em; font-variant-numeric: tabular-nums; margin-inline: -0.03em; cursor: default; }
+  .number span { display: block; overflow: clip; overflow-clip-margin: 0.04em; padding-block: 0.03em; }
+  .number b { display: block; font-weight: inherit; }
+  .gap { width: 3vw; }
+  .row { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+  @media (orientation: portrait) { .number { font-size: 26.6vw; } }
+</style>
+
+<script>
+  import { gsap, still } from "../../motion/land";
+  import { play } from "../../motion/sound";
+  const at = document.querySelector<HTMLElement>("[data-code]")!;
+  const digits = at.querySelectorAll("b");
+  const said = at.querySelector<HTMLElement>("[data-said]")!;
+  if (!still()) gsap.from(digits, { yPercent: 105, duration: 1.2, stagger: 0.06, scrollTrigger: { trigger: at.querySelector(".number"), start: "top 80%", once: true } });
+  at.querySelector("button")!.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(at.dataset.code!); } catch { return; }
+    play("copy");
+    said.textContent = said.dataset.copied!;
+    if (!still()) gsap.timeline().to(digits, { yPercent: -105, duration: 0.3, stagger: 0.025, ease: "leave" }).set(digits, { yPercent: 105 }).to(digits, { yPercent: 0, duration: 0.8, stagger: 0.03 });
+  });
+</script>

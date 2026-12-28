@@ -76,7 +76,7 @@
   margin-bottom: 8px;
 }
 
-.home-list > ul {
+.home-rows {
   position: relative;
   padding: 4px;
   border: 1px solid var(--line);
@@ -84,7 +84,7 @@
   background: var(--group);
 }
 
-.home-list > ul:empty {
+.home-rows:empty {
   display: none;
 }
 

@@ -40,6 +40,7 @@ export function PhonePicture({ src, peer = focusedId() ?? undefined, className, 
   const online = (usePeers() ?? []).some((phone) => phone.id === peer && phone.online);
   const [missing, setMissing] = useState(false);
   const [scale, setScale] = useState(scales.get(src));
+  const [known] = useState(scale !== undefined);
   const tried = useRef(0);
 
   useEffect(() => {
@@ -57,8 +58,8 @@ export function PhonePicture({ src, peer = focusedId() ?? undefined, className, 
     <img
       className={className}
       data-person={person}
-      // It comes in once it is here, at its size.
-      data-coming={scale === undefined}
+      // It comes in once it is here, at its size. One that was here before is there at once.
+      data-coming={known ? undefined : scale === undefined ? "yes" : "here"}
       style={{ transform: scale === undefined || scale === 1 ? undefined : `scale(${scale})` }}
       src={src}
       crossOrigin="anonymous"

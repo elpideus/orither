@@ -37,6 +37,9 @@ pub struct Theme {
 
 type Rgb = [u8; 3];
 
+/// How far text, and what is drawn in the accent, has to stand out from the window.
+const STANDS_OUT: f64 = 4.5;
+
 /// What was read last, and whether anything was yet. Nothing is what a desktop without colors has.
 static SEEN: Mutex<Option<Option<Theme>>> = Mutex::new(None);
 
@@ -79,7 +82,7 @@ pub fn open_window(app: &AppHandle) -> tauri::Result<()> {
     if let Some(theme) = seen()
         && let Ok(color) = theme.window.parse::<Color>()
     {
-        window = window.background_color(color).initialization_script(first_color(&theme.window));
+        window = window.background_color(color).initialization_script(first_colors(&theme));
     }
     let window = window.build()?;
     #[cfg(target_os = "linux")]
@@ -91,14 +94,28 @@ pub fn open_window(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// What the page runs before anything else. WebView2 does so before there is an element to color.
-fn first_color(window: &str) -> String {
+/// What the page runs before anything else. WebView2 does so before there is an element to color. The
+/// splash (`index.html`) has colors of its own, which stay as they are when the page takes on all others.
+fn first_colors(theme: &Theme) -> String {
+    let (window, mark) = (&theme.window, mark(theme));
     format!(
         r#"{{
-  const paint = () => document.documentElement && (document.documentElement.style.setProperty("--bg", "{window}"), true);
+  const colors = {{ "--bg": "{window}", "--splash": "{window}", "--mark": "{mark}" }};
+  const paint = () => document.documentElement && (Object.entries(colors).forEach((color) => document.documentElement.style.setProperty(...color)), true);
   if (!paint()) new MutationObserver((_, waiting) => paint() && waiting.disconnect()).observe(document, {{ childList: true }});
 }}"#
     )
+}
+
+/// What the splash draws Orither's mark in: the accent, only as far toward black or white as it takes
+/// to stand out from the window.
+fn mark(theme: &Theme) -> String {
+    const STEPS: u8 = 25;
+    let rgb = |color: &str| color.parse::<Color>().map(|Color(red, green, blue, _)| [red, green, blue]);
+    let (Ok(window), Ok(accent)) = (rgb(&theme.window), rgb(&theme.accent)) else { return own(false, None).accent };
+    let away = words_on(window);
+    let seen = |color: &Rgb| contrast(*color, window) >= STANDS_OUT;
+    hex((0..STEPS).map(|step| mix(accent, away, f64::from(step) / f64::from(STEPS))).find(seen).unwrap_or(away))
 }
 
 /// Tells the UI whenever the colors change. Called on the main thread, once.
@@ -152,6 +169,10 @@ fn hex([red, green, blue]: Rgb) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
+fn mix(from: Rgb, to: Rgb, share: f64) -> Rgb {
+    std::array::from_fn(|part| (f64::from(from[part]) * (1.0 - share) + f64::from(to[part]) * share).round() as u8)
+}
+
 /// How far two colors stand out from each other, from 1 to 21, as WCAG measures it.
 fn contrast(one: Rgb, other: Rgb) -> f64 {
     let luminance = |color: Rgb| {
@@ -182,6 +203,17 @@ mod tests {
         assert_eq!(own(true, Some([0, 0, 120])).on_accent, "#ffffff");
         assert_eq!(own(false, None).on_accent, "#062012");
         assert_eq!(own(true, None).accent, "#136f3d");
+    }
+
+    #[test]
+    fn the_splash_draws_the_mark_in_an_accent_that_can_be_seen() {
+        assert_eq!(mark(&own(false, None)), "#3ddc84");
+        assert_eq!(mark(&own(true, None)), "#136f3d");
+        assert_eq!(mark(&own(false, Some([0xe6, 0xa5, 0xd9]))), "#e6a5d9");
+        // Breeze's blue is too light for its own light window.
+        let blue = own(true, Some([0x3d, 0xae, 0xe9]));
+        let shown = mark(&blue).parse::<Color>().map(|Color(red, green, blue, _)| [red, green, blue]).unwrap();
+        assert!(shown != [0x3d, 0xae, 0xe9] && contrast(shown, [0xf3; 3]) >= STANDS_OUT);
     }
 
     #[test]

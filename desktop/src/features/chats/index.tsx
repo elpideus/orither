@@ -9,6 +9,7 @@ import { remember, setting, useSetting } from "../../core/settings";
 import { store } from "../../core/store";
 import { Avatar, Button, when } from "../../ui/kit";
 import { menuOf } from "../../ui/Menu";
+import { Bone, RowBones, Skeleton } from "../../ui/Skeleton";
 import { Unread } from "../../ui/Unread";
 import { useWritten } from "../calls/contacts";
 import { pictureOf, useClient, useNativeChats, usePictureVersions, wantChat } from "../whatsapp/client";
@@ -151,11 +152,14 @@ export function useWhatsAppChats(): { chats: Conversation[]; loading: boolean; a
   };
 }
 
-export function useTextChats(): Conversation[] {
+export function useTextChats(): { chats: Conversation[]; loading: boolean } {
   const threads = useThreads();
   const phone = usePhone()?.id ?? "";
   const threadName = useThreadName();
-  return (threads.data ?? []).map((thread) => ({ id: String(thread.id), from: "Messages", name: threadName(thread), last: thread.snippet, unread: thread.unread, at: thread.date, want: () => {}, page: placeOf(phone, thread.id) }));
+  return {
+    loading: threads.data === undefined && threads.loading && !threads.away,
+    chats: (threads.data ?? []).map((thread) => ({ id: String(thread.id), from: "Messages", name: threadName(thread), last: thread.snippet, unread: thread.unread, at: thread.date, want: () => {}, page: placeOf(phone, thread.id) })),
+  };
 }
 
 /** How many WhatsApp chats wait. */
@@ -219,7 +223,7 @@ export interface NewestChats {
 export function useNewestChats(): NewestChats {
   const { chats, loading, allowed } = useWhatsAppChats();
   const texts = useTextChats();
-  return { chats: [...chats, ...texts].sort((a, b) => b.at - a.at).slice(0, SHOWN), loading, allowed };
+  return { chats: [...chats, ...texts.chats].sort((a, b) => b.at - a.at).slice(0, SHOWN), loading: loading || texts.loading, allowed };
 }
 
 /** Home's list of chats. */
@@ -233,8 +237,15 @@ export function ChatList({ newest: { chats, loading, allowed } }: { newest: Newe
           <Button onClick={() => void call("whatsapp", "allow")}>Turn on</Button>
         </p>
       )}
-      {chats.length === 0 && !loading && <p className="home-none">New chats show here as they arrive.</p>}
-      <motion.ul layout transition={spring.glide}>
+      {chats.length === 0 &&
+        (loading ? (
+          <Skeleton className="home-rows" on="group">
+            <RowBones count={SHOWN} picture={<Bone round width={36} />} />
+          </Skeleton>
+        ) : (
+          <p className="home-none">New chats show here as they arrive.</p>
+        ))}
+      <motion.ul layout transition={spring.glide} className="home-rows">
         <AnimatePresence initial={false} mode="popLayout">
           {chats.map((chat, at) => (
             <motion.li key={`${chat.from}/${chat.id}`} {...listed(at)}>

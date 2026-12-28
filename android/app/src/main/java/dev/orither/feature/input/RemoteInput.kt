@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import dev.orither.link.Link
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -48,8 +49,24 @@ class Coalesced {
     }
 }
 
+/** The way to a computer's `input` feature: [OverLink], but for a stage, which has no computer. */
+interface InputWay {
+    suspend fun ask(method: String, body: JsonObject): JsonElement
+    fun tell(method: String, body: JsonObject)
+}
+
+/** The way to the computer [peer] itself. */
+class OverLink(private val peer: String) : InputWay {
+    override suspend fun ask(method: String, body: JsonObject) = Link.call(peer, FEATURE, method, body)
+    override fun tell(method: String, body: JsonObject) = Link.notify(peer, FEATURE, method, body)
+
+    private companion object {
+        const val FEATURE = "input"
+    }
+}
+
 /**
- * This phone as [peer]'s trackpad and keyboard, through the computer's `input`
+ * This phone as a computer's trackpad and keyboard, by [way] of the computer's `input`
  * feature. Everything goes out as a notice, in order, from the main thread. Motion
  * and scrolling go once a frame, and anything else first sends what motion is due.
  *
@@ -57,7 +74,7 @@ class Coalesced {
  * [Held]). A quick tap of Ctrl, Shift or Alt arms it instead, as Shift is on a phone keyboard,
  * and the next key or text goes out with it held.
  */
-class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}) : TrackpadOutput, Typist {
+class RemoteInput(private val way: InputWay, private val onClick: () -> Unit = {}) : TrackpadOutput, Typist {
     /** Whether the computer takes input. */
     var ready by mutableStateOf(false)
         private set
@@ -113,7 +130,7 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
 
     /** With [ask] false the computer only says how things stand, and asks the user nothing. */
     suspend fun open(ask: Boolean) {
-        val answer = runCatching { Link.call(peer, FEATURE, "open", buildJsonObject { put("ask", ask) }) }
+        val answer = runCatching { way.ask("open", buildJsonObject { put("ask", ask) }) }
         val said = answer.getOrNull()?.jsonObject
         ready = said?.get("ready")?.jsonPrimitive?.booleanOrNull == true
         said?.get("os")?.jsonPrimitive?.contentOrNull?.let { onWindows = it == "windows" }
@@ -271,7 +288,7 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
 
     /** A computer that went away misses this, which is all that can happen to it. */
     private fun send(method: String, body: JsonObject) {
-        runCatching { Link.notify(peer, FEATURE, method, body) }
+        runCatching { way.tell(method, body) }
     }
 
     companion object {
@@ -279,7 +296,6 @@ class RemoteInput(private val peer: String, private val onClick: () -> Unit = {}
         const val SHIFT = "Shift"
         const val ALT = "Alt"
         const val META = "Meta"
-        private const val FEATURE = "input"
 
         /** Keys after which the computer's text cursor is somewhere the keyboard knows nothing of. */
         private val MOVES_THE_CURSOR = setOf(

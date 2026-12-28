@@ -33,6 +33,7 @@
     <string name="colour_green">Green</string>
 
     <string name="crop_title">Crop the picture</string>
+    <string name="crop_opening">Opening the picture…</string>
     <string name="crop_about">Drag the picture, and spread two fingers to enlarge it.</string>
     <string name="crop_size">Size</string>
     <string name="crop_use">Use this</string>

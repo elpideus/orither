@@ -1,0 +1,76 @@
+---
+import { Image } from "astro:assets";
+import ringing from "../../assets/parts/ringing.webp";
+import talking from "../../assets/parts/talking.webp";
+import { copy } from "../../i18n";
+const { title, text, alt, answer, decline } = copy(Astro.props.locale).calls;
+const sizes = "(orientation: portrait) 420vw, 92vw";
+---
+<section class="chapter calls">
+  <h2 data-land>{title}</h2>
+  {/* On a phone the bar is cut in two: who is calling, and under it the buttons. */}
+  <div class="bar" data-bar>
+    <div class="who"><Image src={ringing} widths={[1040, 2064]} {sizes} alt={alt} /><Image class="after" src={talking} widths={[1040, 2064]} {sizes} alt="" /></div>
+    <div class="what" aria-hidden="true"><Image src={ringing} widths={[1040, 2064]} {sizes} alt="" /><Image class="after" src={talking} widths={[1040, 2064]} {sizes} alt="" /></div>
+    <div class="hands"><button type="button" class="no" aria-label={decline}></button><button type="button" class="yes" data-stop="0.5,0.5" data-size="0" data-tint="call" aria-label={answer}></button></div>
+  </div>
+  <p class="text" data-land>{text}</p>
+</section>
+
+<style>
+  .calls { display: grid; gap: clamp(44px, 9vh, 100px); min-height: 100svh; align-content: center; overflow: clip; }
+  h2 { font-size: clamp(2.8rem, 8.6vw, 10rem); max-width: 11.6ch; }
+  .bar { position: relative; border-radius: 0.62vw; box-shadow: 0 0 9vw -1vw color-mix(in srgb, var(--call) 38%, transparent); transition: box-shadow 1s, opacity 0.45s, translate 0.7s var(--land); }
+  .bar[data-answered] { box-shadow: 0 0 9vw -1vw color-mix(in srgb, var(--green) 26%, transparent); }
+  /* Declined, it goes as it does in the program. Mum tries again. */
+  .bar[data-declined] { opacity: 0; translate: 0 26px; }
+  .bar :global(img) { width: 100%; max-width: none; height: auto; }
+  .who { position: relative; overflow: hidden; border-radius: inherit; }
+  .what { display: none; }
+  .bar :global(.after) { position: absolute; inset: 0; clip-path: circle(0% at 94.2% 50%); transition: clip-path 0.9s var(--land); }
+  .bar[data-answered] :global(.after) { clip-path: circle(150% at 94.2% 50%); }
+  .hands { position: absolute; inset: 0; }
+  button { position: absolute; top: 21%; height: 58%; border-radius: 0.6vw; transition: background 0.2s; }
+  @media (hover: hover) { button:hover { background: #ffffff1a; } }
+  .no { left: 81.2%; width: 7.4%; }
+  .yes { left: 89.4%; width: 9.4%; }
+  .bar[data-answered] .yes { left: 88.7%; width: 10.1%; }
+  .bar[data-answered] .no { display: none; }
+  @media (orientation: portrait) {
+    /* The pieces of the picture, which is 2064 wide and 120 high: `--x` and `--y` are where one begins, `--w` how much of it is seen. */
+    .bar { display: grid; gap: 14px; padding: 14px 12px 12px; border-radius: 16px; background: #1a1d1a; border: 1.5px solid var(--green); transition: border-color 0.6s, background 0.6s, box-shadow 1s, opacity 0.45s, translate 0.7s var(--land); }
+    .bar[data-answered] { border-color: #333; background: #1c1c1c; }
+    .who, .what { display: block; position: relative; overflow: hidden; border-radius: 0; aspect-ratio: var(--w) / var(--h); --x: 24; --y: 12; --w: 580; --h: 96; }
+    .who { grid-area: 1 / 1; }
+    .what { grid-area: 2 / 1; --x: 1676; --y: 26; --w: 364; --h: 68; }
+    .bar :global(img), .bar :global(.after) { --k: calc(100% / var(--w)); position: absolute; inset: auto; left: calc(var(--k) * var(--x) * -1); top: calc(100% / var(--h) * var(--y) * -1); width: calc(var(--k) * 2064); }
+    /* In a call there are three of them. */
+    .what :global(.after) { --x: 1484; --w: 556; --h: 104; --y: 8; }
+    .hands { position: relative; inset: auto; grid-area: 2 / 1; }
+    button { top: 0; height: 100%; border-radius: 9px; }
+    .no { left: 0; width: 41.5%; }
+    .yes { left: 47.5%; width: 52.5%; }
+    .bar[data-answered] .yes { left: 63%; width: 37%; }
+  }
+</style>
+
+<script>
+  import { words } from "../../i18n/words";
+  import { gsap, still } from "../../motion/land";
+  const bar = document.querySelector<HTMLElement>("[data-bar]")!;
+  const [no, yes] = bar.querySelectorAll("button");
+  // It rings as the phone did, as long as it is seen and nobody answers.
+  const ring = gsap.timeline({ repeat: -1, repeatDelay: 1.5, paused: true }).to(bar, { keyframes: { x: [0, -3, 3, -2.5, 2.5, -2, 2, -1, 0], rotation: [0, -0.12, 0.12, -0.1, 0.1, 0] }, duration: 0.5, ease: "none", repeat: 1, repeatDelay: 0.12 });
+  let seen = false;
+  const rings = () => (seen && !still() && !bar.matches("[data-answered], [data-declined]") ? ring.play() : ring.pause(0));
+  new IntersectionObserver(([{ isIntersecting }]) => { seen = isIntersecting; rings(); }).observe(bar);
+  yes.addEventListener("click", () => {
+    yes.setAttribute("aria-label", bar.toggleAttribute("data-answered") ? words.calls.hangUp : words.calls.answer);
+    rings();
+  });
+  no.addEventListener("click", () => {
+    bar.toggleAttribute("data-declined", true);
+    rings();
+    gsap.delayedCall(2.2, () => { bar.removeAttribute("data-declined"); rings(); });
+  });
+</script>

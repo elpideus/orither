@@ -1,5 +1,5 @@
 import { Copy, KeyRound, MessageSquareText } from "lucide-react";
-import { memo, type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Feature } from "../../core/feature";
 import { needs, useAccess } from "../../core/access";
@@ -11,6 +11,7 @@ import { waitsForHelper } from "../../core/switches";
 import { OffNotice, OffPage, TurnOn, useOff } from "../../ui/Access";
 import { Avatar, CopyButton, Empty, Loaded, Notice, PageHead, Search, when } from "../../ui/kit";
 import { menuOf, onEscape, openMenu } from "../../ui/Menu";
+import { Bone, BubbleBones, RowBones, Skeleton, Words } from "../../ui/Skeleton";
 import { rowOf, useRows } from "../../ui/useRows";
 import { useWritten } from "../calls/contacts";
 import { usePeopleEntries } from "../calls/entries";
@@ -29,6 +30,31 @@ interface Message {
 }
 
 const copy = (text: string) => void call("clipboard", "copy", { text });
+
+const threadBones = (
+  <Skeleton className="split-list" on="surface" open="down">
+    <RowBones picture={<Bone round width={36} />} />
+  </Skeleton>
+);
+/** A conversation before its texts are there, and before it is known whose it is. */
+const textBones = (
+  <Skeleton className="conversation" open="up">
+    <BubbleBones />
+  </Skeleton>
+);
+const conversationBones = (
+  <Skeleton className="pane whole">
+    <div className="pane-head">
+      <Bone round width={32} />
+      <h2>
+        <Words wide="9rem" />
+      </h2>
+    </div>
+    <div className="conversation">
+      <BubbleBones />
+    </div>
+  </Skeleton>
+);
 
 function Bubble({ message }: { message: Message }) {
   const code = message.incoming ? findCode(message.body) : null;
@@ -70,7 +96,7 @@ function Conversation({ phone, thread, write }: { phone: PeerStatus; thread: Thr
         <h2 dir="auto" className="selectable">{threadName(thread)}</h2>
         {thread.name && <span className="count selectable">{written(thread.address)}</span>}
       </div>
-      <Loaded remote={messages}>
+      <Loaded remote={messages} skeleton={textBones}>
         {(data) => (
           <div className="conversation">
             {data.map((message, at) => {
@@ -161,6 +187,30 @@ function Page() {
       </div>
     );
   }
+  const split = (rows: ReactNode, side: ReactNode) => (
+    <div className="split messages">
+      <section className="pane" aria-label="Conversations">
+        <PageHead title="Messages" />
+        <div className="messages-search">
+          <Search value={search} onChange={setSearch} placeholder="Search messages" />
+        </div>
+        {newOnly && (
+          <div className="messages-new">
+            <p>Only texts since Orither started on the phone. The older ones show once all of it runs there. {helper && needs(helper)}</p>
+            {helper && phone && <TurnOn access={helper} peer={phone.id} />}
+          </div>
+        )}
+        {rows}
+      </section>
+      <section className="pane" aria-label="Conversation" onKeyDown={selected && onEscape(close)}>
+        {side ?? (
+          <Empty icon={MessageSquareText} title="Pick a conversation">
+            <p>It counts as read once you open it.</p>
+          </Empty>
+        )}
+      </section>
+    </div>
+  );
   return (
     <div className="page">
       {threads.away && threads.data && (
@@ -169,7 +219,7 @@ function Page() {
         </Notice>
       )}
       {off && !threads.away && <OffNotice access={off} />}
-      <Loaded remote={threads} title="Messages">
+      <Loaded remote={threads} title="Messages" skeleton={split(threadBones, opened && conversationBones)}>
         {(data) =>
           data.length === 0 ? (
             <>
@@ -180,34 +230,15 @@ function Page() {
               </Empty>
             </>
           ) : (
-            <div className="split messages">
-              <section className="pane" aria-label="Conversations">
-                <PageHead title="Messages" />
-                <div className="messages-search">
-                  <Search value={search} onChange={setSearch} placeholder="Search messages" />
-                </div>
-                {newOnly && (
-                  <div className="messages-new">
-                    <p>Only texts since Orither started on the phone. The older ones show once all of it runs there. {helper && needs(helper)}</p>
-                    {helper && phone && <TurnOn access={helper} peer={phone.id} />}
-                  </div>
-                )}
-                <nav ref={pane} className="split-list fills" {...list}>
-                  {shown.map((thread) => (
-                    <ThreadRow key={thread.id} thread={thread} name={threadName(thread)} open={thread === selected} tabIndex={row(String(thread.id)).tabIndex} onOpen={open} onMenu={onMenu} />
-                  ))}
-                  {shown.length === 0 && <p className="messages-none">No conversation with “{search.trim()}”.</p>}
-                </nav>
-              </section>
-              <section className="pane" aria-label="Conversation" onKeyDown={selected && onEscape(close)}>
-                {selected && phone && <Conversation key={`${phone.id}/${selected.id}`} phone={phone} thread={selected} write={write} />}
-                {!selected && (
-                  <Empty icon={MessageSquareText} title="Pick a conversation">
-                    <p>It counts as read once you open it.</p>
-                  </Empty>
-                )}
-              </section>
-            </div>
+            split(
+              <nav ref={pane} className="split-list fills" {...list}>
+                {shown.map((thread) => (
+                  <ThreadRow key={thread.id} thread={thread} name={threadName(thread)} open={thread === selected} tabIndex={row(String(thread.id)).tabIndex} onOpen={open} onMenu={onMenu} />
+                ))}
+                {shown.length === 0 && <p className="messages-none">No conversation with “{search.trim()}”.</p>}
+              </nav>,
+              selected && phone && <Conversation key={`${phone.id}/${selected.id}`} phone={phone} thread={selected} write={write} />,
+            )
           )
         }
       </Loaded>

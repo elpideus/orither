@@ -7,9 +7,11 @@ import { emit } from "@tauri-apps/api/event";
 
 import type { Cables, Row, Step } from "../features/setup/cable";
 import recorded from "./cable-states.json";
+import { shows } from "./showcase";
 
 const params = new URLSearchParams(location.search);
-const states = recorded as unknown as Record<string, Cables>;
+/** The phone that they were recorded from. With ?show it is the one the showcase has. */
+const states = (shows ? JSON.parse(JSON.stringify(recorded).replaceAll("POCO F7", "Pixel 9")) : recorded) as unknown as Record<string, Cables>;
 
 type Screen = Partial<Step["screen"]>;
 const step = (id: string, title: string, detail: string | null, path: string[], screen: Screen, help: string | null = null): Step => ({

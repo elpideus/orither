@@ -29,6 +29,9 @@ internal class FakeLooks : Looks {
             "whole" to Said("HP", "Pavilion All-in-One 27", Form.ALL_IN_ONE, "Windows 11", "windows"),
             "surface" to Said("Microsoft", "Surface Pro 9", Form.TABLET, "Windows 11", "windows"),
             "machine" to Said("QEMU", "", Form.VIRTUAL, "Fedora Linux 44", "fedora"),
+            // For the showcase: any computer, with nobody's sign on it.
+            "studio" to Said(form = Form.DESKTOP),
+            "laptop" to Said(form = Form.LAPTOP),
             "new" to Said("Framework", "Laptop 13", Form.LAPTOP, "Arch Linux", "arch"),
         )
     }

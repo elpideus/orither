@@ -1,0 +1,46 @@
+---
+import { downloads, REPO } from "../../data/site";
+import { copy } from "../../i18n";
+const t = copy(Astro.props.locale).download;
+const details: Record<string, string> = { windows: t.windows, appimage: t.appimage, deb: ".deb", rpm: ".rpm" };
+const first = downloads[0];
+---
+<section class="chapter download" id="download" data-download>
+  <h2 data-land>{t.title}</h2>
+  <p data-land><a class="press" data-main data-stop data-lane data-size="0" href={first.href}><span>{t.for} <span data-name>{first.label}</span></span></a></p>
+  <p class="text" data-land>{t.text}</p>
+  <ul aria-label={t.other}>{downloads.map(({ id, label, href }) => <li><a href={href}><strong>{label}</strong><span class="muted">{details[id]}</span></a></li>)}<li><a href={`${REPO}/releases`}><strong>{t.all}</strong><span class="muted">{t.checksums}</span></a></li></ul>
+</section>
+
+<style>
+  .download { display: grid; gap: 30px; justify-items: center; text-align: center; }
+  h2 { font-size: var(--huge); }
+  .press { font-size: 1.25rem; padding: 20px 38px; }
+  ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 40px; margin-top: 30px; font-size: 0.9375rem; }
+  li a { display: grid; gap: 2px; padding: 8px 0; text-decoration: none; }
+  li strong { font-weight: 560; background: linear-gradient(currentColor, currentColor) 50% 100% / 0 1px no-repeat; transition: background-size 0.5s var(--land); }
+  li a:hover strong { background-size: 100% 1px; }
+</style>
+
+<script>
+  import { downloads, REPO } from "../../data/site";
+  import { words } from "../../i18n/words";
+  const main = document.querySelector<HTMLAnchorElement>("[data-main]")!;
+  const name = main.querySelector("[data-name]")!;
+  const agent = navigator.userAgent;
+  const found = /Android|iPhone|iPad/.test(agent) ? null : /Windows/.test(agent) ? "windows" : /Linux|X11/.test(agent) ? "appimage" : undefined;
+  const pick = downloads.find(({ id }) => id === found);
+  if (pick) {
+    main.href = pick.href;
+    name.textContent = pick.label;
+  } else {
+    // A phone or a Mac: nothing here runs there, so offer the page with all of it.
+    main.href = `${REPO}/releases/latest`;
+    main.textContent = found === null ? words.download.onPhone : words.download.elsewhere;
+    // From a phone, the page itself goes to the computer.
+    if (found === null && navigator.share) main.addEventListener("click", (event) => {
+      event.preventDefault();
+      void navigator.share({ title: document.title, url: location.origin + location.pathname }).catch(() => undefined);
+    });
+  }
+</script>

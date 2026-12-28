@@ -5,6 +5,7 @@ import { announce } from "../../core/island";
 import { call } from "../../core/link";
 import { useNav } from "../../core/nav";
 import { Button, Toggle } from "../../ui/kit";
+import { OptionBones } from "../../ui/Skeleton";
 import { choose, useClient, type Client } from "./client";
 import "./settings.css";
 
@@ -53,7 +54,16 @@ function Unlink({ label = "Unlink" }: { label?: string }) {
 export function WhatsAppSettings() {
   const client = useClient();
   const { go } = useNav();
-  if (!client) return null;
+  if (!client) {
+    return (
+      <section className="pane settings-group">
+        <div className="pane-head">
+          <h2>WhatsApp</h2>
+        </div>
+        <OptionBones of={[[2, "choice"], [1, "choice"]]} />
+      </section>
+    );
+  }
   const pick = (mode: Client["mode"]) => {
     if (mode !== client.mode) choose(mode).catch((error: unknown) => announce({ id: "whatsapp-choose", icon: TriangleAlert, title: "Not changed", detail: String(error), tone: "problem", lasts: 8_000 }));
   };

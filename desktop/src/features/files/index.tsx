@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ChevronRight, Download, ExternalLink, FolderOpen, LayoutGrid, List, type LucideIcon, Maximize2, Rows3, Send, Trash2, TriangleAlert } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Feature } from "../../core/feature";
 import { announce } from "../../core/island";
@@ -12,6 +12,7 @@ import { Back } from "../../ui/Back";
 import { Button, bytes, Empty, IconButton, Loaded, Notice, PageHead, when } from "../../ui/kit";
 import { moveFocus, openMenu } from "../../ui/Menu";
 import { AskDelete } from "../collection/AskDelete";
+import { CollectionBones } from "../collection/Bones";
 import { Collection, type Hold } from "../collection/Collection";
 import { NONE, only, type Picked, still, toggled } from "../collection/selection";
 import { SelectionBar } from "../collection/SelectionBar";
@@ -22,7 +23,7 @@ import { download, openElsewhere } from "../viewer/phone";
 import { Viewer } from "../viewer/Viewer";
 import { sendFiles, type Root } from "./send";
 import { arranged, type Entry, type Order } from "./sort";
-import { type Row, shapeOf, small, TILES, type View } from "./Tiles";
+import { type Row, shapeOf, small, TILE_BONES, TILES, type View } from "./Tiles";
 import "./files.css";
 
 const shown = (entry: Entry): Shown => ({
@@ -53,15 +54,96 @@ const VIEWS: { view: View; label: string; icon: LucideIcon }[] = [
 let last = "";
 const below = (path: string) => (last.startsWith(`${path}/`) ? `${path}/${last.slice(path.length + 1).split("/")[0]}` : undefined);
 
+/** How the person looks at files: the same in every folder. */
+const useView = () => useSetting<View>("files.view", "details");
+const useSize = () => useSetting("files.size", 132);
+const useOrder = () => useSetting<Order>("files.order", { by: "name", down: false });
+
+interface HeadProps {
+  /** Not known yet, where the storage is still asked for. */
+  root?: Root;
+  /** The folder, by its names from the top. */
+  relative: string[];
+  away: boolean;
+  onEnter?: (path: string) => void;
+  onSend?: () => void;
+}
+
+const crumbsOf = (root: string, relative: string[]) => [{ name: "Files", path: root }, ...relative.map((name, index) => ({ name, path: `${root}/${relative.slice(0, index + 1).join("/")}` }))];
+
+function Head({ root, relative, away, onEnter, onSend }: HeadProps) {
+  const [view, setView] = useView();
+  const [size, setSize] = useSize();
+  const crumbs = crumbsOf(root?.path ?? "", relative);
+  return (
+    <header className="page-head">
+      <Back />
+      <h1 className="unseen">Files</h1>
+      <nav className="files-crumbs" aria-label="Folder">
+        {crumbs.map((crumb, index) => (
+          <span key={crumb.path}>
+            {index > 0 && <ChevronRight size={14} className="dim" />}
+            <button type="button" {...(root && { "data-drop": crumb.path, "data-drop-name": crumb.name })} aria-current={index === crumbs.length - 1 ? "location" : undefined} onClick={() => onEnter?.(crumb.path)}>
+              {crumb.name}
+            </button>
+          </span>
+        ))}
+      </nav>
+      <span className="spacer" />
+      {root && <span className="dim num">{bytes(root.free)} free</span>}
+      {view === "grid" && <input className="slider" type="range" min={96} max={256} step={4} value={size} aria-label="Size of the pictures" onChange={(event) => setSize(Number(event.target.value))} />}
+      <span className="files-views" role="radiogroup" aria-label="How files are shown" onKeyDown={(event) => moveFocus(event, { next: ["ArrowRight"], back: ["ArrowLeft"] })}>
+        {VIEWS.map(({ view: one, label, icon }) => (
+          <IconButton key={one} icon={icon} label={label} role="radio" aria-checked={one === view} active={one === view} onClick={() => setView(one)} />
+        ))}
+      </span>
+      <Button onClick={onSend} disabled={away || !root}>
+        <Send size={15} />
+        Send files
+      </Button>
+    </header>
+  );
+}
+
+/** What a folder's files are sorted by, over the files or what stands in for them. */
+function Folder({ children, ...place }: { children: ReactNode; "data-away"?: boolean; "data-drop"?: string; "data-drop-name"?: string }) {
+  const [order, setOrder] = useOrder();
+  const [view] = useView();
+  return (
+    <div className="files" {...place}>
+      <div className="files-row files-head" data-view={view}>
+        {COLUMNS.map(({ by, title }) => (
+          <button key={by} type="button" aria-pressed={order.by === by} onClick={() => setOrder({ by, down: order.by === by ? !order.down : by !== "name" })}>
+            {title}
+            {order.by === by && (order.down ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}
+          </button>
+        ))}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function FolderBones() {
+  const [view] = useView();
+  const [size] = useSize();
+  const shape = useMemo(() => shapeOf(view, size), [view, size]);
+  return (
+    <Folder>
+      <CollectionBones shape={shape}>{TILE_BONES[view]}</CollectionBones>
+    </Folder>
+  );
+}
+
 /** The page for one folder, by its names from the top. */
 function Browser({ root, relative }: { root: Root; relative: string[] }) {
   const phone = usePhone();
   const { go } = useNav();
   const path = [root.path, ...relative].join("/");
   const listing = useCall<Entry[]>("files", "list", { path });
-  const [order, setOrder] = useSetting<Order>("files.order", { by: "name", down: false });
-  const [view, setView] = useSetting<View>("files.view", "details");
-  const [size, setSize] = useSetting("files.size", 132);
+  const [order] = useOrder();
+  const [view] = useView();
+  const [size] = useSize();
   const [picked, setPicked] = useState<Picked>(() => ({ ...NONE, from: below(path), at: below(path) }));
   const [asking, setAsking] = useState<{ open: boolean; some: Row[] }>({ open: false, some: [] });
   const [open, setOpen] = useState<string>();
@@ -70,7 +152,7 @@ function Browser({ root, relative }: { root: Root; relative: string[] }) {
   const entries = useMemo<Row[]>(() => arranged(listing.data ?? [], order).map((entry) => ({ ...entry, id: entry.path })), [listing.data, order]);
   const all = useMemo(() => entries.filter(({ folder }) => !folder).map(shown), [entries]);
   const chosen = entries.filter(({ id }) => picked.ids.has(id));
-  const crumbs = [{ name: "Files", path: root.path }, ...relative.map((name, index) => ({ name, path: `${root.path}/${relative.slice(0, index + 1).join("/")}` }))];
+  const crumbs = crumbsOf(root.path, relative);
   const away = listing.away;
   useEffect(() => void (last = path), [path]);
   useEffect(() => {
@@ -138,48 +220,15 @@ function Browser({ root, relative }: { root: Root; relative: string[] }) {
   const what = doomed.length === 1 ? doomed[0].name : `${doomed.length} items`;
   return (
     <>
-      <header className="page-head">
-        <Back />
-        <h1 className="unseen">Files</h1>
-        <nav className="files-crumbs" aria-label="Folder">
-          {crumbs.map((crumb, index) => (
-            <span key={crumb.path}>
-              {index > 0 && <ChevronRight size={14} className="dim" />}
-              <button type="button" data-drop={crumb.path} data-drop-name={crumb.name} aria-current={index === crumbs.length - 1 ? "location" : undefined} onClick={() => enter(crumb.path)}>
-                {crumb.name}
-              </button>
-            </span>
-          ))}
-        </nav>
-        <span className="spacer" />
-        <span className="dim num">{bytes(root.free)} free</span>
-        {view === "grid" && <input className="slider" type="range" min={96} max={256} step={4} value={size} aria-label="Size of the pictures" onChange={(event) => setSize(Number(event.target.value))} />}
-        <span className="files-views" role="radiogroup" aria-label="How files are shown" onKeyDown={(event) => moveFocus(event, { next: ["ArrowRight"], back: ["ArrowLeft"] })}>
-          {VIEWS.map(({ view: one, label, icon }) => (
-            <IconButton key={one} icon={icon} label={label} role="radio" aria-checked={one === view} active={one === view} onClick={() => setView(one)} />
-          ))}
-        </span>
-        <Button onClick={() => void sendFiles(path).then((sent) => sent && listing.reload(), () => {})} disabled={away}>
-          <Send size={15} />
-          Send files
-        </Button>
-      </header>
+      <Head root={root} relative={relative} away={away} onEnter={enter} onSend={() => void sendFiles(path).then((sent) => sent && listing.reload(), () => {})} />
       {away && (
         <Notice>
           {phone?.device.name} is not connected. {listing.at ? `This folder is as it was at ${when(listing.at)}.` : ""}
         </Notice>
       )}
-      <Loaded remote={listing}>
+      <Loaded remote={listing} skeleton={<FolderBones />}>
         {() => (
-          <div className="files" data-away={away} data-drop={path} data-drop-name={crumbs.at(-1)!.name}>
-            <div className="files-row files-head" data-view={view}>
-              {COLUMNS.map(({ by, title }) => (
-                <button key={by} type="button" aria-pressed={order.by === by} onClick={() => setOrder({ by, down: order.by === by ? !order.down : by !== "name" })}>
-                  {title}
-                  {order.by === by && (order.down ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}
-                </button>
-              ))}
-            </div>
+          <Folder data-away={away} data-drop={path} data-drop-name={crumbs.at(-1)!.name}>
             <div className="collected shown">
               <Collection ref={list} label="Files" items={entries} shape={shape} Tile={TILES[view]} picked={picked} onPick={setPicked} onOpen={enterOrShow} onMenu={menu} onCarry={away ? undefined : take} onKey={keys} empty={<Empty title="This folder is empty" />} />
               <SelectionBar count={chosen.length} size={chosen.some(({ folder }) => folder) ? undefined : chosen.reduce((sum, { size }) => sum + size, 0)} onClear={() => setPicked(NONE)}>
@@ -195,7 +244,7 @@ function Browser({ root, relative }: { root: Root; relative: string[] }) {
                 </Button>
               </SelectionBar>
             </div>
-          </div>
+          </Folder>
         )}
       </Loaded>
       {open !== undefined && (
@@ -226,6 +275,13 @@ function Page() {
   const phone = usePhone()?.id;
   const shownOf = useRef(phone);
   const roots = useCall<Root[]>("files", "roots");
+  const relative = rest.split("/").filter(Boolean);
+  const bones = (
+    <>
+      <Head relative={relative} away={false} />
+      <FolderBones />
+    </>
+  );
   const off = useOff("files");
   // Another phone has other folders.
   useEffect(() => {
@@ -240,7 +296,7 @@ function Page() {
           <OffPage access={off} />
         </>
       ) : (
-        <Loaded remote={roots} title="Files">{(data) => (data[0] ? <Browser key={`${phone}/${rest}`} root={data[0]} relative={rest.split("/").filter(Boolean)} /> : <Empty title="No storage found on this phone" />)}</Loaded>
+        <Loaded remote={roots} title="Files" skeleton={bones}>{(data) => (data[0] ? <Browser key={`${phone}/${rest}`} root={data[0]} relative={relative} /> : <Empty title="No storage found on this phone" />)}</Loaded>
       )}
     </div>
   );

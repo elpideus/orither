@@ -12,6 +12,9 @@ import dev.orither.feature.access.State
 import dev.orither.feature.access.Use
 import dev.orither.feature.access.What
 import dev.orither.feature.hardware.Stop
+import dev.orither.feature.share.Before
+import dev.orither.feature.share.End
+import dev.orither.feature.share.Lot
 import dev.orither.feature.share.Sent
 import dev.orither.link.Device
 import dev.orither.link.Peer
@@ -21,9 +24,13 @@ import dev.orither.ui.Finding
 import dev.orither.ui.Memory
 import dev.orither.ui.Plug
 import dev.orither.ui.Tool
+import java.util.Calendar
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** A phone and its computers that can be in any state, and that do what they are told, for looking at the screens. */
 internal class FakeBackend : Backend {
@@ -48,6 +55,9 @@ internal class FakeBackend : Backend {
     /** Whether the person comes back from the phone's pages with nothing changed. */
     var forgetful = false
 
+    /** The computer that [setUp] links. */
+    var arrives = peer("new", "Living room PC", "cable")
+
     /** The phone is plugged in, and a computer sets it up as it does over a real cable: the last things come on after the link. */
     suspend fun setUp(memory: Memory, after: Long = 4_000) {
         delay(after)
@@ -55,10 +65,9 @@ internal class FakeBackend : Backend {
         delay(after)
         access.value = phone(extended = false, autostart = true)
         alone.value = Alone(supported = true)
-        val computer = peer("new", "Living room PC", "cable")
-        computers.update { it + computer }
+        computers.update { it + arrives }
         memory.setUpByCable()
-        memory.welcome(computer.id)
+        memory.welcome(arrives.id)
         delay(after)
         access.value = phone(autostart = true)
     }
@@ -105,7 +114,7 @@ internal class FakeBackend : Backend {
     override val clipboardKeptFrom = MutableStateFlow(emptySet<String>())
     override fun shareClipboard(computer: String, on: Boolean) = clipboardKeptFrom.update { if (on) it - computer else it + computer }
     override fun pages(need: String): List<Intent> = emptyList()
-    override val offers = MutableStateFlow(listOf("a", "b", "new").associateWith { Tool.entries.toSet() })
+    override val offers = MutableStateFlow(listOf("a", "b", "new", "studio", "laptop").associateWith { Tool.entries.toSet() })
     override fun open(context: Context, tool: Tool, computer: String) = Unit
     override val uses = MutableStateFlow(emptyList<Use>())
     override fun stop(use: Use) {
@@ -116,7 +125,40 @@ internal class FakeBackend : Backend {
     override fun allowAgain(stop: Stop) = stopped.update { it - stop }
     override val sent = MutableStateFlow(emptyList<Sent>())
     override fun forgetSent() = sent.update { emptyList() }
-    override fun send(context: Context, files: List<Uri>, computer: String) = Unit
+
+    /** What is on its way now, for the sheet that says how far it is. */
+    val lot = MutableStateFlow<Lot?>(null)
+    private val scope = MainScope()
+    private var sending: Job? = null
+
+    /** What time it is here. */
+    var now: () -> Long = System::currentTimeMillis
+
+    /** Sends [files] as fast as a Wi-Fi does, by the names they have on this stage. */
+    override fun send(context: Context, files: List<Uri>, computer: String) {
+        val to = computers.value.firstOrNull { it.id == computer } ?: return
+        sending = scope.launch {
+            val all = Lot(to, files.size, Before.REACHING, total = files.size * FILE_BYTES)
+            lot.value = all
+            delay(REACHES_MS)
+            files.forEachIndexed { index, file ->
+                val name = file.lastPathSegment.orEmpty()
+                sent.update { listOf(Sent(name, computer, now(), Sent.State.GOING)) + it }
+                for (piece in 1..PIECES) {
+                    lot.value = all.copy(before = null, name = name, saved = index, sent = FILE_BYTES * index + FILE_BYTES * piece / PIECES)
+                    delay(PIECE_MS)
+                }
+                sent.update { listOf(it.first().copy(state = Sent.State.ARRIVED)) + it.drop(1) }
+            }
+            lot.value = all.copy(before = null, saved = files.size, sent = all.total, end = End.SENT)
+        }
+    }
+
+    fun cancel() {
+        sending?.cancel()
+        sent.update { all -> all.filterNot { it.state == Sent.State.GOING } }
+        lot.update { it?.copy(end = End.CANCELLED) }
+    }
     override fun unsend(later: String, copy: String?) = sent.update { all -> all.filterNot { it.later == later && it.copy == copy } }
     override fun sendClipboard(computer: String) = if (computers.value.any { it.id == computer && it.online }) R.string.clip_sent else R.string.share_later
     override fun setUpAlone(context: Context) = alone.update { it.copy(waiting = true) }
@@ -137,7 +179,32 @@ internal class FakeBackend : Backend {
         )
     }
 
+    /** What the website and the film show: one computer, and what a person may have sent it by twenty to ten in the morning. */
+    fun showcase() {
+        val today = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 41)
+        }.timeInMillis
+        val minute = 60_000L
+        now = { today }
+        computers.value = listOf(peer("studio", "Studio PC", "local"))
+        arrives = peer("studio", "Studio PC", "cable")
+        sent.value = listOf(
+            Sent("Boarding pass.pdf", "studio", today - 3 * minute, Sent.State.ARRIVED),
+            Sent(null, "studio", today - 29 * minute, Sent.State.SENT, link = true),
+            Sent("Floor plan.pdf", "studio", today - 54 * minute, Sent.State.ARRIVED),
+            Sent("Beach.jpg", "studio", today - 1_300 * minute, Sent.State.ARRIVED),
+            Sent(null, "studio", today - 1_340 * minute, Sent.State.SENT),
+        )
+    }
+
     companion object {
+        /** A photo, in pieces that come as often as the real ones are shown. */
+        private const val FILE_BYTES = 4_200_000L
+        private const val PIECES = 36
+        private const val PIECE_MS = 16L
+        private const val REACHES_MS = 120L
+
         fun peer(id: String, name: String, route: String?) = Peer(id, Device(name, "desktop"), 1_766_000_000, route != null, route)
 
         private val calls = listOf(

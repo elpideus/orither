@@ -1,0 +1,64 @@
+---
+import { Image } from "astro:assets";
+import phones from "../assets/parts/phones.webp";
+import poll from "../assets/parts/poll.webp";
+import search from "../assets/parts/search.webp";
+import control from "../assets/phone/control.webp";
+import { REPO } from "../data/site";
+import { copy } from "../i18n";
+import Page from "../layouts/Page.astro";
+const { locale } = Astro.props;
+const { title, groups, limits, limitsTitle, onWindows, more } = copy(locale).features;
+/** What each group looks like, and where the dot has its place in it: a vote, a caret, a finger, the sign that a phone is there. */
+const pictures = [
+  { src: poll, stop: "0.104,0.17", size: 11 }, { src: search, stop: "0.227,0.166", size: 9 },
+  { src: control, stop: "0.4,0.35", size: 26, phone: true }, { src: phones, stop: "0.111,0.37", size: 9 },
+];
+---
+<Page {locale} which="features">
+  <header class="top wrap"><h1>{title.replace(/\.$/, "")}<span class="end" data-stop data-size="fit">.</span></h1></header>
+  {groups.map(({ title, features }, i) => (
+    <section class="group wrap">
+      <h2 data-land>{title}</h2>
+      <div class="side">
+        <div class={pictures[i].phone ? "phone" : pictures[i].src.width > 900 ? "shot flat" : "shot"} data-stop={pictures[i].stop} data-size={pictures[i].size} aria-hidden="true"><Image src={pictures[i].src} widths={[460, 1000]} sizes="(max-width: 800px) 90vw, 36vw" alt="" /></div>
+      </div>
+      <dl>{features.map(({ name, text, windows }) => <div><dt>{name}</dt><dd><p>{text}</p>{windows && <p class="small muted"><strong>{onWindows}</strong> {windows}</p>}</dd></div>)}</dl>
+    </section>
+  ))}
+  <section class="group wrap" id="limits">
+    <h2 data-land>{limitsTitle}</h2>
+    <dl>{limits.map(({ name, text }) => <div><dt>{name}</dt><dd><p>{text}</p></dd></div>)}</dl>
+  </section>
+  <p class="more wrap muted"><a href={`${REPO}#readme`}>{more}</a></p>
+</Page>
+
+<style>
+  .top { padding-top: 18svh; padding-bottom: 9svh; }
+  h1 { font-size: var(--huge); max-width: 10ch; }
+  .group { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(34px, 7vh, 74px) 6vw; padding-block: clamp(56px, 11vh, 130px); scroll-margin-top: 60px; }
+  /* The full stop is where the dot starts. */
+  .end { display: inline-block; width: 0.17em; height: 0.17em; margin-left: 0.05em; border-radius: 50%; background: var(--green); color: transparent; overflow: hidden; line-height: 9; }
+  :global(html[data-thread]) .end { background: var(--ink); }
+  .side { position: sticky; top: 100px; align-self: start; display: grid; gap: 30px; justify-items: start; }
+  h2 { grid-column: 1 / -1; font-size: clamp(2.6rem, 7.6vw, 8.4rem); max-width: 14ch; }
+  .shot { width: min(100%, 60svh); }
+  .shot.flat { width: 100%; }
+  .phone { width: min(66%, 34svh); }
+  dl div { display: grid; grid-template-columns: 3fr 5fr; gap: 6px 30px; padding: 22px 0; border-top: 1px solid var(--line); }
+  dt { font: 560 clamp(1.15rem, 1.5vw, 1.45rem) / 1.2 var(--display); letter-spacing: -0.02em; }
+  dd { display: grid; gap: 8px; max-width: 56ch; }
+  .small strong { font-weight: 560; color: var(--ink); }
+  /* What it cannot do has no picture: two columns of plain words. */
+  #limits dl { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 6vw; }
+  #limits dl div { grid-template-columns: 1fr; align-content: start; }
+  .more { padding-block: 40px 80px; }
+  @media (max-width: 800px) { .group, dl div, #limits dl { grid-template-columns: minmax(0, 1fr); } .side { position: static; } .shot { width: 100%; } }
+</style>
+
+<script>
+  import { land } from "../motion/land";
+  import { thread } from "../motion/thread";
+  land();
+  thread();
+</script>

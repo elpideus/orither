@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -50,6 +51,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.orither.R
 import dev.orither.feature.input.KeyCatcher
+import dev.orither.feature.input.OverLink
 import dev.orither.feature.input.RemoteInput
 import dev.orither.feature.input.Trackpad
 import dev.orither.feature.input.trackpad
@@ -72,7 +74,7 @@ internal fun ComputerScreens(peerId: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val viewer = remember(peerId) { ScreenViewer(peerId) }
     val input = remember(peerId) {
-        RemoteInput(peerId) { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
+        RemoteInput(OverLink(peerId)) { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
     }
     val trackpad = remember(input) { Trackpad(input) }
     // The keyboard waits until the bar's button asks for it.
@@ -102,7 +104,6 @@ internal fun ComputerScreens(peerId: String, onClose: () -> Unit) {
         viewer.problem != null -> againAfter(viewer.problem)
         viewer.waiting -> stringResource(R.string.screens_waiting)
         input.problem != null -> whyNoInput(input.problem)
-        !viewer.playing -> stringResource(R.string.screens_starting)
         else -> null
     }
 
@@ -157,6 +158,10 @@ internal fun ComputerScreens(peerId: String, onClose: () -> Unit) {
                 factory = { context -> SurfaceView(context).apply { holder.addCallback(viewer) } },
                 modifier = Modifier.aspectRatio(shape),
             )
+            // Without words the picture is on its way, and nobody has to do anything for it.
+            if (note == null && !viewer.playing) {
+                Skeleton(stringResource(R.string.screens_starting), Modifier.aspectRatio(shape)) { Bone(Modifier.fillMaxSize(), RectangleShape) }
+            }
             AndroidView({ catcher }, Modifier.size(1.dp))
             note?.let {
                 Surface(Modifier.padding(24.dp).widthIn(max = 420.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.control, border = hairline()) {

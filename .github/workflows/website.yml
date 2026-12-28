@@ -1,0 +1,83 @@
+# Builds the website on every change to it, and publishes it on GitHub Pages when the change is on
+# main. The film and the sounds are in the repository, so nothing is drawn or fetched here. Every
+# action is pinned to a commit, with its tag in a comment: a tag can be moved to other code, a
+# commit cannot.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    # The logo is drawn from brand, and the version is the one of the desktop app.
+    paths: [website/**, brand/**, desktop/package.json, .github/workflows/website.yml]
+  pull_request:
+    # The logo is drawn from brand, and the version is the one of the desktop app.
+    paths: [website/**, brand/**, desktop/package.json, .github/workflows/website.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and one that has begun to publish ends.
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Where it is served from: for the links between its languages, its sitemap and its previews.
+  # With a domain of its own, SITE is that domain and BASE is /.
+  SITE: https://elpideus.github.io
+  BASE: /orither
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      # The pnpm version is packageManager in website/package.json.
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          package_json_file: website/package.json
+          cache: true
+          cache_dependency_path: website/pnpm-lock.yaml
+
+      - name: Dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Typechecks first.
+      - name: Build
+        run: pnpm build
+
+      # Titles, languages, links and previews, as a search engine reads them.
+      - name: Search data
+        run: node tools/seo.mjs dist
+
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: website/dist
+
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

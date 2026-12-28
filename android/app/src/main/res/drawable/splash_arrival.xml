@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The arrival, as at the moment of being linked (ui/Orbit.kt): 0 ms the dot comes in from outside, on a round · it
+  is all there as it nears · about 700 ms it settles, a little past its place and back · as it settles, one wave
+  leaves the ring. In one second, which is as long as Android lets a splash move.
+-->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:drawable="@drawable/splash_mark">
+    <target android:name="round">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="rotation" android:valueFrom="-200" android:valueTo="0" android:valueType="floatType" android:duration="1000" android:interpolator="@interpolator/settles" />
+        </aapt:attr>
+    </target>
+    <!-- From where it just touches the ring, which has its gap as the dot is over it. Further out Android would cut it off. -->
+    <target android:name="away">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateX" android:valueFrom="4.3" android:valueTo="0" android:valueType="floatType" android:duration="1000" android:interpolator="@interpolator/settles" />
+                <objectAnimator android:propertyName="translateY" android:valueFrom="-4.3" android:valueTo="0" android:valueType="floatType" android:duration="1000" android:interpolator="@interpolator/settles" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="still">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateX" android:valueFrom="-4.3" android:valueTo="0" android:valueType="floatType" android:duration="1000" android:interpolator="@interpolator/settles" />
+                <objectAnimator android:propertyName="translateY" android:valueFrom="4.3" android:valueTo="0" android:valueType="floatType" android:duration="1000" android:interpolator="@interpolator/settles" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="dot">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:duration="200" android:interpolator="@android:interpolator/linear" />
+        </aapt:attr>
+    </target>
+    <target android:name="ring">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="strokeAlpha" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:duration="240" android:interpolator="@interpolator/out" />
+        </aapt:attr>
+    </target>
+    <target android:name="ring_size">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0.92" android:valueTo="1" android:valueType="floatType" android:duration="240" android:interpolator="@interpolator/out" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0.92" android:valueTo="1" android:valueType="floatType" android:duration="240" android:interpolator="@interpolator/out" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="wave">
+        <aapt:attr name="android:animation">
+            <!-- Nothing until its moment. Android has what waits for its turn at the value it starts from. -->
+            <objectAnimator android:duration="1000" android:interpolator="@android:interpolator/linear">
+                <propertyValuesHolder android:propertyName="strokeAlpha" android:valueType="floatType">
+                    <keyframe android:fraction="0" android:value="0" android:valueType="floatType" />
+                    <keyframe android:fraction="0.45" android:value="0" android:valueType="floatType" />
+                    <keyframe android:fraction="0.46" android:value="0.5" android:valueType="floatType" />
+                    <keyframe android:fraction="1" android:value="0" android:valueType="floatType" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+    <target android:name="wave_size">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="1" android:valueTo="1.42" android:valueType="floatType" android:duration="540" android:startOffset="460" android:interpolator="@android:interpolator/linear_out_slow_in" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="1" android:valueTo="1.42" android:valueType="floatType" android:duration="540" android:startOffset="460" android:interpolator="@android:interpolator/linear_out_slow_in" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

@@ -1,7 +1,8 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { Button, useSlow } from "../../ui/kit";
+import { Button } from "../../ui/kit";
+import { Bone, Skeleton, times } from "../../ui/Skeleton";
 import { Cannot, Lost } from "./Cannot";
 import type { Shown } from "./kind";
 import { factorOf } from "./look";
@@ -12,6 +13,8 @@ import { type Stage, STEP, Zoom } from "./Tools";
 /** As wide as a page is comfortable to read. */
 const WIDEST = 900;
 const GAP = 12;
+/** How high a sheet of A4 is, and with it most documents, to its width. */
+const SHEET = Math.SQRT2;
 const [FARTHEST, CLOSEST] = [0.4, 5];
 /** Dots of one page at most: a browser engine draws no larger canvas everywhere. */
 const DOTS = 16_000_000;
@@ -82,7 +85,6 @@ export function Pages({ item, peer, online, room, tools, keys }: Stage & { item:
   const [top, setTop] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [asked, setAsked] = useState<{ answer: (password: string) => void; wrong: boolean }>();
-  const slow = useSlow(!document && problem === undefined && !asked, 400);
 
   // One that is open stays so while the phone is away, with the pages that are here.
   const opened = useRef<Opening>(undefined);
@@ -184,7 +186,16 @@ export function Pages({ item, peer, online, room, tools, keys }: Stage & { item:
   if (problem) return <Lost item={item} why={problem} online={online} />;
   if (problem === "") return <Cannot item={item} title="This document does not show here" online={online} />;
   if (asked) return <Password wrong={asked.wrong} onAnswer={(password) => (setAsked(undefined), asked.answer(password))} />;
-  if (!document) return slow ? <span className="waiting" role="status" aria-label="Loading" /> : online ? null : <p className="viewer-away" role="status">The phone is not connected.</p>;
+  if (!document && !online) return <p className="viewer-away" role="status">The phone is not connected.</p>;
+  if (!document) {
+    return (
+      <Skeleton className="pages" on="surface" open="down">
+        {times(Math.ceil(room.height / (width * SHEET)), (at) => (
+          <Bone key={at} className="pages-page" width={width} height={width * SHEET} style={{ borderRadius: 0 }} />
+        ))}
+      </Skeleton>
+    );
+  }
   return (
     <>
       <div ref={scroll} className="pages" tabIndex={0} role="document" aria-label={item.name} onScroll={({ currentTarget }) => setTop(currentTarget.scrollTop)}>

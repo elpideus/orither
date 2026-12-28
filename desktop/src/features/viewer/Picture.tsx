@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 
 import { useSlow } from "../../ui/kit";
+import { Bone, Skeleton } from "../../ui/Skeleton";
 import { Cannot, Lost } from "./Cannot";
 import { needsPhone, type Shown } from "./kind";
 import { closest, factorOf, fitted, isNotch, kept, WHOLE, zoomed, type Look, type Size } from "./look";
@@ -18,6 +19,9 @@ const guessed = ({ width, height }: Size): Size => {
   return { width: width * scale, height: height * scale };
 };
 
+/** The place of one of which nothing is known yet, lying as most photos do. */
+const UNSEEN: Size = { width: 4000, height: 3000 };
+
 type Way = "itself" | "made" | "none";
 
 interface Props extends Stage {
@@ -32,6 +36,8 @@ export function Picture({ item, small: known, peer, online, room, active, tools,
   const stage = useRef<HTMLDivElement>(null);
   const [small, setSmall] = useState<Size | undefined>(known);
   const [whole, setWhole] = useState<Size>();
+  /** The whole one has come in over the small one. */
+  const [settled, setSettled] = useState(false);
   const [way, setWay] = useState<Way>(() => (needsPhone(item) ? "made" : "itself"));
   const [why, setWhy] = useState<string>();
   const [wanted, setWanted] = useState(false);
@@ -157,7 +163,7 @@ export function Picture({ item, small: known, peer, online, room, active, tools,
       {shows && (
         <div data-place className="look-place" style={{ width: fit?.width ?? 0, height: fit?.height ?? 0 }}>
           <div className="look-picture" data-glides={glides} style={{ transform: `translate(${look.x}px, ${look.y}px) rotate(${look.turns * 90}deg) scale(${look.scale})` }} onDoubleClick={(event) => either(middle(event))}>
-            {!whole && item.small && <img src={item.small} alt="" decoding="sync" draggable={false} onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => setSmall({ width, height })} />}
+            {!settled && item.small && <img src={item.small} alt="" decoding="sync" draggable={false} onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => setSmall({ width, height })} />}
             {wanted && (
               <img
                 key={`${way} ${tried}`}
@@ -165,6 +171,7 @@ export function Picture({ item, small: known, peer, online, room, active, tools,
                 alt={item.name}
                 draggable={false}
                 data-coming={!whole}
+                onTransitionEnd={() => setSettled(true)}
                 onLoad={({ currentTarget: image }) => {
                   const shown = () => {
                     setWhole({ width: image.naturalWidth, height: image.naturalHeight });
@@ -179,6 +186,11 @@ export function Picture({ item, small: known, peer, online, room, active, tools,
           </div>
         </div>
       )}
+      {shows && online && !real && (
+        <Skeleton className="look-coming">
+          <Bone {...fitted(UNSEEN, room)} />
+        </Skeleton>
+      )}
       {why && <Lost item={item} why={why} online={online} />}
       {!why && way === "none" && (
         <Cannot item={item} title="This picture does not show here" online={online}>
@@ -190,7 +202,7 @@ export function Picture({ item, small: known, peer, online, room, active, tools,
           The phone is not connected. The whole picture comes once it is back.
         </p>
       )}
-      {slow && <span className="waiting" role="status" aria-label="Loading" />}
+      {slow && real && <span className="waiting" role="status" aria-label="Loading" />}
       {active && shows && real && fit && <Zoom tools={tools} percent={Math.round((look.scale / close) * 100)} whole={isWhole} onBy={by} onWhole={() => either()} onTurn={() => turn(1)} />}
     </div>
   );

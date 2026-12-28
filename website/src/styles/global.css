@@ -1,0 +1,94 @@
+@import "@fontsource-variable/funnel-display";
+@import "@fontsource-variable/funnel-sans";
+
+@property --tint { syntax: "<color>"; inherits: true; initial-value: #3ddc84; }
+
+:root {
+  --night: #0b0b0b; --ground: #171717; --raised: #1f1f1f; --line: #2e2e2e; --ink: #ebebeb; --muted: #a3a3a3;
+  --green: #3ddc84; --message: #ff7350; --code: #5a9bff; --call: #ffb340;
+  --display: "Funnel Display Variable", system-ui, sans-serif;
+  --text: "Funnel Sans Variable", system-ui, sans-serif;
+  --edge: clamp(20px, 4vw, 72px);
+  --huge: clamp(3.6rem, 11.8vw, 13.5rem);
+  --big: clamp(2.6rem, 6.4vw, 7rem);
+  --title: clamp(1.7rem, 2.9vw, 3rem);
+  --body: clamp(1.0625rem, 0.98rem + 0.3vw, 1.1875rem);
+  --small: 0.875rem;
+  --land: cubic-bezier(0.16, 1, 0.3, 1);
+  --leave: cubic-bezier(0.6, 0, 0.9, 0.3);
+  --radius: 14px;
+  /* The page under everything: the desk's light raises it from night to the app's own ground. */
+  --page: var(--night);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--page); color: var(--ink); color-scheme: dark; -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 400 var(--body) / 1.5 var(--text); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, h2, h3, p, ol, ul, figure, dl, dd { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+h1, h2, h3 { font-family: var(--display); font-weight: 560; letter-spacing: -0.034em; line-height: 0.93; text-wrap: balance; }
+p { text-wrap: pretty; }
+img, video, svg, canvas { display: block; max-width: 100%; }
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
+/* The page's content only takes the focus from the skip link. */
+main:focus-visible { outline: none; }
+::selection { background: var(--ink); color: var(--night); }
+
+.wrap { padding-inline: var(--edge); }
+.muted { color: var(--muted); }
+.small { font-size: var(--small); }
+.skip { position: fixed; z-index: 100; top: 12px; left: 12px; padding: 10px 16px; background: var(--ink); color: var(--night); border-radius: 8px; translate: 0 -80px; }
+.skip:focus { translate: 0 0; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* What the pointer cannot hover says the other thing. */
+.on-touch { display: none; }
+@media (hover: none) { .on-touch { display: revert; } .on-desk { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* From one page to another: the next one opens out of the dot in the name. */
+@view-transition { navigation: auto; }
+::view-transition-old(root) { animation: gone 0.75s var(--leave) both; }
+::view-transition-new(root) { animation: opens 0.75s cubic-bezier(0.7, 0, 0.2, 1) both; mix-blend-mode: normal; }
+@keyframes opens { from { clip-path: circle(4px at calc(var(--edge) + 36px) 27px); } to { clip-path: circle(142vmax at calc(var(--edge) + 36px) 27px); } }
+@keyframes gone { to { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+
+/* The chapters after the reveal. */
+:where(.chapter) { position: relative; padding: clamp(76px, 12.5vh, 150px) var(--edge); }
+:where(.chapter h2) { font-size: var(--big); }
+:where(main p, main dd) > a:not([class]) { display: inline-block; padding-block: 5px; margin-block: -5px; transition: text-underline-offset 0.5s var(--land), text-decoration-color 0.5s; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
+:where(main p, main dd) > a:not([class]):is(:hover, :focus-visible) { text-underline-offset: 0.42em; text-decoration-color: var(--green); }
+:where(.chapter) .text { max-width: 44ch; color: var(--muted); }
+/* A window stands in its chapter's light: it catches on the edge it comes from, and falls on what is near. */
+:where(.shot) { position: relative; }
+.shot { --lit: var(--green); --from: 22% 0%; border-radius: var(--radius); overflow: hidden; box-shadow: 0 0 0 1px #3a3a3a, 0 -14px 110px -34px color-mix(in srgb, var(--lit) 62%, transparent), 0 40px 90px -30px #000c; background: var(--raised); }
+.shot::before, .shot::after { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; pointer-events: none; }
+.shot::before { background: radial-gradient(75% 80% at var(--from), color-mix(in srgb, var(--lit) 15%, transparent), transparent); mix-blend-mode: plus-lighter; }
+.shot::after { padding: 1.5px; background: radial-gradient(70% 110% at var(--from), var(--lit), transparent); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.shot img { width: 100%; height: auto; }
+.phone { border-radius: 11% / 5%; padding: 2.4%; background: #050505; box-shadow: 0 0 0 1.5px #3a3a3a, 0 50px 110px -30px #000; }
+.phone img { width: 100%; height: auto; border-radius: 9% / 4.1%; }
+
+/* The main button. The dot lands in it, and its ring goes out. */
+.press { position: relative; display: inline-flex; align-items: center; gap: 12px; padding: 15px 26px; border-radius: 99px; background: var(--ink); color: var(--night); font-weight: 580; text-decoration: none; overflow: hidden; isolation: isolate; }
+.press::before, .press::after { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--green); scale: 0; transition: scale 0.7s var(--land); }
+.press:is(:hover, :focus-visible, [data-landed])::before { scale: 30; }
+/* Where the page's own dot has landed already, a light one answers. */
+.press::after { background: var(--ink); }
+.press[data-landed]:is(:hover, :focus-visible)::after { scale: 30; }
+.press:active { scale: 0.97; }
+
+/* The dot that crossed the desk goes on down the page, from one chapter to the next. */
+.thread { position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
+.thread[data-on] { opacity: 1; }
+.thread.dot { z-index: 12; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--green); }
+.thread.dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 26px 4px color-mix(in srgb, var(--green) 55%, transparent); }
+.thread.ring { z-index: 12; width: 60px; height: 60px; margin: -30px; border: 1.5px solid var(--green); border-radius: 50%; opacity: 0; transition: none; }
+.thread.glow { z-index: -1; transition: opacity 0.4s, --tint 1s; width: 100vmax; height: 100vmax; margin: -50vmax; background: radial-gradient(closest-side, var(--tint), transparent); }
+.thread.glow[data-on] { opacity: 0.17; }

@@ -9,7 +9,10 @@ import { OffPage, useOff } from "../../ui/Access";
 import { placeEntries } from "../../ui/anywhere";
 import { Button, clock, Empty, Loaded, Notice, PageHead, Select } from "../../ui/kit";
 import { openMenu } from "../../ui/Menu";
+import { late } from "../../ui/late";
+import { Bone } from "../../ui/Skeleton";
 import { useBroken } from "../../ui/useBroken";
+import { CollectionBones } from "../collection/Bones";
 import { Collection, type Hold, rem, type TileProps } from "../collection/Collection";
 import type { Shape } from "../collection/layout";
 import { everything, NONE, still, toggled } from "../collection/selection";
@@ -51,6 +54,7 @@ function useItems(phone: string | undefined, album: string | undefined, online: 
   const [items, setItems] = useState<Item[]>([]);
   const [problem, setProblem] = useState<string>();
   const [tried, setTried] = useState(0);
+  const [heard, setHeard] = useState(false);
 
   useEffect(() => {
     if (!online) return;
@@ -60,6 +64,7 @@ function useItems(phone: string | undefined, album: string | undefined, online: 
       for (let offset = 0, limit = FIRST; here; offset += limit, limit = THEN) {
         const next = await call<Item[]>("gallery", "items", { album, offset, limit }, phone);
         for (const item of next) all.set(item.id, item);
+        if (here) setHeard(true);
         const whole = next.length < limit;
         // What was there already stays until all of it was looked at anew.
         if (here) setItems((known) => (whole || all.size > known.length ? [...all.values()] : known));
@@ -71,7 +76,7 @@ function useItems(phone: string | undefined, album: string | undefined, online: 
     return () => void (here = false);
   }, [phone, album, online, asked, tried]);
 
-  return { items, problem, again: () => setTried((times) => times + 1) };
+  return { items, loading: online && !heard && !problem, problem, again: () => setTried((times) => times + 1) };
 }
 
 /** The months they are from, in their order. */
@@ -85,6 +90,11 @@ function months(items: Item[]) {
   }
   return found;
 }
+
+/** How the photos lie, whether they are there or not. */
+const useShape = (size: number) => useMemo<Shape>(() => ({ least: size, height: (width) => width, gap: 4, heading: 2.25 * rem(), after: 16 }), [size]);
+
+const PhotoBones = ({ size }: { size: number }) => <CollectionBones shape={useShape(size)}>{() => <Bone className="photo-picture" />}</CollectionBones>;
 
 const shown = (item: Item): Shown => ({
   id: item.id,
@@ -102,7 +112,7 @@ function Tile({ item, picked }: TileProps<Item>) {
   const [broken, failed] = useBroken();
   return (
     <div className="photo" data-picked={picked} data-grip>
-      <div className="photo-picture">{broken ? <ImageOff size={20} /> : <img src={thumbnail(item)} alt="" loading="lazy" decoding="async" draggable={false} onError={failed} />}</div>
+      <div className="photo-picture">{broken ? <ImageOff size={20} /> : <img src={thumbnail(item)} alt="" loading="lazy" decoding="async" draggable={false} onError={failed} {...late} />}</div>
       {item.video && (
         <span className="photo-video num">
           {item.lasts ? clock(item.lasts / 1000) : ""}
@@ -119,13 +129,13 @@ function Tile({ item, picked }: TileProps<Item>) {
 function Grid({ album, size, asked }: { album: string | undefined; size: number; asked: unknown }) {
   const phone = usePhone();
   const online = phone?.online ?? false;
-  const { items, problem, again } = useItems(phone?.id, album, online, asked);
+  const { items, loading, problem, again } = useItems(phone?.id, album, online, asked);
   const [picked, setPicked] = useState(NONE);
   const [open, setOpen] = useState<string>();
   const list = useRef<Hold>(null);
   const all = useMemo(() => items.map(shown), [items]);
   const groups = useMemo(() => months(items), [items]);
-  const shape = useMemo<Shape>(() => ({ least: size, height: (width) => width, gap: 4, heading: 2.25 * rem(), after: 16 }), [size]);
+  const shape = useShape(size);
   useEffect(() => setPicked((picked) => still(picked, new Set(items.map(({ id }) => id)))), [items]);
 
   const chosen = all.filter(({ id }) => picked.ids.has(id));
@@ -158,6 +168,7 @@ function Grid({ album, size, asked }: { album: string | undefined; size: number;
     carry(press, () => ({ first: { name: item.name, picture: thumbnail(item), folder: false }, files, paths: [], count: files.length }), begins);
   };
 
+  if (loading) return <PhotoBones size={size} />;
   return (
     <div className="collected" {...photosPlace}>
       <Collection ref={list} label="Photos" items={items} groups={groups} shape={shape} Tile={Tile} picked={picked} onPick={setPicked} quick onOpen={({ id }) => setOpen(id)} onMenu={menu} onCarry={online ? take : undefined} onKey={keys} />
@@ -207,6 +218,7 @@ function Page() {
   const { rest: picked, go } = useNav();
   const [size, setSize] = useSetting("photos.size", 128);
   const data = albums.data ?? [];
+  const loading = albums.data === undefined && !albums.away && !albums.error && !off;
   const called = calledAmong(data);
   // An album goes with its last photo.
   const album = data.some(({ id }) => id === picked) ? picked : ALL;
@@ -215,10 +227,10 @@ function Page() {
   return (
     <div className="page">
       <PageHead title="Photos">
-        {data.length > 0 && (
+        {(data.length > 0 || loading) && (
           <>
             <input className="slider" type="range" min={88} max={240} step={4} value={size} aria-label="Size of the pictures" onChange={(event) => setSize(Number(event.target.value))} />
-            <Select label="Album" value={album} options={[{ value: ALL, label: "All photos" }, ...data.map((one) => ({ value: one.id, label: `${called(one)} (${count.format(one.count)})` }))]} onChange={(id) => go(id === ALL ? "gallery" : `gallery/${id}`, true)} />
+            <Select label="Album" disabled={loading} value={album} options={[{ value: ALL, label: "All photos" }, ...data.map((one) => ({ value: one.id, label: `${called(one)} (${count.format(one.count)})` }))]} onChange={(id) => go(id === ALL ? "gallery" : `gallery/${id}`, true)} />
           </>
         )}
       </PageHead>
@@ -226,7 +238,7 @@ function Page() {
       {off ? (
         <OffPage access={off} />
       ) : (
-        <Loaded remote={albums} shape="tiles">
+        <Loaded remote={albums} skeleton={<PhotoBones size={size} />}>
           {() => (data.length === 0 ? <Empty title="No photos or videos on this phone" /> : <Grid key={`${phone?.id}/${album}`} album={album === ALL ? undefined : album} size={size} asked={albums.at} />)}
         </Loaded>
       )}

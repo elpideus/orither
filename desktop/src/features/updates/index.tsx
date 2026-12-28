@@ -5,6 +5,7 @@ import type { Feature } from "../../core/feature";
 import { announce, dismiss } from "../../core/island";
 import { call, useNotice } from "../../core/link";
 import { Button, Group, Option, Toggle, when } from "../../ui/kit";
+import { OptionBones } from "../../ui/Skeleton";
 import { Setting } from "../settings/Setting";
 import "./updates.css";
 
@@ -124,7 +125,7 @@ function Action({ status: { phase, manual } }: { status: UpdateStatus }) {
 /** Orither's own version, what a new one brings, and whether it comes by itself. */
 export function UpdateSettings() {
   const status = useUpdates();
-  if (!status) return null;
+  if (!status) return <OptionBones of={[[1, "button"], [1, "switch"]]} />;
   const { phase, release, progress, error } = status;
   const fresh = release && ["available", "downloading", "ready", "installing"].includes(phase);
   const problem = phase === "failed" || (phase === "ready" && error);

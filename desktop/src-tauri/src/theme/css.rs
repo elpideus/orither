@@ -6,8 +6,8 @@ use std::{collections::HashMap, path::PathBuf};
 use gtk::{gdk::RGBA, gio, glib};
 
 use super::{
-    Rgb,
-    system::{Desktop, Files, Found, mix},
+    Rgb, mix,
+    system::{Desktop, Files, Found},
 };
 
 /// GTK's own themes, which are what nobody has chosen. The desktop's light or dark says more.

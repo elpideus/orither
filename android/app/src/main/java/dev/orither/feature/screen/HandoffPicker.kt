@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -14,6 +15,7 @@ import dev.orither.link.Link
 import dev.orither.link.LinkService
 import dev.orither.link.Peer
 import dev.orither.ui.ComputerChoice
+import dev.orither.ui.ComputersComing
 import dev.orither.ui.OritherTheme
 import dev.orither.ui.edgeToEdge
 import dev.orither.ui.Sheet
@@ -28,15 +30,14 @@ class HandoffPicker : ComponentActivity() {
         super.onCreate(savedInstanceState)
         edgeToEdge()
         LinkService.start(this)
+        // Read only where the link is still on its way up.
+        val before = if (Link.ready.value) 0 else Link.before(this)?.size ?: 1
         setContent {
             val peers by Link.peers.collectAsState()
             val ready by Link.ready.collectAsState()
             val target = remember(peers) { HandoffTile.target(this)?.id }
             OritherTheme {
-                Sheet(stringResource(R.string.handoff_pick), onDismiss = ::finishAndRemoveTask) {
-                    if (ready && peers.isEmpty()) Text(stringResource(R.string.handoff_none), style = MaterialTheme.typography.bodyLarge)
-                    ComputerChoice(peers, target, ::send)
-                }
+                HandoffSheet(peers.takeIf { ready }, before, target, onDismiss = ::finishAndRemoveTask, onPick = ::send)
             }
         }
     }
@@ -45,5 +46,17 @@ class HandoffPicker : ComponentActivity() {
         // Gone first, since the computer asks right away which app is in front.
         finishAndRemoveTask()
         HandoffTile.send(this, peer)
+    }
+}
+
+/** The [computers] an app can go to, or null until they are known; there were so many [before]. [target] is where a tap on the tile would send it. */
+@Composable
+internal fun HandoffSheet(computers: List<Peer>?, before: Int, target: String?, onDismiss: () -> Unit, onPick: (Peer) -> Unit) {
+    Sheet(stringResource(R.string.handoff_pick), onDismiss) {
+        when {
+            computers == null -> ComputersComing(before)
+            computers.isEmpty() -> Text(stringResource(R.string.handoff_none), style = MaterialTheme.typography.bodyLarge)
+            else -> ComputerChoice(computers, target, onPick)
+        }
     }
 }

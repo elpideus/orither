@@ -63,7 +63,7 @@ const TYPED_WITHIN = 800;
 /** What the bar of a selection covers. */
 const BAR = 72;
 
-const boxStyle = ({ x, y, width, height }: Box) => ({ transform: `translate(${x}px, ${y}px)`, width, height });
+export const boxStyle = ({ x, y, width, height }: Box) => ({ transform: `translate(${x}px, ${y}px)`, width, height });
 
 interface SlotProps extends Box {
   dom: string;

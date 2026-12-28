@@ -1,0 +1,54 @@
+---
+// What the visitor meets first: the ring fills as the page loads, then it is the button that plays the memory.
+// A click is also what lets a page make sound. The page itself is all there behind it, for whoever reads it without.
+import { address, copy, locales } from "../i18n";
+const { locale } = Astro.props;
+const t = copy(locale).gate;
+const others = Object.fromEntries(Object.keys(locales).map((id) => [id, { href: address(id), text: copy(id).gate.other, lang: locales[id].lang }]));
+---
+<div class="gate" data-gate role="dialog" aria-modal="true" aria-label={t.play} tabindex="-1">
+  <p class="when" data-when><span>{t.when}</span> <span>{t.where}</span></p>
+  <button class="play" data-play type="button" disabled aria-label={t.play}>
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <circle class="track" cx="100" cy="100" r="92" />
+      <circle class="ring" data-ring cx="100" cy="100" r="92" pathLength="1" />
+      <g data-orbit><circle class="dot" cx="100" cy="8" r="6.5" /></g>
+    </svg>
+    <span class="label" data-label>{t.play}</span>
+    <span class="count" data-count aria-hidden="true">0</span>
+  </button>
+  <p class="rest" data-rest><button class="silent" data-silent type="button">{t.silent}</button><a data-other hidden href={address(locale)} data-others={JSON.stringify(others)}>{t.other}</a></p>
+  <p class="unseen" role="status" data-status>{t.loading}</p>
+</div>
+
+<style>
+  .gate { position: fixed; z-index: 50; inset: 0; display: none; grid-template-rows: 1fr auto 1fr; justify-items: center; align-items: center; padding: 6svh var(--edge); background: #060606; text-align: center; outline: none; user-select: none; }
+  :global(html[data-gated]) .gate { display: grid; }
+  :global(html[data-gated]) { overflow: hidden; }
+  .when { align-self: end; margin-bottom: 7svh; font: 560 clamp(1.35rem, 2.5vw, 2.3rem) / 1.12 var(--display); letter-spacing: -0.03em; text-wrap: balance; }
+  .when span { display: block; }
+  .when span + span { color: var(--muted); }
+  .play { position: relative; display: grid; place-items: center; width: min(44svh, 66vw, 380px); aspect-ratio: 1; border-radius: 50%; }
+  .play:disabled { cursor: progress; }
+  .play svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
+  .track { stroke: #242424; stroke-width: 1.5; }
+  .ring { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 0 1; rotate: -90deg; transform-origin: center; transition: stroke-width 0.6s var(--land); }
+  .dot { fill: var(--ink); }
+  .label { font: 560 clamp(1.6rem, 3.1vw, 2.7rem) / 1 var(--display); letter-spacing: -0.04em; opacity: 0; translate: 0 10px; transition: opacity 0.6s, translate 0.9s var(--land), scale 0.6s var(--land); max-width: 8ch; }
+  .count { position: absolute; font: 400 1rem / 1 var(--text); color: var(--muted); font-variant-numeric: tabular-nums; transition: opacity 0.3s; }
+  .gate[data-ready] .label { opacity: 1; translate: 0 0; }
+  .gate[data-ready] .count { opacity: 0; }
+  .gate[data-ready] .play:is(:hover, :focus-visible) .ring { stroke-width: 6; }
+  .gate[data-ready] .play:is(:hover, :focus-visible) .label { scale: 1.05; }
+  .play:active .label { scale: 0.96 !important; }
+  .play:focus-visible { outline-offset: 14px; border-radius: 50%; }
+  .rest { align-self: start; margin-top: 7svh; display: grid; gap: 6px; justify-items: center; font-size: 0.9375rem; color: var(--muted); opacity: 0; transition: opacity 0.8s 0.3s; }
+  .gate[data-ready] .rest { opacity: 1; }
+  .rest > * { padding: 8px; text-decoration: underline; text-underline-offset: 0.25em; text-decoration-color: #555; transition: color 0.2s; }
+  .rest > *:hover { color: var(--ink); }
+</style>
+
+<script>
+  import { openGate } from "../motion/gate";
+  openGate();
+</script>

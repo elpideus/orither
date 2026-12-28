@@ -1,0 +1,9 @@
+---
+// The word, in parts, so that it can fold into the mark: the O is the ring, and the i's dot goes round it.
+import shapes from "../../../brand/shapes.json";
+const { letters, dot, wide, top, base } = shapes.wordmark;
+---
+<svg class="wordmark" viewBox={`0 ${top} ${wide} ${base - top + 0.5}`} aria-hidden="true">
+  {letters.map((d, i) => <path class={i ? "letter" : "ring"} style={`--i:${i}`} d={d} fill="currentColor" fill-rule="evenodd" />)}
+  <circle class="dot" cx={dot.x} cy={dot.y} r={dot.r} fill="var(--dot, var(--green))" />
+</svg>

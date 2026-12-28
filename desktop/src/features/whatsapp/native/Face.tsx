@@ -2,6 +2,7 @@ import { UserRound, UsersRound } from "lucide-react";
 import { useState } from "react";
 
 import { initial } from "../../../core/initial";
+import { late } from "../../../ui/late";
 import { pictureOf, usePictureVersions } from "../client";
 
 /**
@@ -15,7 +16,7 @@ export function Face({ id, name, group, size = 40 }: { id: string; name: string;
   return (
     <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4 }}>
       {src && broken !== src ? (
-        <img src={src} alt="" loading="lazy" width={size} height={size} onError={() => setBroken(src)} />
+        <img src={src} alt="" loading="lazy" width={size} height={size} onError={() => setBroken(src)} {...late} />
       ) : group ? (
         <UsersRound size={size * 0.48} strokeWidth={1.75} />
       ) : (
